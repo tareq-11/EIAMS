@@ -27,7 +27,7 @@ internal sealed class GetUnitOfMeasureByIdQueryHandler(
                     Name = u.Name,
                     Symbol = u.Symbol,
                     UnitType = u.UnitType,
-                    Status = u.Status
+                    Status = u.Status.ToString()
                 })
                 .SingleOrDefaultAsync(ct),
             new HybridCacheEntryOptions

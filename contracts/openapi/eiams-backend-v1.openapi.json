@@ -19804,7 +19804,7 @@
             "type": "string"
           },
           "status": {
-            "$ref": "#/components/schemas/Domain.Common.Status"
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -19833,7 +19833,7 @@
             "type": "string"
           },
           "status": {
-            "$ref": "#/components/schemas/Domain.Common.Status"
+            "type": "string"
           }
         },
         "additionalProperties": false

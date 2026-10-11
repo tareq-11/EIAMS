@@ -19,7 +19,7 @@ internal sealed class GetUnitsOfMeasureQueryHandler(IApplicationDbContext contex
                 Name = u.Name,
                 Symbol = u.Symbol,
                 UnitType = u.UnitType,
-                Status = u.Status
+                Status = u.Status.ToString()
             })
             .OrderBy(u => u.Name)
             .ThenBy(u => u.Id)

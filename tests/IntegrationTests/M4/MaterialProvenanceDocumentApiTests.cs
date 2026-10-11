@@ -283,6 +283,59 @@ public sealed class MaterialProvenanceDocumentApiTests : BaseIntegrationTest
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
     }
 
+    [Fact]
+    public async Task UnitOfMeasure_Should_ServeStatusByName_NotAsAnOrdinal()
+    {
+        // WHY THIS TEST EXISTS. `UnitOfMeasureResponse.Status` was declared as the
+        // `Status` enum while every other catalog response declared it as a
+        // string. The catalog list is emitted through `Results.Ok`, which
+        // serialises with the minimal-API `JsonOptions` and therefore bypasses the
+        // MVC options the global `JsonStringEnumConverter` is registered on, so
+        // units came out as `"status": 0` and everything else came out as
+        // `"status": "Active"`. A client testing `status === 'Active'` therefore
+        // saw no unit as active at all, which emptied every unit picker and made
+        // material creation and unit conversions unreachable. Nothing caught it
+        // because no test read this endpoint's body.
+        //
+        // The sibling assertion above is the mirror image of this one: a REQUEST
+        // enum bound as an integer, and a RESPONSE enum now pinned to a name.
+        CatalogSeed seed = await SeedCatalogAsync();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantCatalogPermissionsAsync(userId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage list = await HttpClient.GetAsync(
+            $"catalog/units-of-measure?Page=1&PageSize=100");
+
+        list.StatusCode.ShouldBe(HttpStatusCode.OK, await list.Content.ReadAsStringAsync());
+
+        using var listDocument = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
+        JsonElement[] units = listDocument.RootElement.GetProperty("data").EnumerateArray().ToArray();
+
+        units.ShouldNotBeEmpty("the seeded catalog always provisions a base unit");
+        foreach (JsonElement unit in units)
+        {
+            JsonElement status = unit.GetProperty("status");
+
+            // A string, not an ordinal: ValueKind.Number here is the regression.
+            status.ValueKind.ShouldBe(
+                JsonValueKind.String,
+                $"unit '{unit.GetProperty("symbol").GetString()}' served status as " +
+                $"{status.ValueKind}; the wire contract is the enum NAME.");
+
+            status.GetString().ShouldBeOneOf("Active", "Inactive");
+        }
+
+        // The detail projection shares the DTO shape, so it must agree.
+        HttpResponseMessage detail = await HttpClient.GetAsync($"catalog/units-of-measure/{seed.BaseUnitId}");
+        detail.StatusCode.ShouldBe(HttpStatusCode.OK, await detail.Content.ReadAsStringAsync());
+
+        using var detailDocument = JsonDocument.Parse(await detail.Content.ReadAsStringAsync());
+        JsonElement detailStatus = detailDocument.RootElement.GetProperty("data").GetProperty("status");
+        detailStatus.ValueKind.ShouldBe(JsonValueKind.String);
+        detailStatus.GetString().ShouldBeOneOf("Active", "Inactive");
+    }
+
     private async Task<HttpResponseMessage> AddLineAsync(
         CatalogSeed seed,
         Guid unitId,
