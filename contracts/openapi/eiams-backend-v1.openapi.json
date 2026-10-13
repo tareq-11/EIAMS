@@ -22968,8 +22968,7 @@
             "format": "uuid"
           },
           "documentType": {
-            "type": "integer",
-            "format": "int32"
+            "$ref": "#/components/schemas/Domain.Common.DocumentType"
           }
         },
         "additionalProperties": false
