@@ -10,4 +10,5 @@ public sealed record InventoryBalanceResponse(
     string MaterialNameAr,
     decimal Quantity,
     DateTime LastUpdatedUtc,
-    int RowVersion);
+    int RowVersion,
+    LowStockProjectionResponse LowStock);

@@ -8,6 +8,11 @@ public static class InventoryBalanceErrors
         "InventoryBalances.Forbidden",
         "The current user cannot view inventory balances in any warehouse.");
 
+    public static Error NotFound(Guid balanceId) => Error.NotFound(
+        "InventoryBalances.NotFound",
+        $"The inventory balance with the identifier '{balanceId}' was not found.",
+        new { balance_id = balanceId });
+
     public static Error NegativeQuantity(Guid warehouseId, Guid materialId, decimal quantity) => Error.Problem(
         "InventoryBalances.NegativeQuantity",
         "InventoryBalance quantity cannot become negative.",

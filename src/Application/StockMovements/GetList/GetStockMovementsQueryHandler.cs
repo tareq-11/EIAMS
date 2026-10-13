@@ -30,7 +30,7 @@ internal sealed class GetStockMovementsQueryHandler(
             return Result.Failure<PagedResult<StockMovementResponse>>(StockMovementErrors.Forbidden);
         }
 
-        IQueryable<StockMovementResponse> source = StockMovementQuerySupport.Build(
+        IQueryable<StockMovementReadRow> source = StockMovementQuerySupport.Build(
             context,
             access.HasEnterpriseAccess,
             access.WarehouseIds.ToArray(),
@@ -40,13 +40,16 @@ internal sealed class GetStockMovementsQueryHandler(
             query.MovementType,
             query.FromUtc,
             query.ToUtc,
-            query.Search);
+            query.Search,
+            sortBy: query.SortBy,
+            sortDirection: query.SortDirection);
 
         int totalItems = await source.CountAsync(cancellationToken);
         int offset = checked((query.Page - 1) * query.PageSize);
         List<StockMovementResponse> items = await source
             .Skip(offset)
             .Take(query.PageSize)
+            .Select(row => row.ToResponse())
             .ToListAsync(cancellationToken);
 
         return new PagedResult<StockMovementResponse>(items, query.Page, query.PageSize, totalItems);

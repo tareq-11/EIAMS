@@ -13,5 +13,17 @@ public sealed class GetInventoryBalancesQueryValidator : AbstractValidator<GetIn
         RuleFor(query => query.Page)
             .InclusiveBetween(PaginationDefaults.DefaultPage, PaginationDefaults.MaximumPage);
         RuleFor(query => query.PageSize).InclusiveBetween(1, PaginationDefaults.MaximumPageSize);
+        RuleFor(query => query.SortBy)
+            .IsInEnum()
+            .When(query => query.SortBy.HasValue)
+            .WithMessage("SortBy must be a supported contract value.");
+        RuleFor(query => query.SortDirection)
+            .IsInEnum()
+            .When(query => query.SortDirection.HasValue)
+            .WithMessage("SortDirection must be Ascending or Descending.");
+        RuleFor(query => query.LowStockState)
+            .IsInEnum()
+            .When(query => query.LowStockState.HasValue)
+            .WithMessage("LowStockState must be a supported contract value.");
     }
 }

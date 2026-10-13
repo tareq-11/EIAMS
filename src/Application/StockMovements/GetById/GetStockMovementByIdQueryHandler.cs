@@ -35,6 +35,7 @@ internal sealed class GetStockMovementByIdQueryHandler(
                 access.HasEnterpriseAccess,
                 access.WarehouseIds.ToArray(),
                 movementId: query.MovementId)
+            .Select(row => row.ToResponse())
             .SingleOrDefaultAsync(cancellationToken);
 
         return movement is null

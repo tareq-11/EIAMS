@@ -361,6 +361,9 @@ remove `MaterialFamily.BaseUnitId` or any family contract - that is 3C.
 - `tests/Application.UnitTests/Materials/MaterialClassificationProvenanceTests.cs`
 - `tests/Application.UnitTests/DocumentLines/DocumentLineProvenanceTests.cs`
 - `tests/Application.UnitTests/InventoryBalances/LowStockInventoryBalancesQueryHandlerTests.cs` — exercises material classification when projecting low-stock balance settings.
+- `tests/Application.UnitTests/InventoryBalances/GetInventoryBalancesQueryHandlerTests.cs` — exercises material classification when projecting the balance list with its low-stock state and sorted rows.
+- `tests/Application.UnitTests/InventoryBalances/GetInventoryBalanceByIdQueryHandlerTests.cs` — exercises material classification when projecting a single balance by id.
+- `tests/Application.UnitTests/StockMovements/GetStockMovementsQueryHandlerTests.cs` — exercises material classification when projecting the sorted stock-movement ledger.
 - `tests/Application.UnitTests/UnitsOfMeasure/SetUnitOfMeasureStatusCommandHandlerTests.cs` — verifies status changes against material classification/use.
 - `tests/Application.UnitTests/MaterialUnitConversions/MaterialUnitConversionProvenanceTests.cs`
 - `tests/IntegrationTests/M4/MaterialProvenanceDocumentApiTests.cs`
