@@ -175,6 +175,8 @@ internal sealed class UpdateDocumentLineCommandHandler(
             return Result.Success();
         }
 
+        decimal previousBaseQuantity = line.BaseQuantity;
+
         Result updateResult = line.Update(
             expectedLineType,
             command.Quantity,
@@ -189,6 +191,16 @@ internal sealed class UpdateDocumentLineCommandHandler(
         if (updateResult.IsFailure)
         {
             return updateResult;
+        }
+
+        if (line.BaseQuantity != previousBaseQuantity)
+        {
+            // Captured identities are addressed by unit index, so a changed unit count invalidates
+            // them. Dropping them keeps the draft honest: posting then numbers every unit itself.
+            List<DocumentLineAssetInput> staleIdentities = await context.DocumentLineAssetInputs
+                .Where(input => input.DocumentLineId == line.Id)
+                .ToListAsync(cancellationToken);
+            context.DocumentLineAssetInputs.RemoveRange(staleIdentities);
         }
 
         Result detailMutationResult = document.RegisterDetailMutation();

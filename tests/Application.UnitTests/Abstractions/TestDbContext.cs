@@ -106,6 +106,8 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options)
 
     public DbSet<DocumentLine> DocumentLines { get; set; }
 
+    public DbSet<DocumentLineAssetInput> DocumentLineAssetInputs { get; set; }
+
     public DbSet<DocumentLifecycleEvent> DocumentLifecycleEvents { get; set; }
 
     public DbSet<DocumentAttachment> DocumentAttachments { get; set; }
@@ -233,6 +235,9 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options)
 
         modelBuilder.Entity<DocumentLineAssetSelection>()
             .HasKey(selection => selection.Id);
+
+        modelBuilder.Entity<DocumentLineAssetInput>()
+            .HasKey(input => input.Id);
 
         modelBuilder.Entity<ReturnInfo>()
             .HasKey(info => info.Id);

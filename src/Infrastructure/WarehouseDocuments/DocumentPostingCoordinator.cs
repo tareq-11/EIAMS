@@ -143,6 +143,8 @@ internal sealed class DocumentPostingCoordinator(
             .ThenBy(l => l.Id)
             .ToListAsync(cancellationToken);
 
+        Guid[] createdLineIds = [.. lines.Select(line => line.Id)];
+
         Result<IReadOnlyCollection<Guid>> scopesResult = await postingScopeResolver.ResolveAsync(document, cancellationToken);
         if (scopesResult.IsFailure)
         {
@@ -174,7 +176,23 @@ internal sealed class DocumentPostingCoordinator(
         }
 
         DateTime postedAtUtc = dateTimeProvider.UtcNow;
-        var postingContext = new DocumentPostingContext(document, warehouse, lines, postedBy, postedAtUtc);
+
+        // Per-unit identities captured while the document was a draft. Read once here so the
+        // asset-creating strategies do not each re-query the same table.
+        IReadOnlyList<CapturedAssetIdentity> capturedAssetIdentities = await context.DocumentLineAssetInputs
+            .AsNoTracking()
+            .Where(input => createdLineIds.Contains(input.DocumentLineId))
+            .OrderBy(input => input.DocumentLineId)
+            .ThenBy(input => input.UnitIndex)
+            .Select(input => new CapturedAssetIdentity(
+                input.DocumentLineId,
+                input.UnitIndex,
+                input.AssetNumber,
+                input.SerialNumber))
+            .ToListAsync(cancellationToken);
+
+        var postingContext = new DocumentPostingContext(
+            document, warehouse, lines, postedBy, postedAtUtc, capturedAssetIdentities);
 
         bool isReversal = document.ReversalOfDocumentId is not null;
 

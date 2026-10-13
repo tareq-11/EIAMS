@@ -141,6 +141,8 @@ internal sealed class AuditEntityRegistry
             e => ((StockMovement)e).DocumentId),
         [typeof(DocumentLineAssetSelection)] = Detail<DocumentLineAssetSelection>(
             e => ((DocumentLineAssetSelection)e).DocumentId),
+        [typeof(DocumentLineAssetInput)] = Detail<DocumentLineAssetInput>(
+            e => ((DocumentLineAssetInput)e).DocumentId),
         [typeof(AdjustmentLine)] = Detail<AdjustmentLine>(
             e => ((AdjustmentLine)e).AdjustmentId),
 

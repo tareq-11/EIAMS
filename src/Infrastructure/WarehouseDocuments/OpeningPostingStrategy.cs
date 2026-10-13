@@ -115,7 +115,8 @@ internal sealed class OpeningPostingStrategy(
             Result<IReadOnlyList<Asset>> assetsResult = receivedAssetFactory.CreateForLine(
                 line,
                 context.Document.WarehouseId,
-                context.PostedAtUtc);
+                context.PostedAtUtc,
+                CapturedAssetIdentityLookup.For(context, line.Id));
 
             if (assetsResult.IsFailure)
             {

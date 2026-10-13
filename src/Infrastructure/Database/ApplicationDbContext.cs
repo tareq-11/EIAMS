@@ -119,6 +119,8 @@ public sealed class ApplicationDbContext(
 
     public DbSet<DocumentLine> DocumentLines { get; set; }
 
+    public DbSet<DocumentLineAssetInput> DocumentLineAssetInputs { get; set; }
+
     public DbSet<DocumentLifecycleEvent> DocumentLifecycleEvents { get; set; }
 
     public DbSet<DocumentAttachment> DocumentAttachments { get; set; }

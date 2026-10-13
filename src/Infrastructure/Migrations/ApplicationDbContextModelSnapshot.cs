@@ -985,6 +985,67 @@ namespace Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Domain.DocumentLines.DocumentLineAssetInput", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AssetNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("asset_number");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Guid>("DocumentLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_line_id");
+
+                    b.Property<string>("SerialNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("serial_number");
+
+                    b.Property<int>("UnitIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("unit_index");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_line_asset_inputs");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_document_line_asset_inputs_document_id");
+
+                    b.HasIndex("DocumentLineId", "UnitIndex")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_line_asset_inputs_document_line_id_unit_index");
+
+                    b.ToTable("document_line_asset_inputs", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_line_asset_inputs_unit_index_non_negative", "unit_index >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Domain.DocumentSequences.DocumentSequence", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5904,6 +5965,23 @@ namespace Infrastructure.Migrations
                         .HasForeignKey("UnitId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_document_lines_units_of_measure_unit_id");
+                });
+
+            modelBuilder.Entity("Domain.DocumentLines.DocumentLineAssetInput", b =>
+                {
+                    b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_line_asset_inputs_warehouse_documents_document_id");
+
+                    b.HasOne("Domain.DocumentLines.DocumentLine", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_line_asset_inputs_document_lines_document_line_id");
                 });
 
             modelBuilder.Entity("Domain.DocumentSequences.DocumentSequence", b =>

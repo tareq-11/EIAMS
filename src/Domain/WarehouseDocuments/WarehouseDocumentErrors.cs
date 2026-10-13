@@ -51,6 +51,37 @@ public static class WarehouseDocumentErrors
         $"Every serialized asset line must include one asset selection per unit (line '{lineId}').",
         new { line_id = lineId });
 
+    /// <summary>
+    /// Receiving and Opening create assets instead of consuming them, so their asset lines carry one
+    /// captured identity per unit rather than a selection of assets that already exist.
+    /// </summary>
+    public static Error CompleteDraftAssetInputCount(Guid lineId, decimal expected, int actual) => Error.Problem(
+        "WarehouseDocuments.CompleteDraftAssetInputCount",
+        $"An asset line must carry exactly one captured asset identity per unit (line '{lineId}').",
+        new { line_id = lineId, expected_units = expected, actual_units = actual });
+
+    public static Error CompleteDraftSerialNumberRequired(Guid lineId, int unitIndex) => Error.Problem(
+        "WarehouseDocuments.CompleteDraftSerialNumberRequired",
+        $"A serial-tracked material requires a serial number for unit {unitIndex} (line '{lineId}').",
+        new { line_id = lineId, unit_index = unitIndex });
+
+    public static Error CompleteDraftSerialNumberNotAllowed(Guid lineId, int unitIndex) => Error.Problem(
+        "WarehouseDocuments.CompleteDraftSerialNumberNotAllowed",
+        $"A quantity-tracked material does not accept a serial number (unit {unitIndex} of line '{lineId}').",
+        new { line_id = lineId, unit_index = unitIndex });
+
+    public static Error CompleteDraftAssetNumberDuplicate(Guid lineId, int unitIndex, string assetNumber) =>
+        Error.Problem(
+            "WarehouseDocuments.CompleteDraftAssetNumberDuplicate",
+            "The same asset number cannot be used twice on one document.",
+            new { document_line_id = lineId, unit_index = unitIndex, asset_number = assetNumber });
+
+    public static Error CompleteDraftAssetNumberTaken(Guid lineId, int unitIndex, string assetNumber) =>
+        Error.Conflict(
+            "WarehouseDocuments.CompleteDraftAssetNumberTaken",
+            "An asset with this number already exists; asset numbers must be unique.",
+            new { document_line_id = lineId, unit_index = unitIndex, asset_number = assetNumber });
+
     public static Error PaperReferenceRequired(Guid documentId) => Error.Problem(
         "WarehouseDocuments.PaperReferenceRequired",
         $"The document with the Id = '{documentId}' requires a paper document number and year before it can be submitted.",

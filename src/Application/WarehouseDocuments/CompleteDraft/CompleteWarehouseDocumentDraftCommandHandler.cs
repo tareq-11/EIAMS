@@ -13,7 +13,9 @@ using Application.ReturnInfos.Upsert;
 using Application.TransferInfos.Upsert;
 using Application.WarehouseDocuments.GetById;
 using Domain.Common;
+using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
+using Domain.Materials;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -196,6 +198,15 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
             }
         }
 
+        if (command.DocumentType is DocumentType.Receiving or DocumentType.Opening)
+        {
+            Result captureResult = await CaptureAssetInputsAsync(document.Id, createdLines, cancellationToken);
+            if (captureResult.IsFailure)
+            {
+                return Result.Failure<WarehouseDocumentDetailsResponse>(captureResult.Error);
+            }
+        }
+
         Result<WarehouseDocumentDetailsResponse> response = await getDocumentByIdHandler.Handle(
             new GetWarehouseDocumentByIdQuery(document.Id), cancellationToken);
         if (response.IsSuccess && idempotencyRequest is not null)
@@ -204,6 +215,149 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
             await context.SaveChangesAsync(cancellationToken);
         }
         return response;
+    }
+
+    /// <summary>
+    /// Receiving and Opening create assets, so their asset lines carry one captured identity per
+    /// physical unit instead of a selection of assets that already exist. Nothing becomes an
+    /// <c>Asset</c> here; the captured rows are the draft-time record that posting turns into assets.
+    /// <para>
+    /// This is deliberately a different path from the Issue/Return selection block above: that block
+    /// requires one <c>AssetIds</c> entry per unit because those documents consume existing assets,
+    /// and requiring it here would make Receiving/Opening of an asset-kind material impossible.
+    /// </para>
+    /// </summary>
+    private async Task<Result> CaptureAssetInputsAsync(
+        Guid documentId,
+        List<(Guid Id, CompleteWarehouseDocumentDraftLine Request)> createdLines,
+        CancellationToken cancellationToken)
+    {
+        if (createdLines.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        Guid[] materialIds = createdLines
+            .Select(entry => entry.Request.MaterialId)
+            .Distinct()
+            .ToArray();
+
+        Dictionary<Guid, Material> materials = await context.Materials
+            .AsNoTracking()
+            .Where(material => materialIds.Contains(material.Id))
+            .ToDictionaryAsync(material => material.Id, cancellationToken);
+
+        // Compared the same way the unique index on assets.asset_number compares, so the pre-check
+        // never rejects a pair the database would have accepted.
+        string[] requestedAssetNumbers = createdLines
+            .SelectMany(entry => entry.Request.AssetInputs ?? [])
+            .Select(assetInput => assetInput.AssetNumber?.Trim())
+            .Where(assetNumber => !string.IsNullOrEmpty(assetNumber))
+            .Select(assetNumber => assetNumber!)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        HashSet<string> takenAssetNumbers = requestedAssetNumbers.Length == 0
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : (await context.Assets
+                    .AsNoTracking()
+                    .Where(asset => requestedAssetNumbers.Contains(asset.AssetNumber))
+                    .Select(asset => asset.AssetNumber)
+                    .ToListAsync(cancellationToken))
+                .ToHashSet(StringComparer.Ordinal);
+
+        Guid[] createdLineIds = createdLines.Select(entry => entry.Id).ToArray();
+        Dictionary<Guid, decimal> baseQuantityByLineId = await context.DocumentLines
+            .AsNoTracking()
+            .Where(line => createdLineIds.Contains(line.Id))
+            .ToDictionaryAsync(line => line.Id, line => line.BaseQuantity, cancellationToken);
+
+        var capturedAssetNumbers = new HashSet<string>(StringComparer.Ordinal);
+        var capturedInputs = new List<DocumentLineAssetInput>();
+
+        foreach ((Guid lineId, CompleteWarehouseDocumentDraftLine requestedLine) in createdLines)
+        {
+            // A line that was created against this material cannot be a non-asset line, so an
+            // unreadable material is left to the submit/post catalog validation rather than guessed at.
+            if (!materials.TryGetValue(requestedLine.MaterialId, out Material? material) ||
+                !material.RequiresAssetNumber)
+            {
+                continue;
+            }
+
+            IReadOnlyList<AssetInput> assetInputs = requestedLine.AssetInputs ?? [];
+            decimal expectedUnits = baseQuantityByLineId[lineId];
+
+            if (assetInputs.Count != expectedUnits)
+            {
+                return Result.Failure(
+                    WarehouseDocumentErrors.CompleteDraftAssetInputCount(lineId, expectedUnits, assetInputs.Count));
+            }
+
+            for (int unitIndex = 0; unitIndex < assetInputs.Count; unitIndex++)
+            {
+                AssetInput assetInput = assetInputs[unitIndex];
+                string? assetNumber = Normalize(assetInput.AssetNumber);
+                string? serialNumber = Normalize(assetInput.SerialNumber);
+
+                if (material.TrackingType == TrackingType.Serial && serialNumber is null)
+                {
+                    return Result.Failure(
+                        WarehouseDocumentErrors.CompleteDraftSerialNumberRequired(lineId, unitIndex));
+                }
+
+                if (material.TrackingType == TrackingType.Quantity && serialNumber is not null)
+                {
+                    return Result.Failure(
+                        WarehouseDocumentErrors.CompleteDraftSerialNumberNotAllowed(lineId, unitIndex));
+                }
+
+                if (assetNumber is not null)
+                {
+                    if (takenAssetNumbers.Contains(assetNumber))
+                    {
+                        return Result.Failure(
+                            WarehouseDocumentErrors.CompleteDraftAssetNumberTaken(lineId, unitIndex, assetNumber));
+                    }
+
+                    if (!capturedAssetNumbers.Add(assetNumber))
+                    {
+                        return Result.Failure(
+                            WarehouseDocumentErrors.CompleteDraftAssetNumberDuplicate(lineId, unitIndex, assetNumber));
+                    }
+                }
+
+                Result<DocumentLineAssetInput> inputResult = DocumentLineAssetInput.Create(
+                    Guid.NewGuid(), documentId, lineId, unitIndex, assetNumber, serialNumber);
+
+                if (inputResult.IsFailure)
+                {
+                    return Result.Failure(inputResult.Error);
+                }
+
+                capturedInputs.Add(inputResult.Value);
+            }
+        }
+
+        if (capturedInputs.Count > 0)
+        {
+            context.DocumentLineAssetInputs.AddRange(capturedInputs);
+            await context.SaveChangesAsync(cancellationToken);
+        }
+
+        return Result.Success();
+    }
+
+    private static string? Normalize(string? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        string trimmed = value.Trim();
+
+        return trimmed.Length == 0 ? null : trimmed;
     }
 
     private async Task<Result> UpsertDetailsAsync(

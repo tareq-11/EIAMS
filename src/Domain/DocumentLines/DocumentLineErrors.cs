@@ -94,6 +94,21 @@ public static class DocumentLineErrors
         $"A document cannot create more than {maximum} assets.",
         new { document_id = documentId, total_assets = totalAssets, maximum });
 
+    /// <summary>
+    /// Posting found a captured per-unit identity set that no longer describes the line's base
+    /// quantity. The line is refused instead of creating a partial set of assets.
+    /// </summary>
+    public static Error AssetInputCountMismatch(Guid lineId, int expectedUnits, int actualUnits) => Error.Problem(
+        "DocumentLines.AssetInputCountMismatch",
+        "The captured asset identities no longer match the line's unit count.",
+        new { line_id = lineId, expected_units = expectedUnits, actual_units = actualUnits });
+
+    /// <summary>The captured identities do not occupy the line's unit slots exactly once each.</summary>
+    public static Error AssetInputIndexMismatch(Guid lineId, int unitCount) => Error.Problem(
+        "DocumentLines.AssetInputIndexMismatch",
+        "The captured asset identities must cover every unit slot exactly once.",
+        new { line_id = lineId, unit_count = unitCount });
+
     public static Error LinesLimitExceeded(Guid documentId, int lineCount, int maximum) => Error.Problem(
         "DocumentLines.LinesLimitExceeded",
         $"A document cannot contain more than {maximum} lines.",

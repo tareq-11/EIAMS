@@ -26,7 +26,15 @@ public sealed record CompleteWarehouseDocumentDraftLine(
     DateOnly? ExpiryDate,
     OpeningType? OpeningType,
     IReadOnlyList<Guid>? AssetIds = null,
-    string? AdjustmentReason = null);
+    string? AdjustmentReason = null,
+    IReadOnlyList<AssetInput>? AssetInputs = null);
+
+/// <summary>
+/// One unit's identity on an asset-creating line (Receiving or Opening). <see cref="AssetNumber"/>
+/// is optional: absent or blank means the system generates one at post. <see cref="SerialNumber"/>
+/// is required for a serial-tracked material and forbidden for a quantity-tracked one.
+/// </summary>
+public sealed record AssetInput(string? AssetNumber, string? SerialNumber);
 
 public sealed record ReceivingDraftDetails(
     [property: JsonRequired] Guid SupplierPartyId,

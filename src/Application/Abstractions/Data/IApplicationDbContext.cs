@@ -73,6 +73,7 @@ public interface IApplicationDbContext
     DbSet<DocumentSequence> DocumentSequences { get; }
     DbSet<WarehouseDocument> WarehouseDocuments { get; }
     DbSet<DocumentLine> DocumentLines { get; }
+    DbSet<DocumentLineAssetInput> DocumentLineAssetInputs { get; }
     DbSet<DocumentLifecycleEvent> DocumentLifecycleEvents { get; }
     DbSet<DocumentAttachment> DocumentAttachments { get; }
     DbSet<StockMovement> StockMovements { get; }
