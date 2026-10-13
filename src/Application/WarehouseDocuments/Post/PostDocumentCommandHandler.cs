@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Posting;
+using Application.Abstractions.Policy;
 using Application.Abstractions.Idempotency;
 using Domain.Common;
 using Domain.WarehouseDocuments;
@@ -118,7 +119,7 @@ internal sealed class PostDocumentCommandHandler(
             postResult.Value.Warnings
                 .Select(warning => new PostDocumentWarningResponse(
                     warning.Code,
-                    warning.Message,
+                    PolicyReasonAr.For(warning.Code),
                     warning.CountId,
                     warning.WarehouseId))
                 .ToList());

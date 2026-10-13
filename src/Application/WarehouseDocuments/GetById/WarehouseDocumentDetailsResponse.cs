@@ -4,6 +4,10 @@ public sealed class WarehouseDocumentDetailsResponse
 {
     public Guid Id { get; init; }
     public Guid WarehouseId { get; init; }
+    public string WarehouseCode { get; init; } = string.Empty;
+    public string WarehouseName { get; init; } = string.Empty;
+    public DateTime CreatedAtUtc { get; init; }
+    public Guid? CreatedBy { get; init; }
     public string DocumentType { get; init; }
     public string? PaperDocumentNumber { get; init; }
     public int? PaperDocumentYear { get; init; }
@@ -29,6 +33,9 @@ public sealed class DocumentLineResponse
     public Guid Id { get; init; }
     public Guid? SourceLineId { get; init; }
     public Guid MaterialId { get; init; }
+    public string MaterialCode { get; init; } = string.Empty;
+    public string MaterialNameAr { get; init; } = string.Empty;
+    public string? UnitSymbol { get; init; }
     public string LineType { get; init; }
     public decimal Quantity { get; init; }
     public Guid? UnitId { get; init; }

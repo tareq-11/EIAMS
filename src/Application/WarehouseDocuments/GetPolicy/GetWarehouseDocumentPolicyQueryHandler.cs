@@ -4,6 +4,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Policy;
 using Application.Abstractions.Posting;
 using Application.Abstractions.Warehouses;
 using Application.DocumentLines;
@@ -189,7 +190,10 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
                 cancellationToken);
             if (!authorized)
             {
-                blockers.Add(new DocumentPolicyBlockerResponse(Post, "WarehouseDocuments.PostScopeDenied", "Review permission is required in every affected warehouse."));
+                blockers.Add(new DocumentPolicyBlockerResponse(
+                    Post,
+                    "WarehouseDocuments.PostScopeDenied",
+                    "صلاحية المراجعة مطلوبة في كل مستودع من المستودعات المعنية."));
                 break;
             }
 
@@ -206,7 +210,7 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
                     blockers.Add(new DocumentPolicyBlockerResponse(
                         Post,
                         "WarehouseDocuments.ReverseScopeDenied",
-                        "Reverse permission is required in every affected warehouse."));
+                        "صلاحية البناء العكسي مطلوبة في كل مستودع من المستودعات المعنية."));
                     break;
                 }
             }
@@ -293,7 +297,7 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
             userContext.UserId, permission, ScopeType.Warehouse, document.WarehouseId, cancellationToken);
 
     private static void AddBlocker(List<DocumentPolicyBlockerResponse> blockers, string action, Error error) =>
-        blockers.Add(new DocumentPolicyBlockerResponse(action, error.Code, error.Description));
+        blockers.Add(new DocumentPolicyBlockerResponse(action, error.Code, PolicyReasonAr.For(error.Code)));
 
     private static void AddEvaluatedAction(
         List<DocumentActionAvailabilityResponse> actions,
@@ -313,7 +317,7 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
         actions.Add(new DocumentActionAvailabilityResponse(
             action, allowed, confirmation, false, allowed ? "Enabled" : "Disabled",
             reasonCode,
-            blocker?.Message));
+            reasonCode is null ? null : PolicyReasonAr.For(reasonCode)));
     }
 
     private static void AddSimpleAction(
@@ -327,17 +331,14 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
         bool allowed = stateSatisfied && permissionSatisfied;
         string presentation = allowed ? "Enabled" : "Disabled";
         string? reasonCode = null;
-        string? reason = null;
         if (!permissionSatisfied)
         {
             presentation = "Hidden";
             reasonCode = "PERMISSION_DENIED";
-            reason = "The current user does not have this permission.";
         }
         else if (!stateSatisfied)
         {
             reasonCode = "STATE_NOT_ALLOWED";
-            reason = "The document state does not allow this action.";
         }
 
         actions.Add(new DocumentActionAvailabilityResponse(
@@ -347,6 +348,6 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
             reasonRequired,
             presentation,
             reasonCode,
-            reason));
+            reasonCode is null ? null : PolicyReasonAr.For(reasonCode)));
     }
 }

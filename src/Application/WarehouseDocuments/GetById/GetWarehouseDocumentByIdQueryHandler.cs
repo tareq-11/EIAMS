@@ -21,13 +21,18 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
         GetWarehouseDocumentByIdQuery query,
         CancellationToken cancellationToken)
     {
-        WarehouseDocumentDetailsResponse? document = await context.WarehouseDocuments
-            .AsNoTracking()
-            .Where(d => d.Id == query.DocumentId)
-            .Select(d => new WarehouseDocumentDetailsResponse
+        WarehouseDocumentDetailsResponse? document = await (
+            from d in context.WarehouseDocuments.AsNoTracking()
+            join w in context.Warehouses.AsNoTracking() on d.WarehouseId equals w.Id
+            where d.Id == query.DocumentId
+            select new WarehouseDocumentDetailsResponse
             {
                 Id = d.Id,
                 WarehouseId = d.WarehouseId,
+                WarehouseCode = w.Code,
+                WarehouseName = w.Name,
+                CreatedAtUtc = d.CreatedAtUtc,
+                CreatedBy = d.CreatedBy,
                 DocumentType = d.DocumentType.ToString(),
                 PaperDocumentNumber = d.PaperDocumentNumber,
                 PaperDocumentYear = d.PaperDocumentYear,
@@ -159,23 +164,29 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                 break;
         }
 
-        document.Lines = await context.DocumentLines
-            .AsNoTracking()
-            .Where(l => l.DocumentId == query.DocumentId)
-            .Select(l => new DocumentLineResponse
-            {
-                Id = l.Id,
-                SourceLineId = l.SourceLineId,
-                MaterialId = l.MaterialId,
-                LineType = l.LineType.ToString(),
-                Quantity = l.Quantity,
-                UnitId = l.UnitId,
-                BaseQuantity = l.BaseQuantity,
-                UnitPrice = l.UnitPrice,
-                BatchNumber = l.BatchNumber,
-                ExpiryDate = l.ExpiryDate,
-                OpeningType = l.OpeningType == null ? null : l.OpeningType.ToString()
-            })
+        document.Lines = await (
+                from l in context.DocumentLines.AsNoTracking()
+                join m in context.Materials.AsNoTracking() on l.MaterialId equals m.Id
+                join u in context.UnitsOfMeasure.AsNoTracking() on l.UnitId equals u.Id into units
+                from u in units.DefaultIfEmpty()
+                where l.DocumentId == query.DocumentId
+                select new DocumentLineResponse
+                {
+                    Id = l.Id,
+                    SourceLineId = l.SourceLineId,
+                    MaterialId = l.MaterialId,
+                    MaterialCode = m.Code,
+                    MaterialNameAr = m.NameAr,
+                    UnitSymbol = u == null ? null : u.Symbol,
+                    LineType = l.LineType.ToString(),
+                    Quantity = l.Quantity,
+                    UnitId = l.UnitId,
+                    BaseQuantity = l.BaseQuantity,
+                    UnitPrice = l.UnitPrice,
+                    BatchNumber = l.BatchNumber,
+                    ExpiryDate = l.ExpiryDate,
+                    OpeningType = l.OpeningType == null ? null : l.OpeningType.ToString()
+                })
             .ToListAsync(cancellationToken);
 
         Guid[] lineIds = document.Lines.Select(line => line.Id).ToArray();
