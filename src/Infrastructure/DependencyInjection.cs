@@ -130,6 +130,8 @@ public static class DependencyInjection
 
         services.AddScoped<IDocumentReversalSideEffectStrategy, AdjustmentReversalSideEffectStrategy>();
 
+        services.AddScoped<IDocumentReversalSideEffectStrategy, OpeningReversalGuardSideEffectStrategy>();
+
         services.AddSingleton<IAssetNumberGenerator, AssetNumberGenerator>();
 
         services.AddScoped<IReceivedAssetFactory, ReceivedAssetFactory>();
