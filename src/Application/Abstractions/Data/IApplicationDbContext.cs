@@ -72,6 +72,7 @@ public interface IApplicationDbContext
     DbSet<WarehouseMaterialSetting> WarehouseMaterialSettings { get; }
     DbSet<DocumentSequence> DocumentSequences { get; }
     DbSet<WarehouseDocument> WarehouseDocuments { get; }
+    DbSet<WarehouseInitializationState> WarehouseInitializationStates { get; }
     DbSet<DocumentLine> DocumentLines { get; }
     DbSet<DocumentLineAssetInput> DocumentLineAssetInputs { get; }
     DbSet<DocumentLifecycleEvent> DocumentLifecycleEvents { get; }

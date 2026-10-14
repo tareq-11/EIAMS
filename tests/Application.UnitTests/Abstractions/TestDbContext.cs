@@ -104,6 +104,8 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options)
 
     public DbSet<WarehouseDocument> WarehouseDocuments { get; set; }
 
+    public DbSet<WarehouseInitializationState> WarehouseInitializationStates { get; set; }
+
     public DbSet<DocumentLine> DocumentLines { get; set; }
 
     public DbSet<DocumentLineAssetInput> DocumentLineAssetInputs { get; set; }

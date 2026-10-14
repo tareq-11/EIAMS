@@ -115,6 +115,11 @@ internal sealed class AuditEntityRegistry
         [typeof(Material)] = Self<Material>(),
         [typeof(MaterialUnitConversion)] = Self<MaterialUnitConversion>(),
         [typeof(Warehouse)] = Self<Warehouse>(),
+        [typeof(WarehouseInitializationState)] = new(
+            "WarehouseInitializationState",
+            "Warehouse",
+            e => ((WarehouseInitializationState)e).Id,
+            e => ((WarehouseInitializationState)e).WarehouseId),
         [typeof(WarehouseCapability)] = Self<WarehouseCapability>(),
         [typeof(WarehouseCapabilityOperation)] = Self<WarehouseCapabilityOperation>(),
         [typeof(WarehouseMaterialSetting)] = Self<WarehouseMaterialSetting>(),
