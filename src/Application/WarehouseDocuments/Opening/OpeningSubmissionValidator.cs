@@ -18,6 +18,24 @@ internal sealed class OpeningSubmissionValidator(IApplicationDbContext context)
         IReadOnlyList<DocumentLine> lines,
         CancellationToken cancellationToken)
     {
+        // PRD §6.6: every Initial line must carry a strictly positive base quantity.
+        DocumentLine? nonPositiveLine = lines.FirstOrDefault(line => line.BaseQuantity <= 0);
+
+        if (nonPositiveLine is not null)
+        {
+            return Result.Failure(OpeningDocumentErrors.OpeningQuantityMustBePositive(
+                document.Id,
+                nonPositiveLine.Id,
+                nonPositiveLine.BaseQuantity));
+        }
+
+        // PRD §6.4: as-of date is required to submit an Opening document.
+        if (document.OpeningAsOfDate is null)
+        {
+            return Result.Failure(OpeningDocumentErrors.OpeningAsOfDateRequired(document.Id));
+        }
+
+        // CONFLICT-104 / PRD §6.3: OpeningType.Correction is superseded.
         DocumentLine? correctionLine = lines.FirstOrDefault(line => line.OpeningType == OpeningType.Correction);
 
         if (correctionLine is not null)
@@ -40,6 +58,22 @@ internal sealed class OpeningSubmissionValidator(IApplicationDbContext context)
                 duplicateMaterialId.Value));
         }
 
+        // PRD §6.2 / D-OPEN-02: warehouse-level one-time initialization state.
+        WarehouseInitializationState? existingState = await context.WarehouseInitializationStates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                s => s.WarehouseId == document.WarehouseId && s.Status == InitializationStatus.Initialized,
+                cancellationToken);
+
+        if (existingState is not null)
+        {
+            return Result.Failure(OpeningDocumentErrors.WarehouseAlreadyInitialized(
+                document.WarehouseId,
+                existingState.AsOfDate,
+                existingState.IsZeroStock));
+        }
+
+        // PRD §6.2: per-(warehouse, material) one-time guard.
         Guid[] materialIds = lines.Select(line => line.MaterialId).ToArray();
 
         Guid? initializedMaterialId = await context.StockMovements
