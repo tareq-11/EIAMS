@@ -113,6 +113,40 @@ public sealed class WarehouseInitializationState : Entity, IAuditableEntity
         return state;
     }
 
+    /// <summary>
+    /// Records a zero-stock initialization (PRD §6.10). No source document is required
+    /// because the warehouse had no physical inventory to declare; the state row alone
+    /// proves the warehouse has been initialized.
+    /// </summary>
+    public static WarehouseInitializationState RecordZeroStock(
+        Guid warehouseId,
+        DateOnly asOfDate,
+        DateTime initializedAtUtc,
+        Guid? initializedBy)
+    {
+        var state = new WarehouseInitializationState
+        {
+            Id = Guid.NewGuid(),
+            WarehouseId = warehouseId,
+            SourceDocumentId = null,
+            AsOfDate = asOfDate,
+            IsZeroStock = true,
+            Status = InitializationStatus.Initialized,
+            InitializedAtUtc = initializedAtUtc,
+            InitializedBy = initializedBy
+        };
+
+        state.Raise(new WarehouseInitializationRecordedDomainEvent(
+            state.Id,
+            warehouseId,
+            null,
+            asOfDate,
+            true,
+            initializedAtUtc));
+
+        return state;
+    }
+
     public Result MarkReversed(DateTime reversedAtUtc, Guid? reversedBy)
     {
         if (Status != InitializationStatus.Initialized)

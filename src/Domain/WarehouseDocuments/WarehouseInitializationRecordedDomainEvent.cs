@@ -10,7 +10,7 @@ namespace Domain.WarehouseDocuments;
 public sealed record WarehouseInitializationRecordedDomainEvent(
     Guid StateId,
     Guid WarehouseId,
-    Guid SourceDocumentId,
+    Guid? SourceDocumentId,
     DateOnly AsOfDate,
     bool IsZeroStock,
     DateTime InitializedAtUtc) : IDomainEvent;
