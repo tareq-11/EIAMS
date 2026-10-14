@@ -28,7 +28,21 @@ public sealed class WarehouseDocument : Entity, IAuditableEntity
     public Guid? ReversalOfDocumentId { get; private set; }
     public int RowVersion { get; private set; }
 
-    /// <summary>Transient metadata consumed by the lifecycle interceptor; never persisted here.</summary>
+        /// <summary>
+        /// Cut-off date the opening inventory represents. Set only on <see cref="DocumentType.Opening"/>
+        /// documents (PRD §6.4). Independent of <see cref="PostedAtUtc"/>; preserves the actual
+        /// server posting timestamp while reporting the business-meaningful date the physical
+        /// inventory was measured.
+        /// </summary>
+    public DateOnly? OpeningAsOfDate { get; private set; }
+
+        /// <summary>
+        /// True when this Opening document completed the warehouse's initialization step with
+        /// zero positive Opening lines (PRD §6.10). Always false for non-Opening documents.
+        /// </summary>
+    public bool OpeningIsZeroStock { get; private set; }
+
+        /// <summary>Transient metadata consumed by the lifecycle interceptor; never persisted here.</summary>
     public string? PendingLifecycleReason { get; private set; }
 
     public DateTime CreatedAtUtc { get; set; }
@@ -245,7 +259,48 @@ public sealed class WarehouseDocument : Entity, IAuditableEntity
             return Result.Failure(WarehouseDocumentErrors.SignedCopyRequired(Id));
         }
 
+        if (DocumentType == DocumentType.Opening && OpeningAsOfDate is null)
+        {
+            return Result.Failure(OpeningDocumentErrors.OpeningAsOfDateRequired(Id));
+        }
+
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Sets the cut-off date the physical inventory represents (PRD §6.4). Allowed only on
+    /// Opening documents in Draft state. Independent of <see cref="PostedAtUtc"/>.
+    /// </summary>
+    public Result SetOpeningAsOfDate(DateOnly asOfDate)
+    {
+        if (DocumentType != DocumentType.Opening)
+        {
+            return Result.Failure(WarehouseDocumentErrors.NotEditable(Id, DocumentStatus));
+        }
+
+        if (DocumentStatus != DocumentStatus.Draft)
+        {
+            return Result.Failure(WarehouseDocumentErrors.NotEditable(Id, DocumentStatus));
+        }
+
+        if (OpeningAsOfDate == asOfDate)
+        {
+            return Result.Success();
+        }
+
+        OpeningAsOfDate = asOfDate;
+        RegisterDetailMutation();
+
+        return Result.Success();
+    }
+
+    /// <summary>
+    /// Marks this Opening document as the zero-stock initialization path (PRD §6.10). Set
+    /// by the posting pipeline once the document is accepted with zero positive lines.
+    /// </summary>
+    public void MarkZeroStockInitialization()
+    {
+        OpeningIsZeroStock = true;
     }
 
     public Result MarkReversed()

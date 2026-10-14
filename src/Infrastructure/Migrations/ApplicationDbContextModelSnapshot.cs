@@ -5423,7 +5423,7 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("warehouse_capability_operations", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_warehouse_capability_operations_operation_type_valid", "operation_type IN ('Receiving', 'Issue', 'Transfer', 'Count', 'Return', 'Adjustment')");
+                            t.HasCheckConstraint("ck_warehouse_capability_operations_operation_type_valid", "operation_type IN ('Receiving', 'Issue', 'Transfer', 'Count', 'Return', 'Adjustment', 'Opening')");
                         });
                 });
 
@@ -5453,6 +5453,14 @@ namespace Infrastructure.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("document_type");
+
+                    b.Property<DateOnly?>("OpeningAsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("opening_as_of_date");
+
+                    b.Property<bool>("OpeningIsZeroStock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("opening_is_zero_stock");
 
                     b.Property<string>("PaperDocumentNumber")
                         .HasMaxLength(100)
@@ -5560,6 +5568,85 @@ namespace Infrastructure.Migrations
                             t.HasCheckConstraint("ck_warehouse_documents_reference_sequence_positive", "reference_sequence IS NULL OR reference_sequence > 0");
 
                             t.HasCheckConstraint("ck_warehouse_documents_row_version_positive", "row_version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.WarehouseDocuments.WarehouseInitializationState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of_date");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("InitializedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("initialized_at_utc");
+
+                    b.Property<Guid?>("InitializedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("initialized_by");
+
+                    b.Property<bool>("IsZeroStock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_zero_stock");
+
+                    b.Property<DateTime?>("ReversedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reversed_at_utc");
+
+                    b.Property<Guid?>("ReversedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversed_by");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_document_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_warehouse_initialization_states");
+
+                    b.HasIndex("WarehouseId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_warehouse_initialization_states_warehouse_id");
+
+                    b.ToTable("warehouse_initialization_states", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_warehouse_initialization_state_status_valid", "status IN ('Initialized', 'Reversed')");
                         });
                 });
 
@@ -6529,6 +6616,16 @@ namespace Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_warehouse_documents_warehouses_warehouse_id");
+                });
+
+            modelBuilder.Entity("Domain.WarehouseDocuments.WarehouseInitializationState", b =>
+                {
+                    b.HasOne("Domain.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_warehouse_initialization_states_warehouses_warehouse_id");
                 });
 
             modelBuilder.Entity("Domain.WarehouseMaterialSettings.WarehouseMaterialSetting", b =>
