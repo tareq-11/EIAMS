@@ -51,7 +51,15 @@ public static class KnownAuditEntityTypes
         "TrackedMaterialUnit",
         "DurableCustodyAllocation",
         "DurableCustodyHistory",
-        "DurableCustody"
+        "DurableCustody",
+        // D-OPEN-02: the explicit per-warehouse initialization state row that
+        // records whether a warehouse has been initialized (with or without
+        // stock), zero-stock-only, or reversed. The audit interceptor reads
+        // its canonical name from AuditEntityRegistry; AuditLog.Create
+        // validates the name against this allowlist, so omitting it here
+        // makes every POST /warehouses/{id}/initialization fail with
+        // AuditLogs.EntityTypeInvalid at SaveChanges.
+        "WarehouseInitializationState"
     };
 
     public static bool IsKnown(string entityType) => All.Contains(entityType);
