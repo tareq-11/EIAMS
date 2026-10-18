@@ -361,6 +361,50 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
     }
 
     [Fact]
+    public async Task OpeningRegisteredAsset_Should_DeriveInStockFromCurrentStatusView()
+    {
+        // Arrange: an asset-tracked material registered by an Opening Balance (D-OPEN-02).
+        M7Seed seed = await SeedAsync(assetTracked: true);
+        await CreateAndPostOpeningAsync(seed, 1m);
+
+        // Act: read the asset's derived status straight from the v_asset_current_status view.
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Asset asset = await context.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
+        AssetCurrentStatusView status = await context.AssetCurrentStatuses.AsNoTracking()
+            .SingleAsync(item => item.AssetId == asset.Id);
+
+        // Assert: OpeningRegistered must map to InStock, never Unknown, so the disposal picker and
+        // disposal posting both accept the asset. This guards the view from drifting from the enum.
+        status.LatestMovementType.ShouldBe(AssetMovementType.OpeningRegistered);
+        status.CurrentStatus.ShouldBe(AssetCurrentStatus.InStock);
+    }
+
+    [Fact]
+    public async Task OpeningRegisteredAsset_Should_BeIssuableAndDeriveIssuedStatus()
+    {
+        // Arrange: an asset-tracked material registered by an Opening Balance derives InStock,
+        // so the Issue posting re-validation must accept it.
+        M7Seed seed = await SeedAsync(assetTracked: true);
+        await CreateAndPostOpeningAsync(seed, 1m);
+        await using AsyncServiceScope setupScope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
+
+        // Act: issuing the freshly opened asset must succeed (guards AssetNotInStock regression).
+        await CreateAndPostAssetIssueAsync(seed, asset.Id);
+
+        // Assert: the issue records custody, and the view now derives Issued.
+        await using AsyncServiceScope assertScope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = assertScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        AssetCurrentStatusView status = await context.AssetCurrentStatuses.AsNoTracking()
+            .SingleAsync(item => item.AssetId == asset.Id);
+        status.CurrentStatus.ShouldBe(AssetCurrentStatus.Issued);
+        (await context.Custodies.AnyAsync(item =>
+            item.AssetId == asset.Id && item.Status == CustodyStatus.Active)).ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task InStockAssetDisposal_Should_DecrementBalanceAndBecomeTerminal()
     {
         // Arrange
@@ -375,7 +419,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         Result<Guid> result = await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Error.ToString() : null);
         await using AsyncServiceScope assertScope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = assertScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         AssetMovementHistory latest = await dbContext.AssetMovementHistories
@@ -405,7 +449,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         Result<Guid> result = await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId);
 
         // Assert
-        result.IsSuccess.ShouldBeTrue();
+        result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Error.ToString() : null);
         await using AsyncServiceScope assertScope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = assertScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Custody custody = await dbContext.Custodies.SingleAsync(item => item.AssetId == asset.Id);
@@ -436,7 +480,8 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
             PostAsync(second.Id, second.RowVersion, seed.UserId));
 
         // Assert
-        results.Count(result => result.IsSuccess).ShouldBe(1);
+        results.Count(result => result.IsSuccess).ShouldBe(1,
+            string.Join(", ", results.Select(result => result.IsFailure ? result.Error.Code : "POSTED")));
         Result<Guid> loser = results.Single(result => result.IsFailure);
         loser.Error.Code.ShouldBe("Disposals.AssetAlreadyDisposed");
         await using AsyncServiceScope assertScope = factory.Services.CreateAsyncScope();
@@ -455,7 +500,8 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
         SubmittedDocument disposal = await CreateSubmittedDisposalAsync(seed, asset.Id);
-        (await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        Result<Guid> disposalPost = await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId);
+        disposalPost.IsSuccess.ShouldBeTrue(disposalPost.IsFailure ? disposalPost.Error.ToString() : null);
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         await GrantWarehouseDocumentCreateAsync(userId, seed.WarehouseId);
         Authenticate(tokens.AccessToken);
@@ -491,7 +537,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
             new { warehouseId = seed.WarehouseId, assetIds = new[] { asset.Id }, reason = "Damaged" });
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
+        response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         ApiEnvelope<ResourceIdDto>? envelope =
             await response.Content.ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
         envelope.ShouldNotBeNull();
@@ -764,7 +810,8 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         document.UpdatePaperReference($"P-{suffix}", 2026).IsSuccess.ShouldBeTrue();
         document.Submit().IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
-        (await PostAsync(document.Id, document.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        Result<Guid> issuePost = await PostAsync(document.Id, document.RowVersion, seed.UserId);
+        issuePost.IsSuccess.ShouldBeTrue(issuePost.IsFailure ? issuePost.Error.ToString() : null);
     }
 
     private Task StartHardFreezeAsync(M7Seed seed) => StartCountAsync(seed, FreezePolicy.HardFreeze);

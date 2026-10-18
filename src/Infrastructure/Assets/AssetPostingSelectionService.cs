@@ -100,7 +100,9 @@ internal sealed class AssetPostingSelectionService(
                 .ThenByDescending(history => history.Id)
                 .FirstOrDefault();
 
-            if (latestHistory?.MovementType is not (AssetMovementType.Received or AssetMovementType.Returned))
+            if (latestHistory?.MovementType is not (AssetMovementType.Received
+                or AssetMovementType.Returned
+                or AssetMovementType.OpeningRegistered))
             {
                 return Result.Failure<IReadOnlyList<Asset>>(
                     DocumentLineAssetSelectionErrors.AssetNotInStock(asset.Id));
