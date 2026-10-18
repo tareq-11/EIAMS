@@ -427,7 +427,7 @@ public sealed class AuditLogRulesTests
         int count = KnownAuditEntityTypes.All.Count;
 
         // Assert
-        count.ShouldBe(44);
+        count.ShouldBe(45);
     }
 
     [Theory]

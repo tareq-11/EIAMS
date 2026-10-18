@@ -39,6 +39,14 @@ public static class KnownAuditEntityTypes
         "Custody",
         "CustodyHistory",
         "DocumentLineAssetSelection",
+        // Captured per-unit identity for an asset-creating document line (one row
+        // per unit, Receiving/Opening). AuditEntityRegistry maps it as a
+        // WarehouseDocument detail, so AuditLog.Create validates this exact name;
+        // omitting it here made every POST /warehouse-documents/complete-draft whose
+        // line carried assetInputs fail with AuditLogs.EntityTypeInvalid at
+        // SaveChanges (HTTP 500 SERVER_FAILURE), exactly like the
+        // WarehouseInitializationState precedent below.
+        "DocumentLineAssetInput",
         "ReceivingInfo",
         "IssueTo",
         "TransferInfo",

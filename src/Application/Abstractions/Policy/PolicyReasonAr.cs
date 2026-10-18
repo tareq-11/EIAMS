@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Application.Abstractions.Policy;
 
 /// <summary>
@@ -8,7 +10,12 @@ namespace Application.Abstractions.Policy;
 /// the server is what lets the client render a reason it did not invent, which is what the
 /// signed-original gate requires of a disabled action.
 ///
-/// Codes are matched exactly. An unmapped code is still a defect, so it surfaces as
+/// The catalogue is keyed by the bare machine code (<c>PAPER_REFERENCE_REQUIRED</c>), but policy
+/// blockers are labelled with the fully-qualified error code the domain emits
+/// (<c>WarehouseDocuments.PaperReferenceRequired</c>), so <see cref="For"/> resolves both forms.
+/// Bare codes are matched exactly (a mis-cased bare code is still a defect and surfaces as
+/// <see cref="Unmapped"/>); a dotted code is additionally resolved by normalising its final
+/// segment to the catalogue's UPPER_SNAKE key. An unmapped code still surfaces as
 /// <see cref="Unmapped"/> rather than as English or as null, and never as an empty string.
 /// </summary>
 internal static class PolicyReasonAr
@@ -48,9 +55,77 @@ internal static class PolicyReasonAr
             ["SIGNED_ORIGINAL_MISSING"] = "لا توجد نسخة ورقية موقّعة صالحة.",
             ["SIGNED_ORIGINAL_INVALID"] = "النسخة الورقية موجودة لكنها غير صالحة.",
             ["SIGNED_ORIGINAL_IMMUTABLE"] = "لا يمكن تعديل النسخة الورقية بعد انتهاء نافذة التعديل.",
+
+            ["NOT_FOUND"] = "العنصر المطلوب غير موجود ضمن نطاق صلاحيتك.",
+            ["INACTIVE"] = "العنصر غير مُفعّل في الوقت الحالي.",
+            ["CANNOT_HOLD_STOCK"] = "هذا المستودع غير مهيّأ لاحتساب المخزون.",
+            ["MATERIAL_NOT_ACTIVE"] = "المادة المطلوبة غير مُفعّلة.",
+            ["MATERIAL_FAMILY_NOT_ACTIVE"] = "عائلة المادة المطلوبة غير مُفعّلة.",
+            ["MATERIAL_CATEGORY_NOT_ACTIVE"] = "تصنيف المادة المطلوبة غير مُفعّل.",
+            ["MATERIAL_DOMAIN_NOT_ACTIVE"] = "المجال المادي المطلوب غير مُفعّل.",
+            ["UNIT_NOT_FOUND"] = "وحدة القياس المطلوبة غير موجودة.",
+            ["UNIT_CONVERSION_NOT_FOUND"] = "لا يوجد تحويل معتمد بين وحدة البند والوحدة الأساسية.",
+            ["BASE_QUANTITY_MISMATCH"] = "الكمية بالوحدة الأساسية لا تطابق الوحدة المُدخلة.",
+            ["LINE_TYPE_MISMATCH"] = "نوع البند لا يطابق تتبّع المادة المختارة.",
+            ["POST_SCOPE_DENIED"] = "صلاحية الترحيل مطلوبة في كل مستودع من المستودعات المعنية.",
+            ["REVERSE_SCOPE_DENIED"] = "صلاحية البناء العكسي مطلوبة في كل مستودع من المستودعات المعنية.",
+            ["OPERATION_NOT_GRANTED"] = "المستودع غير مُصرّح له بهذه العملية لهذه المادة.",
+            ["CAPABILITY_INACTIVE"] = "صلاحية المستودع لهذه المادة غير مُفعّلة.",
+            ["POSTING_BLOCKED"] = "الترحيل موقوف بسبب جرد ساري بسياسة تجميد صارم يشمل هذه المادة.",
+            ["RECEIVING_REVERSAL_BLOCKED_BY_DOWNSTREAM"] =
+                "لا يمكن عكس سند الاستلام لوجود كميات صُرفت أو حُوّلت أو عُدّلت لاحقًا اعتمادًا عليه. صحّح ذلك عبر سند تسوية.",
         };
 
     /// <summary>Arabic text for <paramref name="code"/>, or the Arabic fallback when unmapped.</summary>
-    public static string For(string? code) =>
-        code is not null && Catalogue.TryGetValue(code, out string? arabic) ? arabic : Unmapped;
+    public static string For(string? code)
+    {
+        if (code is null)
+        {
+            return Unmapped;
+        }
+
+        if (Catalogue.TryGetValue(code, out string? exact))
+        {
+            return exact;
+        }
+
+        // The policy engine labels blockers with the fully-qualified domain error code
+        // (e.g. "WarehouseDocuments.PaperReferenceRequired") while the catalogue is keyed by the
+        // bare UPPER_SNAKE code. Resolve the final segment of a dotted code; a bare mis-cased code
+        // deliberately stays Unmapped so a machine code cannot silently miss the catalogue.
+        int lastDot = code.LastIndexOf('.');
+        if (lastDot >= 0 && lastDot < code.Length - 1)
+        {
+            string segment = code[(lastDot + 1)..];
+            if (Catalogue.TryGetValue(ToUpperSnake(segment), out string? dotted))
+            {
+                return dotted;
+            }
+        }
+
+        return Unmapped;
+    }
+
+    private static string ToUpperSnake(string pascalCase)
+    {
+        var builder = new StringBuilder(pascalCase.Length + 4);
+
+        for (int index = 0; index < pascalCase.Length; index++)
+        {
+            char current = pascalCase[index];
+
+            if (char.IsUpper(current)
+                && index > 0
+                && (char.IsLower(pascalCase[index - 1])
+                    || char.IsDigit(pascalCase[index - 1])
+                    || index + 1 < pascalCase.Length && char.IsLower(pascalCase[index + 1])))
+            {
+                builder.Append('_');
+            }
+
+            builder.Append(char.ToUpperInvariant(current));
+        }
+
+        return builder.ToString();
+    }
 }

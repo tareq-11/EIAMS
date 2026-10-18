@@ -179,7 +179,8 @@ public sealed class SignedOriginalArchivalTests : BaseIntegrationTest
             "version-two");
 
         // Assert
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        // D-ATT-01: uploading to a non-Draft document is a conflict (409), not a bad request.
+        response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
         ApiErrorEnvelope? body = await response.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
         body.ShouldNotBeNull();
         body.Error.Code.ShouldBe("DOCUMENT_ATTACHMENTS_NOT_EDITABLE");
@@ -204,10 +205,95 @@ public sealed class SignedOriginalArchivalTests : BaseIntegrationTest
             "this-is-not-a-pdf",
             includePdfSignature: false);
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         ApiErrorEnvelope? body = await response.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
         body.ShouldNotBeNull();
         body.Error.Code.ShouldBe("DOCUMENT_ATTACHMENTS_FILE_SIGNATURE_MISMATCH");
+    }
+
+    [Fact]
+    public async Task UploadSignedOriginal_Should_ReturnUnsupportedMediaType_WhenMimeTypeIsNotAllowed()
+    {
+        // Arrange
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        Guid documentId = await SeedDraftDocumentAsync();
+        await GrantEnterpriseAdministratorAsync(userId, await GetWarehouseAsync(documentId));
+        Authenticate(tokens.AccessToken);
+
+        // Act
+        HttpResponseMessage response = await SendRawFormAsync(
+            documentId, 1, "archive.zip", "application/zip", [1, 2, 3, 4]);
+
+        // Assert. D-ATT-01: a disallowed media type answers 415, not 400.
+        response.StatusCode.ShouldBe(HttpStatusCode.UnsupportedMediaType);
+        ApiErrorEnvelope? body = await response.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        body.ShouldNotBeNull();
+        body.Error.Code.ShouldBe("DOCUMENT_ATTACHMENTS_MIME_TYPE_NOT_ALLOWED");
+    }
+
+    [Fact]
+    public async Task UploadSignedOriginal_Should_ReturnUnprocessableEntity_WhenFileIsEmpty()
+    {
+        // Arrange
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        Guid documentId = await SeedDraftDocumentAsync();
+        await GrantEnterpriseAdministratorAsync(userId, await GetWarehouseAsync(documentId));
+        Authenticate(tokens.AccessToken);
+
+        // Act
+        HttpResponseMessage response = await SendRawFormAsync(
+            documentId, 1, "empty.pdf", "application/pdf", []);
+
+        // Assert. D-ATT-01: an empty upload answers 422, not 400.
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
+        ApiErrorEnvelope? body = await response.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        body.ShouldNotBeNull();
+        body.Error.Code.ShouldBe("DOCUMENT_ATTACHMENTS_FILE_EMPTY");
+    }
+
+    [Fact]
+    public async Task UploadSignedOriginal_Should_ReturnPayloadTooLarge_WhenFileExceedsMaxSize()
+    {
+        // Arrange
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        Guid documentId = await SeedDraftDocumentAsync();
+        await GrantEnterpriseAdministratorAsync(userId, await GetWarehouseAsync(documentId));
+        Authenticate(tokens.AccessToken);
+        byte[] oversized = new byte[20 * 1024 * 1024 + 1];
+        System.Text.Encoding.UTF8.GetBytes("%PDF-1.7").CopyTo(oversized, 0);
+        // Act
+        HttpResponseMessage response = await SendRawFormAsync(
+            documentId, 1, "huge.pdf", "application/pdf", oversized);
+
+        // Assert. D-ATT-01: an oversize upload answers 413, not 400.
+        response.StatusCode.ShouldBe((HttpStatusCode)413);
+        ApiErrorEnvelope? body = await response.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        body.ShouldNotBeNull();
+        body.Error.Code.ShouldBe("DOCUMENT_ATTACHMENTS_FILE_TOO_LARGE");
+    }
+
+    private async Task<HttpResponseMessage> SendRawFormAsync(
+        Guid documentId,
+        int expectedRowVersion,
+        string filename,
+        string contentType,
+        byte[] bytes)
+    {
+        using var fileContent = new ByteArrayContent(bytes);
+        fileContent.Headers.ContentType = new MediaTypeHeaderValue(contentType);
+        using var attachmentTypeContent = new StringContent(AttachmentType.SignedOriginal.ToString());
+        using var rowVersionContent = new StringContent(
+            expectedRowVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        using var form = new MultipartFormDataContent
+        {
+            { fileContent, "File", filename },
+            { attachmentTypeContent, "AttachmentType" },
+            { rowVersionContent, "ExpectedRowVersion" }
+        };
+
+        return await HttpClient.PostAsync(
+            $"warehouse-documents/{documentId}/attachments",
+            form);
     }
 
     private async Task<Guid> UploadSignedOriginalAsync(

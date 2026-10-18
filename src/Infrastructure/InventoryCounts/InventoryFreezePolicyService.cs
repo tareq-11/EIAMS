@@ -101,7 +101,7 @@ internal sealed class InventoryFreezePolicyService(IApplicationDbContext context
             .Where(count => count.FreezePolicy == FreezePolicy.SoftFreeze)
             .Select(count => new InventoryFreezeWarning(
                 "InventoryCounts.SoftFreezeActive",
-                "Posting continued while a soft-freeze inventory count is active.",
+                "تم متابعة الترحيل رغم وجود جرد ساري بسياسة تجميد مرن في هذا المستودع.",
                 count.CountId,
                 count.WarehouseId))
             .ToList();
@@ -112,7 +112,7 @@ internal sealed class InventoryFreezePolicyService(IApplicationDbContext context
                 .Where(count => count.FreezePolicy == FreezePolicy.HardFreeze)
                 .Select(count => new InventoryFreezeWarning(
                     "InventoryCounts.HardFreezeProvisional",
-                    "A hard-freeze count is active in this warehouse; posting is blocked only if its exact material membership overlaps the operation.",
+                    "يوجد جرد ساري بسياسة تجميد صارم في هذا المستودع؛ ولا يُحجب الترحيل إلا إذا تقاطعت المواد المشمولة بالجرد بدقة مع العملية الجارية.",
                     count.CountId,
                     count.WarehouseId)));
         }

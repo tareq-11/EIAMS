@@ -252,15 +252,24 @@ public sealed class AuditEntityRegistryTests
     [Fact]
     public void Registry_Should_ReferenceKnownEntityTypeForEveryMapping_WhenAuditing()
     {
-        // Arrange
+        // Arrange. The registry keeps its mappings in a private STATIC field named
+        // "Mappings" (AuditEntityRegistry.cs:63). Reading the field must use the
+        // Static flag and the exact field name: an earlier revision of this test
+        // asked for an instance field named "mappings", so GetField returned null,
+        // the enumeration below stayed empty, and the guard passed vacuously —
+        // which is exactly why the missing DocumentLineAssetInput allowlist entry
+        // shipped to a 500. Do not "simplify" this back to an instance lookup.
         AuditEntityRegistry reg = new();
-        System.Reflection.FieldInfo? mappingsField = typeof(AuditEntityRegistry)
-            .GetField("mappings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
-        object? raw = mappingsField?.GetValue(reg);
+        System.Reflection.FieldInfo mappingsField = typeof(AuditEntityRegistry)
+            .GetField("Mappings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+            ?? throw new InvalidOperationException(
+                "AuditEntityRegistry.Mappings was not found; the drift guard would pass vacuously.");
+        object? raw = mappingsField.GetValue(reg);
         IEnumerable<KeyValuePair<Type, AuditEntityRegistry.Mapping>> mappings = raw switch
         {
             IEnumerable<KeyValuePair<Type, AuditEntityRegistry.Mapping>> typed => typed,
-            _ => Array.Empty<KeyValuePair<Type, AuditEntityRegistry.Mapping>>(),
+            _ => throw new InvalidOperationException(
+                "AuditEntityRegistry.Mappings was not a mapping dictionary; the drift guard would pass vacuously."),
         };
 
         List<string> offenders = [];

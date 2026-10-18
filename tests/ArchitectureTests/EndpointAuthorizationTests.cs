@@ -22,6 +22,16 @@ public sealed class EndpointAuthorizationTests : BaseTest
         "Web.Api.Controllers.Users.GetSessionController"
     ];
 
+    // The warehouse-document post action deliberately exposes no [HasPermission] policy: its handler
+    // performs the scope-aware document.post check and answers 404 - not 403 - so the endpoint cannot
+    // be used to probe which documents exist and which warehouse each belongs to (task §11
+    // concealment; the 403-vs-404 difference is itself the leak). Authentication remains mandatory,
+    // which is asserted separately below. Every other document action keeps its [HasPermission] 403.
+    private static readonly HashSet<string> HandlerEnforcedAuthorizationAllowlist =
+    [
+        "Web.Api.Controllers.WarehouseDocuments.PostDocumentController"
+    ];
+
     [Fact]
     public void Every_Protected_Controller_Action_Should_Require_A_Specific_Permission()
     {
@@ -36,7 +46,8 @@ public sealed class EndpointAuthorizationTests : BaseTest
         foreach (Type controller in controllerTypes)
         {
             if (AnonymousAllowlist.Contains(controller.FullName ?? string.Empty) ||
-                AuthenticatedUserAllowlist.Contains(controller.FullName ?? string.Empty))
+                AuthenticatedUserAllowlist.Contains(controller.FullName ?? string.Empty) ||
+                HandlerEnforcedAuthorizationAllowlist.Contains(controller.FullName ?? string.Empty))
             {
                 continue;
             }
@@ -116,6 +127,45 @@ public sealed class EndpointAuthorizationTests : BaseTest
                 .Length != 0;
 
             hasAuthorize.ShouldBeTrue($"Controller {controller.FullName} must have [Authorize] attribute");
+        }
+    }
+
+    [Fact]
+    public void Handler_Enforced_Authorization_Allowlist_Controllers_Should_Still_Require_Authentication()
+    {
+        // Arrange
+        var controllerTypes = PresentationAssembly.GetTypes()
+            .Where(t => typeof(ControllerBase).IsAssignableFrom(t) && !t.IsAbstract)
+            .Where(t => HandlerEnforcedAuthorizationAllowlist.Contains(t.FullName ?? string.Empty))
+            .ToList();
+
+        // A stale entry would silently stop guarding a controller that has since been renamed, so
+        // the allowlist must resolve to exactly the controllers it names.
+        controllerTypes.Count.ShouldBe(HandlerEnforcedAuthorizationAllowlist.Count);
+
+        // Act & Assert
+        foreach (Type controller in controllerTypes)
+        {
+            bool controllerHasAuthorize = controller
+                .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+                .Length != 0;
+
+            MethodInfo[] actionMethods = controller
+                .GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly)
+                .Where(method => !method.IsSpecialName)
+                .ToArray();
+
+            actionMethods.ShouldNotBeEmpty($"{controller.FullName} has no action methods to guard");
+
+            foreach (MethodInfo method in actionMethods)
+            {
+                bool methodHasAuthorize = method
+                    .GetCustomAttributes(typeof(Microsoft.AspNetCore.Authorization.AuthorizeAttribute), true)
+                    .Length != 0;
+
+                (controllerHasAuthorize || methodHasAuthorize).ShouldBeTrue(
+                    $"{controller.FullName}.{method.Name} is allowlisted as handler-enforced and must still declare [Authorize]");
+            }
         }
     }
 
