@@ -401,3 +401,35 @@ remove `MaterialFamily.BaseUnitId` or any family contract - that is 3C.
 - `tests/IntegrationTests/Performance/InventoryLedgerRecoveryIntegrationTests.cs`
   covers immutable-ledger balance rebuild and concurrent adjustment/reversal parity;
   it creates submitted document lines with an explicit material provenance snapshot.
+
+### Receiving-compliance remediation tests added to the classification sweep
+
+These integration tests were added by the Receiving compliance remediation
+(F-02 per-unit asset identity capture and F-10/G-5 freeze-policy guard). They seed
+classified materials (`MaterialKind`/`TrackingType`) and therefore appear in the
+classification sweep above:
+
+- `tests/IntegrationTests/M4/CompleteDraftAssetInputApiTests.cs` — seeds an
+  Asset/Serial material to prove `complete-draft` with per-unit `assetInputs`
+  succeeds, is audited under its own canonical entity name, and produces one
+  received Asset per captured unit at post.
+- `tests/IntegrationTests/M4/CompleteDraftOpeningAsOfDateApiTests.cs` - seeds a
+  Consumable/Quantity material to prove `complete-draft` with `openingAsOfDate`
+  persists the cut-off date on the Opening spine and that the request rule
+  answers the domain error instead of a server failure.
+- `tests/IntegrationTests/M7/FreezePolicyV1GuardApiTests.cs` — seeds a
+  Consumable/Quantity material to prove `POST /inventory-counts` rejects
+  `HardFreeze`/`NoFreeze` in v1 with the stable dotted code and an Arabic message.
+
+### Warehouse document authorization concealment test added to the classification sweep
+
+`tests/IntegrationTests/Authorization/DocumentAuthorizationConcealmentTests.cs` was added by the
+receiving-workflow authorization change (F-03 grants WH_MGR `document.submit`/`document.revise`;
+F-04 conceals the posting action's authorization behind 404). It seeds a classified
+Consumable/Quantity material line to drive the warehouse manager submit/revise workflow and the
+posting actions, so it appears in the classification sweep above:
+
+- `tests/IntegrationTests/Authorization/DocumentAuthorizationConcealmentTests.cs` — WH_MGR at
+  warehouse scope submits and revises; Enterprise/Site managers keep no operational codes and 403
+  on non-post writes; the post action answers 404 (never 403) and stays indistinguishable from a
+  missing document.
