@@ -9,6 +9,15 @@ public static class InventoryCountErrors
     public static readonly Error InvalidType = Error.Problem("InventoryCounts.InvalidType", "Inventory count type is invalid.");
     public static readonly Error InvalidScope = Error.Problem("InventoryCounts.InvalidScope", "Inventory count scope is invalid.");
     public static readonly Error InvalidFreezePolicy = Error.Problem("InventoryCounts.InvalidFreezePolicy", "Inventory freeze policy is invalid.");
+    /// <summary>
+    /// G-5: in v1 only <see cref="Domain.Common.FreezePolicy.SoftFreeze"/> is creatable. The
+    /// <c>HardFreeze</c> and <c>NoFreeze</c> enum members are retained (removing them would force a
+    /// migration of the <c>ck_inventory_counts_freeze_valid</c> check constraint), but planning a
+    /// count with either is rejected here. The message is Arabic and the dotted code is stable.
+    /// </summary>
+    public static readonly Error FreezePolicyNotSupportedInV1 = Error.Problem(
+        "InventoryCounts.FreezePolicyNotSupportedInV1",
+        "لا يمكن إنشاء جرد بسياسة التجميد المحددة في هذا الإصدار. السياسة المدعومة هي التجميد المرن (SoftFreeze) فقط.");
     public static readonly Error ScopeReferenceInvalid = Error.Problem("InventoryCounts.ScopeReferenceInvalid", "The scope reference does not match the selected scope type.");
     public static Error InvalidTransition(Guid countId, Domain.Common.InventoryCountStatus current, Domain.Common.InventoryCountStatus target) => Error.Problem("InventoryCounts.InvalidTransition", "The inventory count cannot move to the requested state.", new { count_id = countId, current_status = current.ToString(), target_status = target.ToString() });
     public static Error RowVersionMismatch(Guid countId, int expected, int? current) => Error.Conflict("InventoryCounts.RowVersionMismatch", "The inventory count was modified by another request.", new { count_id = countId, expected_row_version = expected, current_row_version = current });

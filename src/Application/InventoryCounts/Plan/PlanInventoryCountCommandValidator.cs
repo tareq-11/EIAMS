@@ -1,4 +1,5 @@
 using Domain.Common;
+using Domain.InventoryCounts;
 using FluentValidation;
 
 namespace Application.InventoryCounts.Plan;
@@ -11,6 +12,15 @@ internal sealed class PlanInventoryCountCommandValidator : AbstractValidator<Pla
         RuleFor(command => command.CountType).IsInEnum();
         RuleFor(command => command.ScopeType).IsInEnum();
         RuleFor(command => command.FreezePolicy).IsInEnum();
+        // G-5 (v1): only SoftFreeze is creatable. HardFreeze and NoFreeze stay in the enum for
+        // schema compatibility (the ck_inventory_counts_freeze_valid check constraint lists all
+        // three) but must not be planned. The failure carries the stable dotted code
+        // InventoryCounts.FreezePolicyNotSupportedInV1 and an Arabic message; ValidationDecorator
+        // raises it as Error.Problem(failure.ErrorCode, failure.ErrorMessage).
+        RuleFor(command => command.FreezePolicy)
+            .Must(freezePolicy => freezePolicy == FreezePolicy.SoftFreeze)
+            .WithErrorCode(InventoryCountErrors.FreezePolicyNotSupportedInV1.Code)
+            .WithMessage(InventoryCountErrors.FreezePolicyNotSupportedInV1.Description);
         RuleForEach(command => command.MaterialIds).NotEmpty();
         RuleFor(command => command.MaterialIds)
             .NotEmpty()

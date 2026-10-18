@@ -34,6 +34,18 @@ using SharedKernel;
 
 namespace IntegrationTests.M7;
 
+/// <summary>
+/// Freeze-engine and adjustment coverage.
+/// <para>
+/// G-5 (v1) rejects planning a count with <c>HardFreeze</c>/<c>NoFreeze</c> at the API
+/// boundary (<c>PlanInventoryCountCommandValidator</c>), so the freeze tests here seed their
+/// HardFreeze counts out of band through the domain aggregate
+/// (<see cref="StartHardFreezeAsync"/> / <c>CreatePlannedSelectedCountAsync</c>) rather than
+/// through <c>POST /inventory-counts</c>. That is deliberate: the freeze engine is unchanged and
+/// must still honour a pre-existing HardFreeze row, while the endpoint-level rejection of new
+/// HardFreeze planning is asserted in <c>M7.FreezePolicyV1GuardApiTests</c>.
+/// </para>
+/// </summary>
 [Collection(nameof(IntegrationTestCollection))]
 public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
 {
@@ -570,7 +582,9 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
             WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Receiving),
             WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Issue),
             WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Adjustment),
-            WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Count));
+            WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Count),
+            // Opening documents additionally require the dedicated Opening operation (D-OPEN-02).
+            WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Opening));
         await dbContext.SaveChangesAsync();
         return new M7Seed(userId, siteId, warehouseId, unitId, materialId, assetTracked);
     }
@@ -600,6 +614,12 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         string suffix = Guid.NewGuid().ToString("N")[..10];
         var document = WarehouseDocument.CreateDraft(Guid.NewGuid(), seed.WarehouseId, type, $"{type}-{suffix}");
+        if (type == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            document.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
         Material material = await dbContext.Materials.SingleAsync(item => item.Id == seed.MaterialId);
         DocumentLineProvenance provenance = DocumentLineProvenance.Create(
             material.CatalogVersion, material.MaterialKind, material.TrackingType, material.BaseUnitId).Value;

@@ -177,7 +177,7 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
     [Fact]
     public async Task ConcurrentInitialOpenings_Should_AllowExactlyOnePost()
     {
-        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: false);
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: false, includeOpeningCapability: true);
         SubmittedDocument first = await CreateSubmittedDocumentAsync(
             seed,
             DocumentType.Opening,
@@ -324,7 +324,7 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
     [Fact]
     public async Task OpeningPost_Should_RejectCorrectionLines_WithoutWritingLedgerEffects()
     {
-        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: false);
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: false, includeOpeningCapability: true);
         SubmittedDocument document = await CreateSubmittedDocumentAsync(
             seed,
             DocumentType.Opening,
@@ -350,7 +350,7 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
             DocumentType.Receiving,
             [new LineSpec(seed.AssetMaterialId, 2m)]);
         (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
-        await AddDownstreamOutboundMovementAsync(seed);
+        await AddDownstreamOutboundMovementAsync(seed, seed.AssetMaterialId, DocumentLineType.Asset);
 
         SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, source.Id);
 
@@ -366,13 +366,56 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         Result<Guid> result = await PostAsync(reversal.Id, reversal.RowVersion, seed.UserId);
 
         result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("Assets.ReversalBlocked");
+        result.Error.Code.ShouldBe("WarehouseDocuments.ReceivingReversalBlockedByDownstream");
 
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await dbContext.StockMovements.AnyAsync(item => item.DocumentId == reversal.Id)).ShouldBeFalse();
         (await dbContext.StockMovements.CountAsync(item => item.DocumentId == source.Id)).ShouldBe(1);
         (await dbContext.Assets.CountAsync(item => item.ReceiptLineId == source.LineIds[0])).ShouldBe(2);
+        DocumentStatus sourceStatus = await dbContext.WarehouseDocuments
+            .Where(item => item.Id == source.Id)
+            .Select(item => item.DocumentStatus)
+            .SingleAsync();
+        sourceStatus.ShouldBe(DocumentStatus.Posted);
+        DocumentStatus reversalStatus = await dbContext.WarehouseDocuments
+            .Where(item => item.Id == reversal.Id)
+            .Select(item => item.DocumentStatus)
+            .SingleAsync();
+        reversalStatus.ShouldBe(DocumentStatus.Submitted);
+    }
+
+    /// <summary>
+    /// G-1 (PRD §6.12): a posted Receiving that registered no assets is still refused once its goods
+    /// were issued downstream. The previous gate inspected assets only, so this is the exact case
+    /// that used to let a reversal through and orphan the outbound movement (the F-01 defect).
+    /// </summary>
+    [Fact]
+    public async Task ReceivingReversal_Should_BeBlockedWithArabicReason_WhenDownstreamMovementConsumedGoods()
+    {
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: true);
+        SubmittedDocument source = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Receiving,
+            [new LineSpec(seed.NormalMaterialId, 4m)]);
+        (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        await AddDownstreamOutboundMovementAsync(seed, seed.NormalMaterialId, DocumentLineType.Normal);
+
+        SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, source.Id);
+
+        Result<Guid> result = await PostAsync(reversal.Id, reversal.RowVersion, seed.UserId);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("WarehouseDocuments.ReceivingReversalBlockedByDownstream");
+        result.Error.Description.ShouldContain("تسوية");
+        result.Error.Description.ShouldContain(source.Id.ToString());
+        ReadIntDetail(result.Error, "downstream_movement_count").ShouldBe(1);
+        ReadIntDetail(result.Error, "downstream_asset_count").ShouldBe(0);
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        // Failed closed: the source stays Posted and the reversal wrote no movements.
+        (await dbContext.StockMovements.AnyAsync(item => item.DocumentId == reversal.Id)).ShouldBeFalse();
         DocumentStatus sourceStatus = await dbContext.WarehouseDocuments
             .Where(item => item.Id == source.Id)
             .Select(item => item.DocumentStatus)
@@ -445,7 +488,7 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         postgresException.ConstraintName.ShouldBe("ix_assets_asset_number");
     }
 
-    private async Task<M4Seed> SeedCatalogAsync(bool includeReceivingCapability)
+    private async Task<M4Seed> SeedCatalogAsync(bool includeReceivingCapability, bool includeOpeningCapability = false)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -513,17 +556,30 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
             hasExpiry: false,
             attributes: null));
 
-        if (includeReceivingCapability)
+        if (includeReceivingCapability || includeOpeningCapability)
         {
             var capabilityId = Guid.NewGuid();
             dbContext.WarehouseCapabilities.Add(WarehouseCapability.Create(
                 capabilityId,
                 warehouseId,
                 domainId));
-            dbContext.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
-                Guid.NewGuid(),
-                capabilityId,
-                OperationType.Receiving));
+            if (includeReceivingCapability)
+            {
+                dbContext.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
+                    Guid.NewGuid(),
+                    capabilityId,
+                    OperationType.Receiving));
+            }
+
+            if (includeOpeningCapability)
+            {
+                // Opening documents additionally require the dedicated Opening operation (D-OPEN-02),
+                // on the same capability row: (warehouse_id, material_domain_id) is unique.
+                dbContext.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
+                    Guid.NewGuid(),
+                    capabilityId,
+                    OperationType.Opening));
+            }
         }
 
         await dbContext.SaveChangesAsync();
@@ -551,6 +607,12 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
             seed.WarehouseId,
             documentType,
             $"M4-{suffix}");
+        if (documentType == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            document.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
         document.UpdatePaperReference($"P-{suffix}", 2026).IsSuccess.ShouldBeTrue();
         dbContext.WarehouseDocuments.Add(document);
 
@@ -602,7 +664,10 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         return new SubmittedDocument(document.Id, document.RowVersion, lineIds);
     }
 
-    private async Task AddDownstreamOutboundMovementAsync(M4Seed seed)
+    private async Task AddDownstreamOutboundMovementAsync(
+        M4Seed seed,
+        Guid materialId,
+        DocumentLineType lineType)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -611,7 +676,7 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
             seed.WarehouseId,
             DocumentType.Issue,
             $"ISS-{Guid.NewGuid():N}");
-        Material material = await dbContext.Materials.SingleAsync(item => item.Id == seed.AssetMaterialId);
+        Material material = await dbContext.Materials.SingleAsync(item => item.Id == materialId);
         DocumentLineProvenance provenance = DocumentLineProvenance.Create(
             material.CatalogVersion,
             material.MaterialKind,
@@ -620,8 +685,8 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         Result<DocumentLine> lineResult = DocumentLine.Create(
             Guid.NewGuid(),
             document.Id,
-            seed.AssetMaterialId,
-            DocumentLineType.Asset,
+            materialId,
+            lineType,
             1m,
             seed.UnitId,
             1m,
@@ -644,7 +709,7 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         Result<StockMovement> movementResult = StockMovement.Create(
             Guid.NewGuid(),
             seed.WarehouseId,
-            seed.AssetMaterialId,
+            materialId,
             document.Id,
             lineResult.Value.Id,
             MovementType.Issue,
@@ -768,6 +833,9 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
             request,
             CancellationToken.None);
     }
+
+    private static int ReadIntDetail(Error error, string propertyName) =>
+        (int)error.Details!.GetType().GetProperty(propertyName)!.GetValue(error.Details)!;
 
     private sealed record M4Seed(
         Guid UserId,
