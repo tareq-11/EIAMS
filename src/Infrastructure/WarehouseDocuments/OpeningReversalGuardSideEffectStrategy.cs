@@ -1,5 +1,6 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Posting;
+using Domain.Assets;
 using Domain.Common;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +10,8 @@ namespace Infrastructure.WarehouseDocuments;
 
 /// <summary>
 /// Refuses reversal of a posted Opening document when subsequent operational or historical
-/// references depend on it (PRD §6.12, D-OPEN-02).
+/// references depend on it (PRD §6.12, D-OPEN-02), and compensates the assets the Opening
+/// registered when reversal is safe.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -19,10 +21,14 @@ namespace Infrastructure.WarehouseDocuments;
 /// Silently reversing the Opening would orphan those references and corrupt the audit trail.
 /// </para>
 /// <para>
-/// When reversal would be unsafe this strategy surfaces
-/// <see cref="OpeningDocumentErrors.OpeningReversalBlockedByDownstream"/> with the counts of
-/// the dependent records so the UI can show the user a clear remediation: issue compensating
-/// Adjustment documents instead.
+/// This is the single reversal side-effect strategy for <see cref="DocumentType.Opening"/>: it owns
+/// both the dependency guard and the asset cleanup, because
+/// <c>ReversalPostingStrategy</c> resolves exactly one strategy per source document type. When
+/// reversal would be unsafe it surfaces
+/// <see cref="OpeningDocumentErrors.OpeningReversalBlockedByDownstream"/> with the counts of the
+/// dependent records so the UI can show the user a clear remediation: issue compensating
+/// Adjustment documents instead. When it is safe, <see cref="ApplyAsync"/> removes the assets the
+/// Opening introduced.
 /// </para>
 /// </remarks>
 internal sealed class OpeningReversalGuardSideEffectStrategy(IApplicationDbContext dbContext)
@@ -94,17 +100,43 @@ internal sealed class OpeningReversalGuardSideEffectStrategy(IApplicationDbConte
                 downstreamAssetIssueCount));
     }
 
-    public Task<Result> ApplyAsync(
+    public async Task<Result> ApplyAsync(
         WarehouseDocument source,
         WarehouseDocument reversal,
         Guid postedBy,
         DateTime postedAtUtc,
         CancellationToken cancellationToken)
     {
-        // This strategy is a guard only - it has no side effects to apply. The generic
-        // ReversalPostingStrategy still negates the source movements and marks the source
-        // Reversed; this guard exists to fail-closed before those compensating movements
-        // are written.
-        return Task.FromResult(Result.Success());
+        // Guard-only for the source document's state: the generic ReversalPostingStrategy negates
+        // the source movements and marks the source Reversed. This strategy additionally performs
+        // the asset cleanup the Opening's reversal requires, because the resolver allows exactly one
+        // owner per DocumentType and a second cleanup strategy cannot also claim Opening.
+        if (source.DocumentType != DocumentType.Opening)
+        {
+            return Result.Success();
+        }
+
+        List<Asset> assets = await LoadSourceAssetsAsync(source.Id, cancellationToken);
+        dbContext.Assets.RemoveRange(assets);
+
+        return Result.Success();
+    }
+
+    private async Task<List<Asset>> LoadSourceAssetsAsync(
+        Guid sourceDocumentId,
+        CancellationToken cancellationToken)
+    {
+        // OpeningPostingStrategy creates its assets through IReceivedAssetFactory, which stamps
+        // ReceiptLineId with the Opening line that introduced them, so the assets of an Opening are
+        // identified by ReceiptLineId exactly as a Receiving's are - not by the OpeningRegistered
+        // movement history the guard above consults.
+        Guid[] sourceLineIds = await dbContext.DocumentLines
+            .Where(line => line.DocumentId == sourceDocumentId)
+            .Select(line => line.Id)
+            .ToArrayAsync(cancellationToken);
+
+        return await dbContext.Assets
+            .Where(asset => asset.ReceiptLineId != null && sourceLineIds.Contains(asset.ReceiptLineId.Value))
+            .ToListAsync(cancellationToken);
     }
 }

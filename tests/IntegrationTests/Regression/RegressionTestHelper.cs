@@ -129,7 +129,9 @@ public static class RegressionTestHelper
                      OperationType.Transfer,
                      OperationType.Count,
                      OperationType.Return,
-                     OperationType.Adjustment
+                     OperationType.Adjustment,
+                     // Opening documents additionally require the dedicated Opening operation (D-OPEN-02).
+                     OperationType.Opening
                  })
         {
             context.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(Guid.NewGuid(), cap1.Id, op));
@@ -200,6 +202,12 @@ public static class RegressionTestHelper
             $"SYS-{Guid.NewGuid():N}"[..15]);
 
         doc.UpdatePaperReference($"PAPER-{Guid.NewGuid():N}"[..10], DateTime.UtcNow.Year);
+        if (documentType == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            doc.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
 
         context.WarehouseDocuments.Add(doc);
 

@@ -39,6 +39,12 @@ public sealed class SignedCopyGateTests : BaseIntegrationTest
             $"SYS-RECV-{Guid.NewGuid():N}"[..15]);
 
         doc.UpdatePaperReference("PAPER-NO-SIGN", DateTime.UtcNow.Year).IsSuccess.ShouldBeTrue();
+        if (documentType == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            doc.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
         doc.Submit().IsSuccess.ShouldBeTrue();
 
         await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
