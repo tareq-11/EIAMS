@@ -226,6 +226,7 @@ public sealed class PermissionMappingPhase1IntegrationTests(IntegrationTestWebAp
                 WellKnownDottedPermissions.DocumentViewId, WellKnownDottedPermissions.CountViewId,
                 WellKnownDottedPermissions.AssetViewId, WellKnownDottedPermissions.ReportViewId,
                 WellKnownDottedPermissions.DocumentCreateId, WellKnownDottedPermissions.DocumentUpdateId,
+                WellKnownDottedPermissions.DocumentSubmitId, WellKnownDottedPermissions.DocumentReviseId,
                 WellKnownDottedPermissions.DocumentPostId, WellKnownDottedPermissions.DocumentRejectId,
                 WellKnownDottedPermissions.DocumentCancelId, WellKnownDottedPermissions.DocumentReverseId,
                 WellKnownDottedPermissions.CountPlanId, WellKnownDottedPermissions.CountCompleteId,

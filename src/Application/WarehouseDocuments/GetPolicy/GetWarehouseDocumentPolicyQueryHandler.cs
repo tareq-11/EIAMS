@@ -6,6 +6,7 @@ using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Policy;
 using Application.Abstractions.Posting;
+using Application.Abstractions.Storage;
 using Application.Abstractions.Warehouses;
 using Application.DocumentLines;
 using Domain.Common;
@@ -28,6 +29,7 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
     ICapabilityCheckService capabilityCheckService,
     IEnumerable<IDocumentSubmissionValidator> submissionValidators,
     IOptions<AssetCreationOptions> assetCreationOptions,
+    IOptions<AttachmentStorageOptions> attachmentStorageOptions,
     IDateTimeProvider dateTimeProvider)
     : IQueryHandler<GetWarehouseDocumentPolicyQuery, WarehouseDocumentPolicyResponse>
 {
@@ -64,12 +66,13 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
         bool canPost = await HasPermissionAsync(document, PermissionCodes.WarehouseDocuments.Post, cancellationToken);
         bool canReject = await HasPermissionAsync(document, PermissionCodes.WarehouseDocuments.Reject, cancellationToken);
         bool canReverse = await HasPermissionAsync(document, PermissionCodes.WarehouseDocuments.Reverse, cancellationToken);
+        bool canRevise = await HasPermissionAsync(document, PermissionCodes.WarehouseDocuments.Revise, cancellationToken);
 
         AddSimpleAction(actions, Edit, document.DocumentStatus == DocumentStatus.Draft, canEdit);
         AddSimpleAction(actions, UploadAttachment, document.DocumentStatus == DocumentStatus.Draft, canEdit);
         AddSimpleAction(actions, DeleteAttachment, document.DocumentStatus == DocumentStatus.Draft, canEdit, confirmation: true);
         AddSimpleAction(actions, Reject, document.DocumentStatus == DocumentStatus.Submitted, canReject, confirmation: true, reasonRequired: true);
-        AddSimpleAction(actions, Revise, document.DocumentStatus == DocumentStatus.Rejected, canEdit, reasonRequired: true);
+        AddSimpleAction(actions, Revise, document.DocumentStatus == DocumentStatus.Rejected, canRevise, reasonRequired: true);
         AddSimpleAction(
             actions,
             Cancel,
@@ -108,13 +111,16 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
 
         AddEvaluatedAction(actions, blockers, Submit, submitReady);
 
-        bool signedOriginalSatisfied = document.SignedCopyAttachmentId is not null &&
-            await context.DocumentAttachments.AsNoTracking().AnyAsync(
+        DocumentAttachment? satisfyingSignedOriginal = document.SignedCopyAttachmentId is null
+            ? null
+            : await context.DocumentAttachments.AsNoTracking().SingleOrDefaultAsync(
                 item => item.Id == document.SignedCopyAttachmentId &&
                         item.DocumentId == document.Id &&
                         item.AttachmentType == AttachmentType.SignedOriginal &&
                         item.IsActive,
                 cancellationToken);
+
+        bool signedOriginalSatisfied = satisfyingSignedOriginal is not null;
 
         bool postCandidate = document.DocumentStatus == DocumentStatus.Submitted &&
                              canPost &&
@@ -128,11 +134,34 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
 
         bool reversalAlreadyExists = await context.WarehouseDocuments.AsNoTracking()
             .AnyAsync(item => item.ReversalOfDocumentId == document.Id, cancellationToken);
-        bool reverseCandidate = document.DocumentStatus == DocumentStatus.Posted &&
-                                document.ReversalOfDocumentId is null &&
-                                !reversalAlreadyExists &&
-                                canReverse;
-        AddSimpleAction(actions, Reverse, reverseCandidate, permissionSatisfied: canReverse, confirmation: true, reasonRequired: true);
+        bool reverseStateSatisfied = document.DocumentStatus == DocumentStatus.Posted &&
+                                     document.ReversalOfDocumentId is null &&
+                                     !reversalAlreadyExists;
+        bool reverseCandidate = reverseStateSatisfied && canReverse;
+
+        if (reverseCandidate)
+        {
+            // G-1: a posted Receiving whose goods were already issued, transferred out, or adjusted
+            // downstream cannot be reversed. Surface the guard before the user clicks, mirroring the
+            // posting-time ReceivingReversalGuardSideEffectStrategy.
+            Error? reversalGuard = await EvaluateReceivingReversalGuardAsync(document, cancellationToken);
+            if (reversalGuard is not null)
+            {
+                AddBlocker(blockers, Reverse, reversalGuard);
+            }
+        }
+
+        if (canReverse)
+        {
+            AddEvaluatedAction(actions, blockers, Reverse, reverseCandidate, confirmation: true, reasonRequired: true);
+        }
+        else
+        {
+            // Preserve the "Hidden for missing permission" contract every other action uses.
+            AddSimpleAction(actions, Reverse, reverseStateSatisfied, permissionSatisfied: false, confirmation: true, reasonRequired: true);
+        }
+
+        AttachmentStorageOptions storage = attachmentStorageOptions.Value;
 
         return new WarehouseDocumentPolicyResponse(
             document.Id,
@@ -140,9 +169,68 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
             document.RowVersion,
             dateTimeProvider.UtcNow,
             signedOriginalSatisfied,
+            satisfyingSignedOriginal is null
+                ? null
+                : new SignedOriginalAttachmentResponse(
+                    satisfyingSignedOriginal.Id,
+                    satisfyingSignedOriginal.OriginalFilename,
+                    satisfyingSignedOriginal.MimeType,
+                    satisfyingSignedOriginal.FileSize,
+                    satisfyingSignedOriginal.UploadedAtUtc,
+                    satisfyingSignedOriginal.UploadedBy,
+                    satisfyingSignedOriginal.Checksum),
+            storage.MaxFileSizeInBytes,
+            storage.AllowedMimeTypes,
             actions,
             blockers,
             warnings);
+    }
+
+    /// <summary>
+    /// Evaluates the G-1 reversal guard for a posted Receiving document, exactly as the
+    /// posting-time <c>ReceivingReversalGuardSideEffectStrategy</c> does: any outbound movement
+    /// (Issue, TransferOut, AdjustmentOut) for the same warehouse and one of the receipt's
+    /// materials, posted at or after the receipt, is a dependent that blocks reversal.
+    /// </summary>
+    private async Task<Error?> EvaluateReceivingReversalGuardAsync(
+        WarehouseDocument document,
+        CancellationToken cancellationToken)
+    {
+        if (document.DocumentType != DocumentType.Receiving || document.PostedAtUtc is null)
+        {
+            return null;
+        }
+
+        Guid[] materialIds = await context.DocumentLines.AsNoTracking()
+            .Where(line => line.DocumentId == document.Id)
+            .Select(line => line.MaterialId)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+
+        if (materialIds.Length == 0)
+        {
+            return null;
+        }
+
+        MovementType[] outboundMovementTypes = AssetDownstreamUsageRules.OutboundMovementTypes.ToArray();
+
+        int downstreamMovementCount = await context.StockMovements.AsNoTracking()
+            .Where(movement =>
+                movement.DocumentId != document.Id &&
+                movement.WarehouseId == document.WarehouseId &&
+                materialIds.Contains(movement.MaterialId) &&
+                movement.PostedAtUtc >= document.PostedAtUtc.Value &&
+                movement.QuantityDelta < 0 &&
+                outboundMovementTypes.Contains(movement.MovementType))
+            .CountAsync(cancellationToken);
+
+        return downstreamMovementCount == 0
+            ? null
+            : WarehouseDocumentErrors.ReceivingReversalBlockedByDownstream(
+                document.Id,
+                document.WarehouseId,
+                downstreamMovementCount,
+                0);
     }
 
     private async Task EvaluatePostingReadinessAsync(
@@ -304,7 +392,8 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
         IReadOnlyCollection<DocumentPolicyBlockerResponse> blockers,
         string action,
         bool candidate,
-        bool confirmation = false)
+        bool confirmation = false,
+        bool reasonRequired = false)
     {
         DocumentPolicyBlockerResponse? blocker = blockers.FirstOrDefault(item => item.Action == action);
         bool allowed = candidate && blocker is null;
@@ -315,7 +404,7 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
         }
 
         actions.Add(new DocumentActionAvailabilityResponse(
-            action, allowed, confirmation, false, allowed ? "Enabled" : "Disabled",
+            action, allowed, confirmation, reasonRequired, allowed ? "Enabled" : "Disabled",
             reasonCode,
             reasonCode is null ? null : PolicyReasonAr.For(reasonCode)));
     }

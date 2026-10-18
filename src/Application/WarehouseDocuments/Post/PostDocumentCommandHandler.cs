@@ -3,7 +3,6 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Posting;
-using Application.Abstractions.Policy;
 using Application.Abstractions.Idempotency;
 using Domain.Common;
 using Domain.WarehouseDocuments;
@@ -119,7 +118,11 @@ internal sealed class PostDocumentCommandHandler(
             postResult.Value.Warnings
                 .Select(warning => new PostDocumentWarningResponse(
                     warning.Code,
-                    PolicyReasonAr.For(warning.Code),
+                    // The producing service (e.g. InventoryFreezePolicyService) already localized the
+                    // sentence onto the warning. Re-deriving it here from the code would need a
+                    // catalogue entry per warning code and silently degrade to the generic Unmapped
+                    // sentence whenever one is missing, so the service-owned text is passed through.
+                    warning.Message,
                     warning.CountId,
                     warning.WarehouseId))
                 .ToList());
