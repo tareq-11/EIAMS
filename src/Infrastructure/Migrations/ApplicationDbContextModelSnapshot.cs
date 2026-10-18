@@ -79,7 +79,7 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("asset_movement_history", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_asset_movement_history_type_valid", "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed')");
+                            t.HasCheckConstraint("ck_asset_movement_history_type_valid", "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed', 'OpeningRegistered')");
                         });
                 });
 
@@ -4537,6 +4537,16 @@ namespace Infrastructure.Migrations
                         {
                             RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
                             PermissionId = new Guid("00000000-0000-0000-0000-000000000215")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000216")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000228")
                         },
                         new
                         {

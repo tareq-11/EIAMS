@@ -17,7 +17,7 @@ internal sealed class AssetMovementHistoryConfiguration : IEntityTypeConfigurati
         builder.HasIndex(history => new { history.AssetId, history.DocumentId, history.MovementType }).IsUnique();
         builder.ToTable("asset_movement_history", table => table.HasCheckConstraint(
             "ck_asset_movement_history_type_valid",
-            "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed')"));
+            "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed', 'OpeningRegistered')"));
         builder.HasOne<Asset>().WithMany().HasForeignKey(history => history.AssetId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<WarehouseDocument>().WithMany().HasForeignKey(history => history.DocumentId).OnDelete(DeleteBehavior.Restrict);
     }

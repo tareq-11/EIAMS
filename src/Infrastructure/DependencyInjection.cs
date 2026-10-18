@@ -124,13 +124,13 @@ public static class DependencyInjection
 
         services.AddScoped<IDocumentPostingStrategy, AdjustmentPostingStrategy>();
 
-        services.AddScoped<IDocumentReversalSideEffectStrategy, AssetCreationReversalSideEffectStrategy>();
-
         services.AddScoped<IDocumentReversalSideEffectStrategy, AssetCustodyReversalSideEffectStrategy>();
 
         services.AddScoped<IDocumentReversalSideEffectStrategy, AdjustmentReversalSideEffectStrategy>();
 
         services.AddScoped<IDocumentReversalSideEffectStrategy, OpeningReversalGuardSideEffectStrategy>();
+
+        services.AddScoped<IDocumentReversalSideEffectStrategy, ReceivingReversalGuardSideEffectStrategy>();
 
         services.AddSingleton<IAssetNumberGenerator, AssetNumberGenerator>();
 
