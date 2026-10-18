@@ -41,6 +41,17 @@ public static class WarehouseDocumentErrors
         $"The complete-draft endpoint does not support document type '{documentType}'.",
         new { document_type = documentType.ToString() });
 
+    /// <summary>
+    /// The bare create route cannot produce an Opening: an Opening created here carries no
+    /// lines, so it could never establish a balance. Every legitimate Opening is created
+    /// through the complete-draft endpoint, which requires its opening as-of date, so this
+    /// route is refused before the database CHECK constraint can answer a 500.
+    /// </summary>
+    public static Error BareCreateUnsupportedType(DocumentType documentType) => Error.Problem(
+        "WarehouseDocuments.BareCreateUnsupportedType",
+        $"The create endpoint does not support document type '{documentType}'.",
+        new { document_type = documentType.ToString() });
+
     public static Error CompleteDraftDetailsMismatch(DocumentType documentType) => Error.Problem(
         "WarehouseDocuments.CompleteDraftDetailsMismatch",
         $"The complete-draft request must include only the type-appropriate details for '{documentType}'.",
@@ -116,6 +127,27 @@ public static class WarehouseDocumentErrors
         "WarehouseDocuments.ReversalLinesImmutable",
         $"The copied lines of reversal document '{documentId}' cannot be added, edited, or removed.",
         new { document_id = documentId });
+
+    /// <summary>
+    /// Reversal of a posted Receiving document is refused because part of the received goods has
+    /// since been issued, transferred out, or adjusted downstream (decision G-1). The counts and
+    /// the Arabic remediation text let the UI explain the dependency and direct the user to a
+    /// compensating Adjustment document instead of a destructive reversal.
+    /// </summary>
+    public static Error ReceivingReversalBlockedByDownstream(
+        Guid documentId,
+        Guid warehouseId,
+        int movementCount,
+        int assetCount) => Error.Conflict(
+        "WarehouseDocuments.ReceivingReversalBlockedByDownstream",
+        $"لا يمكن عكس سند الاستلام رقم '{documentId}': توجد كميات صُرفت أو حُوّلت أو عُدّلت لاحقًا وتعتمد على هذا السند في المستودع رقم '{warehouseId}'. عدد الحركات التابعة: {movementCount}، وعدد مراجع الأصول التابعة: {assetCount}. صحّح الفرق عبر سند تسوية.",
+        new
+        {
+            document_id = documentId,
+            warehouse_id = warehouseId,
+            downstream_movement_count = movementCount,
+            downstream_asset_count = assetCount
+        });
 
     public static readonly Error Forbidden = Error.Forbidden(
         "WarehouseDocuments.Forbidden",

@@ -4512,6 +4512,20 @@
             }
           },
           {
+            "name": "SortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "SortDirection",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "Page",
             "in": "query",
             "schema": {
@@ -4595,6 +4609,127 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/balances/{balanceId}": {
+      "get": {
+        "tags": [
+          "InventoryLedger"
+        ],
+        "operationId": "InventoryBalances_GetInventoryBalanceById_GET_api_v1_inventory_balances_balanceId",
+        "parameters": [
+          {
+            "name": "balanceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "text/plain": {
                 "schema": {
@@ -4782,6 +4917,27 @@
           },
           {
             "name": "Search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "SortBy",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "SortDirection",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "LowStockState",
             "in": "query",
             "schema": {
               "type": "string"
@@ -15514,6 +15670,46 @@
                 }
               }
             }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
           }
         }
       }
@@ -16692,6 +16888,285 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/warehouses/{warehouseId}/initialization": {
+      "get": {
+        "tags": [
+          "Warehouses"
+        ],
+        "operationId": "Warehouses_GetWarehouseInitializationState_GET_api_v1_warehouses_warehouseId_initialization",
+        "parameters": [
+          {
+            "name": "warehouseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.Warehouses.GetInitializationState.WarehouseInitializationStateResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.Warehouses.GetInitializationState.WarehouseInitializationStateResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.Warehouses.GetInitializationState.WarehouseInitializationStateResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Warehouses"
+        ],
+        "operationId": "Warehouses_InitializeWarehouseZeroStock_POST_api_v1_warehouses_warehouseId_initialization",
+        "parameters": [
+          {
+            "name": "warehouseId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.Warehouses.InitializeWarehouseZeroStockController-RequestBody"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.Warehouses.InitializeWarehouseZeroStockController-RequestBody"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.Warehouses.InitializeWarehouseZeroStockController-RequestBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.ResourceIdResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.ResourceIdResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.ResourceIdResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -18272,6 +18747,7 @@
         "required": [
           "id",
           "lastUpdatedUtc",
+          "lowStock",
           "materialCode",
           "materialId",
           "materialNameAr",
@@ -18318,9 +18794,38 @@
           "rowVersion": {
             "type": "integer",
             "format": "int32"
+          },
+          "lowStock": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.GetList.LowStockProjectionResponse"
           }
         },
         "additionalProperties": false
+      },
+      "Application.InventoryBalances.GetList.LowStockProjectionResponse": {
+        "required": [
+          "state"
+        ],
+        "type": "object",
+        "properties": {
+          "state": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.GetList.LowStockState"
+          },
+          "thresholdQuantity": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryBalances.GetList.LowStockState": {
+        "enum": [
+          "Low",
+          "Sufficient",
+          "NotConfigured",
+          "Disabled"
+        ],
+        "type": "string"
       },
       "Application.InventoryBalances.GetLowStock.LowStockInventoryBalanceResponse": {
         "required": [
@@ -20226,6 +20731,20 @@
         },
         "additionalProperties": false
       },
+      "Application.WarehouseDocuments.CompleteDraft.AssetInput": {
+        "type": "object",
+        "properties": {
+          "assetNumber": {
+            "type": "string",
+            "nullable": true
+          },
+          "serialNumber": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "Application.WarehouseDocuments.CompleteDraft.CompleteWarehouseDocumentDraftCommand": {
         "required": [
           "documentType",
@@ -20261,6 +20780,11 @@
           },
           "adjustmentInfo": {
             "$ref": "#/components/schemas/Application.WarehouseDocuments.CompleteDraft.AdjustmentDraftDetails"
+          },
+          "openingAsOfDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -20317,6 +20841,13 @@
           },
           "adjustmentReason": {
             "type": "string",
+            "nullable": true
+          },
+          "assetInputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Application.WarehouseDocuments.CompleteDraft.AssetInput"
+            },
             "nullable": true
           }
         },
@@ -20488,7 +21019,9 @@
           "baseQuantity",
           "id",
           "lineType",
+          "materialCode",
           "materialId",
+          "materialNameAr",
           "quantity",
           "selectedAssets"
         ],
@@ -20506,6 +21039,16 @@
           "materialId": {
             "type": "string",
             "format": "uuid"
+          },
+          "materialCode": {
+            "type": "string"
+          },
+          "materialNameAr": {
+            "type": "string"
+          },
+          "unitSymbol": {
+            "type": "string",
+            "nullable": true
           },
           "lineType": {
             "type": "string"
@@ -20713,13 +21256,16 @@
       "Application.WarehouseDocuments.GetById.WarehouseDocumentDetailsResponse": {
         "required": [
           "attachments",
+          "createdAtUtc",
           "documentStatus",
           "documentType",
           "id",
           "lines",
           "rowVersion",
           "systemReferenceNumber",
-          "warehouseId"
+          "warehouseCode",
+          "warehouseId",
+          "warehouseName"
         ],
         "type": "object",
         "properties": {
@@ -20730,6 +21276,21 @@
           "warehouseId": {
             "type": "string",
             "format": "uuid"
+          },
+          "warehouseCode": {
+            "type": "string"
+          },
+          "warehouseName": {
+            "type": "string"
+          },
+          "createdAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           },
           "documentType": {
             "type": "string"
@@ -21035,12 +21596,54 @@
         },
         "additionalProperties": false
       },
+      "Application.WarehouseDocuments.GetPolicy.SignedOriginalAttachmentResponse": {
+        "required": [
+          "attachmentId",
+          "checksum",
+          "filename",
+          "mimeType",
+          "size",
+          "uploadedAtUtc",
+          "uploadedBy"
+        ],
+        "type": "object",
+        "properties": {
+          "attachmentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "uploadedAtUtc": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "uploadedBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checksum": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "Application.WarehouseDocuments.GetPolicy.WarehouseDocumentPolicyResponse": {
         "required": [
           "actions",
+          "allowedContentTypes",
           "blockers",
           "documentId",
           "evaluatedAtUtc",
+          "maxSizeBytes",
           "rowVersion",
           "signedOriginalSatisfied",
           "status",
@@ -21065,6 +21668,19 @@
           },
           "signedOriginalSatisfied": {
             "type": "boolean"
+          },
+          "satisfyingSignedOriginal": {
+            "$ref": "#/components/schemas/Application.WarehouseDocuments.GetPolicy.SignedOriginalAttachmentResponse"
+          },
+          "maxSizeBytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "allowedContentTypes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           },
           "actions": {
             "type": "array",
@@ -21222,6 +21838,57 @@
           "rowVersion": {
             "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.Warehouses.GetInitializationState.WarehouseInitializationStateResponse": {
+        "required": [
+          "isZeroStock",
+          "status",
+          "warehouseId"
+        ],
+        "type": "object",
+        "properties": {
+          "warehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "sourceDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "asOfDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "isZeroStock": {
+            "type": "boolean"
+          },
+          "initializedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "initializedBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "reversedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reversedBy": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -21403,7 +22070,8 @@
           "Transfer",
           "Count",
           "Return",
-          "Adjustment"
+          "Adjustment",
+          "Opening"
         ],
         "type": "string"
       },
@@ -23148,6 +23816,19 @@
         },
         "additionalProperties": false
       },
+      "Web.Api.Controllers.Warehouses.InitializeWarehouseZeroStockController-RequestBody": {
+        "required": [
+          "asOfDate"
+        ],
+        "type": "object",
+        "properties": {
+          "asOfDate": {
+            "type": "string",
+            "format": "date"
+          }
+        },
+        "additionalProperties": false
+      },
       "Web.Api.Controllers.Warehouses.SetWarehouseStatusController-RequestBody": {
         "required": [
           "expectedRowVersion",
@@ -23476,6 +24157,28 @@
           },
           "data": {
             "$ref": "#/components/schemas/Application.InventoryAdjustments.GetById.InventoryAdjustmentDetailsResponse"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponseMeta"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "required": [
+          "meta",
+          "success"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.GetList.InventoryBalanceResponse"
           },
           "pagination": {
             "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
@@ -23982,6 +24685,28 @@
           },
           "data": {
             "$ref": "#/components/schemas/Application.Warehouses.GetById.WarehouseResponse"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponseMeta"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Infrastructure.ApiResponse\u00601[[Application.Warehouses.GetInitializationState.WarehouseInitializationStateResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "required": [
+          "meta",
+          "success"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Application.Warehouses.GetInitializationState.WarehouseInitializationStateResponse"
           },
           "pagination": {
             "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
