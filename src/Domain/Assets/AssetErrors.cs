@@ -30,4 +30,8 @@ public static class AssetErrors
         "Assets.ReversalBlocked",
         "Assets created by this document already have downstream usage and cannot be removed.",
         new { document_id = documentId });
+
+    public static readonly Error WarehouseIdRequired = Error.Problem(
+        "Assets.WarehouseIdRequired",
+        "A non-empty destination warehouse is required to move an asset.");
 }
