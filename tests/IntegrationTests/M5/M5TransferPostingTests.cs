@@ -265,7 +265,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         dbContext.MaterialCategories.Add(MaterialCategory.Create(categoryId, domainId, null, $"Category {suffix}", $"C{suffix}"));
         dbContext.MaterialFamilies.Add(MaterialFamily.Create(familyId, categoryId, $"Family {suffix}", $"F{suffix}"));
         dbContext.Materials.Add(Material.Create(materialId, familyId, unitId, $"Material {suffix}", $"Material {suffix}", $"M{suffix}", MaterialKind.Consumable, TrackingType.Quantity, false, null));
-        AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer, OperationType.Opening);
+        AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer, OperationType.Receiving, OperationType.Opening);
         if (includeDestinationTransferCapability)
         {
             AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer, OperationType.Opening);

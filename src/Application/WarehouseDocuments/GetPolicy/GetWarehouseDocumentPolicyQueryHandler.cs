@@ -9,7 +9,9 @@ using Application.Abstractions.Posting;
 using Application.Abstractions.Storage;
 using Application.Abstractions.Warehouses;
 using Application.DocumentLines;
+using Domain.AssetMovementHistories;
 using Domain.Common;
+using Domain.Custodies;
 using Domain.DocumentAttachments;
 using Domain.DocumentLines;
 using Domain.WarehouseDocuments;
@@ -144,10 +146,18 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
             // G-1: a posted Receiving whose goods were already issued, transferred out, or adjusted
             // downstream cannot be reversed. Surface the guard before the user clicks, mirroring the
             // posting-time ReceivingReversalGuardSideEffectStrategy.
-            Error? reversalGuard = await EvaluateReceivingReversalGuardAsync(document, cancellationToken);
-            if (reversalGuard is not null)
+            Error? receivingGuard = await EvaluateReceivingReversalGuardAsync(document, cancellationToken);
+            if (receivingGuard is not null)
             {
-                AddBlocker(blockers, Reverse, reversalGuard);
+                AddBlocker(blockers, Reverse, receivingGuard);
+            }
+
+            // G-2: a posted Transfer whose moved assets were used downstream cannot be reversed,
+            // mirroring TransferReversalGuardSideEffectStrategy.
+            Error? transferGuard = await EvaluateTransferReversalGuardAsync(document, cancellationToken);
+            if (transferGuard is not null)
+            {
+                AddBlocker(blockers, Reverse, transferGuard);
             }
         }
 
@@ -231,6 +241,86 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
                 document.WarehouseId,
                 downstreamMovementCount,
                 0);
+    }
+
+    /// <summary>
+    /// Evaluates the G-2 reversal guard for a posted Transfer document, mirroring the posting-time
+    /// <c>TransferReversalGuardSideEffectStrategy</c>: an asset the transfer moved whose latest asset
+    /// movement is no longer this document's <c>Transferred</c> (or that carries an active custody, or
+    /// whose derived status is Disposed) is a dependent that blocks reversal.
+    /// </summary>
+    private async Task<Error?> EvaluateTransferReversalGuardAsync(
+        WarehouseDocument document,
+        CancellationToken cancellationToken)
+    {
+        if (document.DocumentType != DocumentType.Transfer || document.PostedAtUtc is null)
+        {
+            return null;
+        }
+
+        Guid[] movedAssetIds = await context.AssetMovementHistories.AsNoTracking()
+            .Where(history =>
+                history.DocumentId == document.Id &&
+                history.MovementType == AssetMovementType.Transferred)
+            .Select(history => history.AssetId)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+
+        if (movedAssetIds.Length == 0)
+        {
+            return null;
+        }
+
+        List<AssetMovementHistory> histories = await context.AssetMovementHistories.AsNoTracking()
+            .Where(history => movedAssetIds.Contains(history.AssetId))
+            .ToListAsync(cancellationToken);
+
+        var blocked = new HashSet<Guid>();
+
+        foreach (Guid assetId in movedAssetIds)
+        {
+            AssetMovementHistory? latest = histories
+                .Where(history => history.AssetId == assetId)
+                .OrderByDescending(history => history.MovedAtUtc)
+                .ThenByDescending(history => history.Id)
+                .FirstOrDefault();
+
+            if (latest is null ||
+                latest.DocumentId != document.Id ||
+                latest.MovementType != AssetMovementType.Transferred)
+            {
+                blocked.Add(assetId);
+            }
+        }
+
+        Guid[] activeCustodyAssetIds = await context.Custodies.AsNoTracking()
+            .Where(custody => movedAssetIds.Contains(custody.AssetId) && custody.Status == CustodyStatus.Active)
+            .Select(custody => custody.AssetId)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+
+        foreach (Guid assetId in activeCustodyAssetIds)
+        {
+            blocked.Add(assetId);
+        }
+
+        Guid[] disposedAssetIds = await context.AssetCurrentStatuses.AsNoTracking()
+            .Where(view => movedAssetIds.Contains(view.AssetId) && view.CurrentStatus == AssetCurrentStatus.Disposed)
+            .Select(view => view.AssetId)
+            .ToArrayAsync(cancellationToken);
+
+        foreach (Guid assetId in disposedAssetIds)
+        {
+            blocked.Add(assetId);
+        }
+
+        return blocked.Count == 0
+            ? null
+            : WarehouseDocumentErrors.TransferReversalBlockedByDownstream(
+                document.Id,
+                document.WarehouseId,
+                0,
+                blocked.Count);
     }
 
     private async Task EvaluatePostingReadinessAsync(

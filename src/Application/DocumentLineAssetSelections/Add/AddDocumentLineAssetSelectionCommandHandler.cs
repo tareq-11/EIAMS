@@ -83,6 +83,7 @@ internal sealed class AddDocumentLineAssetSelectionCommandHandler(
         {
             DocumentType.Issue => await ValidateIssueAssetAsync(document, asset, cancellationToken),
             DocumentType.Return => await ValidateReturnAssetAsync(document, asset, cancellationToken),
+            DocumentType.Transfer => await TransferAssetSelectionRules.ValidateAsync(context, document, asset, cancellationToken),
             DocumentType.Adjustment => await ValidateDisposalAssetAsync(document, line, asset, cancellationToken),
             _ => Result.Failure(DocumentLineAssetSelectionErrors.UnsupportedDocumentType(document.Id))
         };
@@ -175,7 +176,7 @@ internal sealed class AddDocumentLineAssetSelectionCommandHandler(
             return Result.Failure(WarehouseDocumentErrors.ReversalLinesImmutable(document.Id));
         }
 
-        if (document.DocumentType is DocumentType.Issue or DocumentType.Return)
+        if (document.DocumentType is DocumentType.Issue or DocumentType.Return or DocumentType.Transfer)
         {
             return Result.Success();
         }
