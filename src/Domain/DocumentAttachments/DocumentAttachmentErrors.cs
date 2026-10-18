@@ -4,6 +4,20 @@ namespace Domain.DocumentAttachments;
 
 public static class DocumentAttachmentErrors
 {
+    /// <summary>
+    /// Stable dotted codes for the upload-validation outcomes whose HTTP status is
+    /// status-bearing (D-ATT-01): 413 for size, 415 for media type, 422 for
+    /// empty/invalid content. The web error mapper keys its status mapping on these
+    /// constants so the wire code and the status cannot drift apart.
+    /// </summary>
+    public const string FileTooLargeCode = "DocumentAttachments.FileTooLarge";
+
+    public const string MimeTypeNotAllowedCode = "DocumentAttachments.MimeTypeNotAllowed";
+
+    public const string FileEmptyCode = "DocumentAttachments.FileEmpty";
+
+    public const string FileSignatureMismatchCode = "DocumentAttachments.FileSignatureMismatch";
+
     public static Error NotFound(Guid attachmentId) => Error.NotFound(
         "DocumentAttachments.NotFound",
         $"The document attachment with the Id = '{attachmentId}' was not found",
@@ -35,21 +49,21 @@ public static class DocumentAttachmentErrors
         new { attachment_id = attachmentId });
 
     public static readonly Error FileEmpty = Error.Problem(
-        "DocumentAttachments.FileEmpty",
+        FileEmptyCode,
         "The uploaded file is empty.");
 
     public static Error FileTooLarge(long maxSizeInBytes) => Error.Problem(
-        "DocumentAttachments.FileTooLarge",
+        FileTooLargeCode,
         $"The uploaded file exceeds the maximum allowed size of {maxSizeInBytes} bytes.",
         new { max_size_in_bytes = maxSizeInBytes });
 
     public static Error MimeTypeNotAllowed(string mimeType) => Error.Problem(
-        "DocumentAttachments.MimeTypeNotAllowed",
+        MimeTypeNotAllowedCode,
         $"The MIME type '{mimeType}' is not allowed for document attachments.",
         new { mime_type = mimeType });
 
     public static readonly Error FileSignatureMismatch = Error.Problem(
-        "DocumentAttachments.FileSignatureMismatch",
+        FileSignatureMismatchCode,
         "The file content does not match its declared MIME type.");
 
     public static readonly Error MalwareScanRejected = Error.Problem(
@@ -64,7 +78,7 @@ public static class DocumentAttachmentErrors
         "DocumentAttachments.MalwareScanRequired",
         "The attachment is unavailable until it has passed the required security scan.");
 
-    public static readonly Error NotEditable = Error.Problem(
+    public static readonly Error NotEditable = Error.Conflict(
         "DocumentAttachments.NotEditable",
         "Attachments can only be uploaded to or removed from a Draft document.");
 

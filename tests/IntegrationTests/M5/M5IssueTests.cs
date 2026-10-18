@@ -316,6 +316,9 @@ public sealed class M5IssueTests : BaseIntegrationTest
         context.WarehouseCapabilities.Add(capability);
         context.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
             Guid.NewGuid(), capability.Id, OperationType.Issue));
+        // Opening documents additionally require the dedicated Opening operation (D-OPEN-02).
+        context.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
+            Guid.NewGuid(), capability.Id, OperationType.Opening));
         await context.SaveChangesAsync();
 
         return new M5IssueSeed(userId, warehouseId, organizationalUnitId, employeeId, unitId, materialId);
@@ -364,6 +367,12 @@ public sealed class M5IssueTests : BaseIntegrationTest
         string suffix = Guid.NewGuid().ToString("N")[..10];
         var document = WarehouseDocument.CreateDraft(
             Guid.NewGuid(), seed.WarehouseId, documentType, $"{documentType}-{suffix}");
+        if (documentType == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            document.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
         Material material = await context.Materials.SingleAsync(item => item.Id == seed.MaterialId);
         DocumentLineProvenance provenance = DocumentLineProvenance.Create(
             material.CatalogVersion,

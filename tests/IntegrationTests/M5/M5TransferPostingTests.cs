@@ -265,10 +265,10 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         dbContext.MaterialCategories.Add(MaterialCategory.Create(categoryId, domainId, null, $"Category {suffix}", $"C{suffix}"));
         dbContext.MaterialFamilies.Add(MaterialFamily.Create(familyId, categoryId, $"Family {suffix}", $"F{suffix}"));
         dbContext.Materials.Add(Material.Create(materialId, familyId, unitId, $"Material {suffix}", $"Material {suffix}", $"M{suffix}", MaterialKind.Consumable, TrackingType.Quantity, false, null));
-        AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer);
+        AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer, OperationType.Opening);
         if (includeDestinationTransferCapability)
         {
-            AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer);
+            AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer, OperationType.Opening);
         }
         await dbContext.SaveChangesAsync();
         return new M5Seed(userId, sourceWarehouseId, destinationWarehouseId, unitId, materialId);
@@ -372,6 +372,13 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         string suffix = Guid.NewGuid().ToString("N")[..10];
         var document = WarehouseDocument.CreateDraft(Guid.NewGuid(), sourceWarehouseId, type, $"{type}-{suffix}");
+        if (type == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            document.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
+
         Material material = await dbContext.Materials.SingleAsync(item => item.Id == seed.MaterialId);
         DocumentLineProvenance provenance = DocumentLineProvenance.Create(
             material.CatalogVersion,

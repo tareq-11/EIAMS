@@ -44,6 +44,8 @@ public sealed class UploadDocumentAttachmentController(
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status503ServiceUnavailable)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status413PayloadTooLarge)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status415UnsupportedMediaType)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status422UnprocessableEntity)]
     [EnableRateLimiting(RateLimitingPolicies.Upload)]
     public async Task<IResult> Handle(Guid documentId, [FromForm] RequestForm request, CancellationToken cancellationToken)
     {

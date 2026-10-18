@@ -274,7 +274,7 @@ public sealed class InventoryCountLifecycleApiTests : BaseIntegrationTest
             countType = "Surprise",
             scopeType = "SelectedMaterials",
             materialIds = new[] { seed.MaterialId },
-            freezePolicy = "NoFreeze"
+            freezePolicy = "SoftFreeze"
         });
         response.StatusCode.ShouldBe(HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         ApiEnvelope<ResourceId>? envelope = await response.Content.ReadFromJsonAsync<ApiEnvelope<ResourceId>>();

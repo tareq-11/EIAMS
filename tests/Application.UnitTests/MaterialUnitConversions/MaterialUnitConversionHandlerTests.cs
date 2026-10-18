@@ -13,6 +13,8 @@ using Domain.MaterialFamilies;
 using Domain.Materials;
 using Domain.MaterialUnitConversions;
 using Domain.UnitsOfMeasure;
+using FluentValidation.TestHelper;
+using Microsoft.EntityFrameworkCore;
 using NSubstitute;
 using Shouldly;
 using SharedKernel;
@@ -193,5 +195,98 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
 
         result.IsFailure.ShouldBeTrue();
         (await context.MaterialUnitConversions.FindAsync(conversion.Id)).ShouldNotBeNull();
+    }
+
+    // --- B3: the three binding BDM v1.2.0 conversion rules (unit-level evidence) ---
+
+    [Fact]
+    public async Task AddMaterialUnitConversion_Should_Reject_WhenSourceUnitIsTheBaseUnit()
+    {
+        // Rule (ii): a material's base unit cannot convert to itself.
+        await using TestDbContext context = CreateDbContext();
+        (Guid materialId, Guid baseUnitId, _) = await SeedMaterialAsync(context);
+
+        var handler = new AddMaterialUnitConversionCommandHandler(
+            context,
+            CreateUserContext(),
+            CreateAuthorization(true));
+
+        // FromUnitId == ToBaseUnitId == the material's base unit.
+        Result<Guid> result = await handler.Handle(
+            new AddMaterialUnitConversionCommand(materialId, baseUnitId, baseUnitId, 5m),
+            CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(MaterialUnitConversionErrors.SameUnit.Code);
+        (await context.MaterialUnitConversions.CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task AddMaterialUnitConversion_Should_Reject_WhenToUnitIsNotTheMaterialBaseUnit()
+    {
+        // Rule (i): every material owns exactly ONE base unit; a conversion must target it.
+        await using TestDbContext context = CreateDbContext();
+        (Guid materialId, Guid baseUnitId, Guid sourceUnitId) = await SeedMaterialAsync(context);
+
+        var handler = new AddMaterialUnitConversionCommandHandler(
+            context,
+            CreateUserContext(),
+            CreateAuthorization(true));
+
+        // Source and target both differ from the material's base unit.
+        var anotherUnitId = Guid.NewGuid();
+        context.UnitsOfMeasure.Add(UnitOfMeasure.Create(anotherUnitId, "Pallet", "plt", "Count"));
+        await context.SaveChangesAsync();
+
+        Result<Guid> result = await handler.Handle(
+            new AddMaterialUnitConversionCommand(materialId, sourceUnitId, anotherUnitId, 5m),
+            CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(MaterialUnitConversionErrors.BaseUnitMismatch.Code);
+        (await context.MaterialUnitConversions.CountAsync()).ShouldBe(0);
+        _ = baseUnitId;
+    }
+
+    [Fact]
+    public async Task AddMaterialUnitConversion_Should_Reject_DuplicateMaterialAndSourceUnitPair()
+    {
+        // Rule (iii): at most ONE conversion per (materialId, fromUnitId).
+        await using TestDbContext context = CreateDbContext();
+        (Guid materialId, Guid baseUnitId, Guid sourceUnitId) = await SeedMaterialAsync(context);
+
+        var handler = new AddMaterialUnitConversionCommandHandler(
+            context,
+            CreateUserContext(),
+            CreateAuthorization(true));
+        var command = new AddMaterialUnitConversionCommand(materialId, sourceUnitId, baseUnitId, 10m);
+
+        Result<Guid> first = await handler.Handle(command, CancellationToken.None);
+
+        Result<Guid> second = await handler.Handle(command, CancellationToken.None);
+
+        first.IsSuccess.ShouldBeTrue();
+        second.IsFailure.ShouldBeTrue();
+        second.Error.Code.ShouldBe(MaterialUnitConversionErrors.AlreadyExists.Code);
+        (await context.MaterialUnitConversions.CountAsync(conversion =>
+            conversion.MaterialId == materialId && conversion.FromUnitId == sourceUnitId)).ShouldBe(1);
+    }
+
+    [Fact]
+    public void AddMaterialUnitConversionValidator_Should_Reject_NonPositiveFactor()
+    {
+        // Rule (iii): the conversion factor must be positive. The validator rejects it here and
+        // the database repeats the guarantee with ck_material_unit_conversions_positive_factor.
+        var validator = new AddMaterialUnitConversionCommandValidator();
+
+        validator.TestValidate(new AddMaterialUnitConversionCommand(
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 0m))
+            .ShouldHaveValidationErrorFor(command => command.Factor);
+        validator.TestValidate(new AddMaterialUnitConversionCommand(
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), -1m))
+            .ShouldHaveValidationErrorFor(command => command.Factor);
+        validator.TestValidate(new AddMaterialUnitConversionCommand(
+                Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1m))
+            .ShouldNotHaveValidationErrorFor(command => command.Factor);
     }
 }

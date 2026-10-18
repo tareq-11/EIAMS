@@ -196,6 +196,12 @@ public sealed class InventoryLedgerRecoveryIntegrationTests : BaseIntegrationTes
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         string suffix = Guid.NewGuid().ToString("N")[..10];
         var document = WarehouseDocument.CreateDraft(Guid.NewGuid(), warehouseId, type, $"LEDGER-{suffix}");
+        if (type == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            document.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
         context.WarehouseDocuments.Add(document);
         foreach ((Guid materialId, DocumentLineType lineType, decimal quantity) in lines)
         {
