@@ -97,6 +97,12 @@ internal sealed class RolePermissionConfiguration : IEntityTypeConfiguration<Rol
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.ReportViewId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentCreateId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentUpdateId },
+            // A warehouse manager owns the whole warehouse document lifecycle at warehouse scope
+            // (task §4.2: "everything the keeper has PLUS Post/Reject/Cancel/Reverse"), so submit
+            // and revise must sit alongside post/reject/cancel/reverse. The scope-type rule keeps
+            // these operational codes off Enterprise and Site assignments regardless.
+            new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentSubmitId },
+            new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentReviseId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentPostId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentRejectId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentCancelId },
