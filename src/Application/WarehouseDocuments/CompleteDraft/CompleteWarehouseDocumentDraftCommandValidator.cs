@@ -36,10 +36,10 @@ internal sealed class CompleteWarehouseDocumentDraftCommandValidator
             {
                 CompleteWarehouseDocumentDraftLine line = command.Lines[i];
                 string prefix = $"Lines[{i}]";
-                if (command.DocumentType is not (Domain.Common.DocumentType.Issue or Domain.Common.DocumentType.Return) &&
+                if (command.DocumentType is not (Domain.Common.DocumentType.Issue or Domain.Common.DocumentType.Return or Domain.Common.DocumentType.Transfer) &&
                     line.AssetIds is { Count: > 0 })
                 {
-                    context.AddFailure($"{prefix}.AssetIds", "Asset selections are only supported for Issue and Return documents.");
+                    context.AddFailure($"{prefix}.AssetIds", "Asset selections are only supported for Issue, Return, and Transfer documents.");
                 }
                 if (command.DocumentType == Domain.Common.DocumentType.Adjustment)
                 {

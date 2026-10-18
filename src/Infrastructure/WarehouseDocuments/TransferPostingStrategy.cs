@@ -3,11 +3,14 @@ using Application.Abstractions.Ledger;
 using Application.Abstractions.Policies;
 using Application.Abstractions.Posting;
 using Application.Abstractions.Warehouses;
+using Domain.AssetMovementHistories;
+using Domain.Assets;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.TransferInfos;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
+using Infrastructure.Assets;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -16,8 +19,11 @@ namespace Infrastructure.WarehouseDocuments;
 internal sealed class TransferPostingStrategy(
     IApplicationDbContext dbContext,
     ICapabilityCheckService capabilityCheckService,
-    ITransferPolicyService transferPolicyService) : IDocumentPostingStrategy
+    ITransferPolicyService transferPolicyService,
+    AssetPostingSelectionService assetPostingSelectionService) : IDocumentPostingStrategy
 {
+    private TransferInfo? preparedTransferInfo;
+
     public DocumentType DocumentType => DocumentType.Transfer;
 
     public async Task<Result<PostingPlan>> PrepareAsync(
@@ -29,11 +35,6 @@ internal sealed class TransferPostingStrategy(
             return Result.Failure<PostingPlan>(WarehouseDocumentErrors.LinesRequired(context.Document.Id));
         }
 
-        if (context.Lines.Any(line => line.LineType == DocumentLineType.Asset))
-        {
-            return Result.Failure<PostingPlan>(TransferInfoErrors.AssetLinesNotSupported(context.Document.Id));
-        }
-
         TransferInfo? transferInfo = await dbContext.TransferInfos
             .AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == context.Document.Id, cancellationToken);
@@ -42,6 +43,8 @@ internal sealed class TransferPostingStrategy(
         {
             return Result.Failure<PostingPlan>(TransferInfoErrors.Required(context.Document.Id));
         }
+
+        preparedTransferInfo = transferInfo;
 
         Result destinationResult = await ValidateDestinationAsync(context, transferInfo, cancellationToken);
 
@@ -80,6 +83,9 @@ internal sealed class TransferPostingStrategy(
             .Distinct()
             .ToArray();
 
+        // Per the transfer policy (decision C1), the SOURCE warehouse must be able to both Transfer
+        // the material out and Receive it: TransferOut is treated as the source's counterpart of a
+        // Receiving capability for the material's domain. The destination keeps its Transfer check.
         Result sourceCapabilityResult = await capabilityCheckService.EnsureAllowedBatchAsync(
             context.Document.WarehouseId,
             materialDomainIds,
@@ -91,6 +97,17 @@ internal sealed class TransferPostingStrategy(
             return Result.Failure<PostingPlan>(sourceCapabilityResult.Error);
         }
 
+        Result sourceReceivingCapabilityResult = await capabilityCheckService.EnsureAllowedBatchAsync(
+            context.Document.WarehouseId,
+            materialDomainIds,
+            OperationType.Receiving,
+            cancellationToken);
+
+        if (sourceReceivingCapabilityResult.IsFailure)
+        {
+            return Result.Failure<PostingPlan>(sourceReceivingCapabilityResult.Error);
+        }
+
         Result destinationCapabilityResult = await capabilityCheckService.EnsureAllowedBatchAsync(
             transferInfo.DestinationWarehouseId,
             materialDomainIds,
@@ -100,6 +117,20 @@ internal sealed class TransferPostingStrategy(
         if (destinationCapabilityResult.IsFailure)
         {
             return Result.Failure<PostingPlan>(destinationCapabilityResult.Error);
+        }
+
+        // G-2: an Asset line moves the EXISTING asset row to the destination. The selection is
+        // validated and the per-asset key lock is taken here, in the same position the Issue and
+        // Opening strategies take it (after the warehouse/material locks, inside PrepareAsync).
+        Result<IReadOnlyList<Asset>> assetSelectionsResult =
+            await assetPostingSelectionService.LockAndValidateForTransferAsync(
+                context.Document,
+                context.Lines,
+                cancellationToken);
+
+        if (assetSelectionsResult.IsFailure)
+        {
+            return Result.Failure<PostingPlan>(assetSelectionsResult.Error);
         }
 
         var movements = new List<MovementDraft>(context.Lines.Count * 2);
@@ -125,10 +156,49 @@ internal sealed class TransferPostingStrategy(
         return new PostingPlan(movements);
     }
 
-    public Task<Result> ApplySideEffectsAsync(
+    public async Task<Result> ApplySideEffectsAsync(
         DocumentPostingContext context,
         PostingPlan plan,
-        CancellationToken cancellationToken) => Task.FromResult(Result.Success());
+        CancellationToken cancellationToken)
+    {
+        TransferInfo? transferInfo = preparedTransferInfo ?? await dbContext.TransferInfos
+            .AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == context.Document.Id, cancellationToken);
+
+        if (transferInfo is null)
+        {
+            return Result.Failure(TransferInfoErrors.Required(context.Document.Id));
+        }
+
+        // Asset lines: relocate each selected asset row to the destination warehouse and record the
+        // Transferred movement. The asset identity (Id/AssetNumber/SerialNumber/ReceiptLineId) is
+        // preserved - the row is moved, never replaced.
+        foreach (Asset asset in assetPostingSelectionService.GetPreparedTransferSelections(context.Document.Id))
+        {
+            Result moveResult = asset.MoveToWarehouse(transferInfo.DestinationWarehouseId);
+
+            if (moveResult.IsFailure)
+            {
+                return moveResult;
+            }
+
+            Result<AssetMovementHistory> historyResult = AssetMovementHistory.Create(
+                Guid.NewGuid(),
+                asset.Id,
+                context.Document.Id,
+                AssetMovementType.Transferred,
+                context.PostedAtUtc);
+
+            if (historyResult.IsFailure)
+            {
+                return historyResult;
+            }
+
+            dbContext.AssetMovementHistories.Add(historyResult.Value);
+        }
+
+        return Result.Success();
+    }
 
     private async Task<Result> ValidateDestinationAsync(
         DocumentPostingContext context,

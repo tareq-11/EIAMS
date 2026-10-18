@@ -1,7 +1,10 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Policies;
 using Application.Abstractions.Posting;
+using Application.DocumentLineAssetSelections;
+using Domain.Assets;
 using Domain.Common;
+using Domain.DocumentLineAssetSelections;
 using Domain.DocumentLines;
 using Domain.TransferInfos;
 using Domain.WarehouseDocuments;
@@ -53,9 +56,66 @@ internal sealed class TransferSubmissionValidator(
             return policyResult;
         }
 
-        return lines.Any(line => line.LineType == DocumentLineType.Asset)
-            ? Result.Failure(TransferInfoErrors.AssetLinesNotSupported(document.Id))
-            : Result.Success();
+        // G-2: an Asset line transfers EXISTING assets. There must be exactly one selected asset per
+        // unit, each currently InStock in the source warehouse, validated through the same rule the
+        // add-selection handler uses so draft editing and submission cannot drift.
+        var assetLines = lines
+            .Where(line => line.LineType == DocumentLineType.Asset)
+            .ToList();
+        if (assetLines.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        List<DocumentLineAssetSelection> selections = await context.DocumentLineAssetSelections
+            .AsNoTracking()
+            .Where(selection => selection.DocumentId == document.Id)
+            .ToListAsync(cancellationToken);
+
+        Guid[] assetIds = selections.Select(selection => selection.AssetId).Distinct().ToArray();
+        Dictionary<Guid, Asset> assetsById = assetIds.Length == 0
+            ? []
+            : await context.Assets
+                .AsNoTracking()
+                .Where(asset => assetIds.Contains(asset.Id))
+                .ToDictionaryAsync(asset => asset.Id, cancellationToken);
+
+        foreach (DocumentLine assetLine in assetLines)
+        {
+            var lineSelections = selections
+                .Where(selection => selection.DocumentLineId == assetLine.Id)
+                .ToList();
+
+            if (decimal.Truncate(assetLine.BaseQuantity) != assetLine.BaseQuantity ||
+                lineSelections.Count != decimal.ToInt32(assetLine.BaseQuantity))
+            {
+                return Result.Failure(DocumentLineAssetSelectionErrors.CountMismatch(
+                    assetLine.Id,
+                    assetLine.BaseQuantity,
+                    lineSelections.Count));
+            }
+
+            foreach (DocumentLineAssetSelection selection in lineSelections)
+            {
+                if (!assetsById.TryGetValue(selection.AssetId, out Asset? asset))
+                {
+                    return Result.Failure(AssetErrors.NotFound(selection.AssetId));
+                }
+
+                Result eligibility = await TransferAssetSelectionRules.ValidateAsync(
+                    context,
+                    document,
+                    asset,
+                    cancellationToken);
+
+                if (eligibility.IsFailure)
+                {
+                    return eligibility;
+                }
+            }
+        }
+
+        return Result.Success();
     }
 
     internal static async Task<Result> ValidateDestinationAsync(

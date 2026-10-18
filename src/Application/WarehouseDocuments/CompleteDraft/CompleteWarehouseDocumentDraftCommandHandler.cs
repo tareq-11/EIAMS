@@ -193,7 +193,7 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
             return Result.Failure<WarehouseDocumentDetailsResponse>(detailResult.Error);
         }
 
-        if (command.DocumentType is DocumentType.Issue or DocumentType.Return)
+        if (command.DocumentType is DocumentType.Issue or DocumentType.Return or DocumentType.Transfer)
         {
             foreach ((Guid lineId, CompleteWarehouseDocumentDraftLine requestedLine) in createdLines)
             {
