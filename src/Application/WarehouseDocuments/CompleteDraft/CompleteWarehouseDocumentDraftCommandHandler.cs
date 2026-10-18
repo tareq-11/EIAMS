@@ -127,6 +127,27 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
             }
             context.InventoryAdjustments.Add(adjustment.Value);
         }
+        if (command.DocumentType == DocumentType.Opening)
+        {
+            // D-OPEN-02: the as-of date must land inside the same INSERT that
+            // creates the spine — the database rule rejects an Opening row
+            // without `opening_as_of_date` at creation time, so a late fix-up
+            // could never persist. The validator has already guaranteed Opening
+            // implies a date; asserting the domain Result (allowed only on a
+            // fresh Opening Draft) surfaces any drift with the domain's own
+            // error instead of silently dropping the field.
+            if (!command.OpeningAsOfDate.HasValue)
+            {
+                return Result.Failure<WarehouseDocumentDetailsResponse>(
+                    OpeningDocumentErrors.OpeningAsOfDateRequired(document.Id));
+            }
+
+            Result openingAsOfDate = document.SetOpeningAsOfDate(command.OpeningAsOfDate.Value);
+            if (openingAsOfDate.IsFailure)
+            {
+                return Result.Failure<WarehouseDocumentDetailsResponse>(openingAsOfDate.Error);
+            }
+        }
         await context.SaveChangesAsync(cancellationToken);
 
         var createdLines = new List<(Guid Id, CompleteWarehouseDocumentDraftLine Request)>();
@@ -433,6 +454,7 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
     private static string Canonicalize(CompleteWarehouseDocumentDraftCommand command) => JsonSerializer.Serialize(new
     {
         command.WarehouseId, command.DocumentType, command.Lines, command.ReceivingInfo,
-        command.IssueTo, command.TransferInfo, command.ReturnInfo, command.AdjustmentInfo
+        command.IssueTo, command.TransferInfo, command.ReturnInfo, command.AdjustmentInfo,
+        command.OpeningAsOfDate
     });
 }

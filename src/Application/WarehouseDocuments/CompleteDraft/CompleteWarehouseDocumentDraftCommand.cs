@@ -14,6 +14,13 @@ public sealed record CompleteWarehouseDocumentDraftCommand(
     TransferDraftDetails? TransferInfo,
     ReturnDraftDetails? ReturnInfo,
     AdjustmentDraftDetails? AdjustmentInfo,
+    /// <summary>
+    /// Cut-off date the opening inventory represents (D-OPEN-02, PRD §6.4).
+    /// Required for <see cref="DocumentType.Opening"/>, forbidden for every
+    /// other document type. It travels on create so the INSERT itself satisfies
+    /// the database rule that an Opening row carries <c>opening_as_of_date</c>.
+    /// </summary>
+    DateOnly? OpeningAsOfDate,
     [property: JsonIgnore] Guid? IdempotencyKey = null) : ICommand<WarehouseDocumentDetailsResponse>;
 
 public sealed record CompleteWarehouseDocumentDraftLine(

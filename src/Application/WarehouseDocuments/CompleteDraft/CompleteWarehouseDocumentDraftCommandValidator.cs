@@ -82,5 +82,28 @@ internal sealed class CompleteWarehouseDocumentDraftCommandValidator
             RuleFor(command => command.AdjustmentInfo!.AdjustmentKind).IsInEnum();
             RuleFor(command => command.AdjustmentInfo!.Reason).NotEmpty().MaximumLength(500);
         });
+        // D-OPEN-02 (PRD §6.4): the opening as-of date travels on create, so the
+        // INSERT itself satisfies the database rule that an Opening row carries
+        // `opening_as_of_date`; before this the field could only be set on an
+        // existing Draft and a create without it died with the raw CHECK
+        // constraint as a 500. It is required for Opening and forbidden for every
+        // other document type — the one rule the domain re-enforces at submit and
+        // post (WarehouseDocument.ValidateForPosting, OpeningSubmissionValidator).
+        // ValidationDecorator raises each failure as
+        // Error.Problem(failure.ErrorCode, failure.ErrorMessage).
+        When(command => command.DocumentType == Domain.Common.DocumentType.Opening, () =>
+        {
+            RuleFor(command => command.OpeningAsOfDate)
+                .NotNull()
+                .WithErrorCode(CompleteWarehouseDocumentDraftErrors.OpeningAsOfDateRequired.Code)
+                .WithMessage(CompleteWarehouseDocumentDraftErrors.OpeningAsOfDateRequired.Description);
+        });
+        When(command => command.DocumentType != Domain.Common.DocumentType.Opening, () =>
+        {
+            RuleFor(command => command.OpeningAsOfDate)
+                .Null()
+                .WithErrorCode(CompleteWarehouseDocumentDraftErrors.OpeningAsOfDateNotAllowed.Code)
+                .WithMessage(CompleteWarehouseDocumentDraftErrors.OpeningAsOfDateNotAllowed.Description);
+        });
     }
 }
