@@ -152,4 +152,27 @@ public static class WarehouseDocumentErrors
     public static readonly Error Forbidden = Error.Forbidden(
         "WarehouseDocuments.Forbidden",
         "You are not authorized to manage warehouse documents.");
+
+    /// <summary>
+    /// Reversal of a posted Transfer document is refused because an asset the transfer moved is no
+    /// longer in the state the transfer left it in: it was issued, transferred on, returned, or
+    /// disposed downstream, is under an active custody, or its derived status is Disposed (G-2).
+    /// Reversing would relocate it back to the source warehouse while another document owns it, so
+    /// the guard fails closed. The Arabic remediation text and the count let the UI direct the user to
+    /// a compensating Adjustment document instead.
+    /// </summary>
+    public static Error TransferReversalBlockedByDownstream(
+        Guid documentId,
+        Guid warehouseId,
+        int downstreamMovementCount,
+        int downstreamAssetCount) => Error.Conflict(
+        "WarehouseDocuments.TransferReversalBlockedByDownstream",
+        $"لا يمكن عكس سند التحويل رقم '{documentId}': الأصول المنقولة لم تعد بحالة صالحة للعكس — صُرفت أو حُوّلت لاحقًا أو لها حيازة سارية في المستودع رقم '{warehouseId}'. عدد الحركات التابعة: {downstreamMovementCount}، وعدد الأصول التابعة: {downstreamAssetCount}. صحّح الفرق عبر سند تسوية.",
+        new
+        {
+            document_id = documentId,
+            warehouse_id = warehouseId,
+            downstream_movement_count = downstreamMovementCount,
+            downstream_asset_count = downstreamAssetCount
+        });
 }

@@ -74,6 +74,8 @@ internal static class PolicyReasonAr
             ["POSTING_BLOCKED"] = "الترحيل موقوف بسبب جرد ساري بسياسة تجميد صارم يشمل هذه المادة.",
             ["RECEIVING_REVERSAL_BLOCKED_BY_DOWNSTREAM"] =
                 "لا يمكن عكس سند الاستلام لوجود كميات صُرفت أو حُوّلت أو عُدّلت لاحقًا اعتمادًا عليه. صحّح ذلك عبر سند تسوية.",
+            ["TRANSFER_REVERSAL_BLOCKED_BY_DOWNSTREAM"] =
+                "لا يمكن عكس سند التحويل لأن الأصول المنقولة صُرفت أو حُوّلت لاحقًا أو لها حيازة سارية. صحّح ذلك عبر سند تسوية.",
         };
 
     /// <summary>Arabic text for <paramref name="code"/>, or the Arabic fallback when unmapped.</summary>
