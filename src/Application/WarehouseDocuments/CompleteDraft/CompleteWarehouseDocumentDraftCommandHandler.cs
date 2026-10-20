@@ -120,7 +120,7 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
         if (command.DocumentType == DocumentType.Adjustment)
         {
             Result<InventoryAdjustment> adjustment = InventoryAdjustment.Create(document.Id, null,
-                AdjustmentKind.Quantity, command.AdjustmentInfo!.Reason);
+                AdjustmentKind.DirectCorrection, command.AdjustmentInfo!.Reason);
             if (adjustment.IsFailure)
             {
                 return Result.Failure<WarehouseDocumentDetailsResponse>(adjustment.Error);
@@ -439,7 +439,7 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
                 command.TransferInfo is not null && command.ReturnInfo is null && command.AdjustmentInfo is null,
             DocumentType.Return => command.ReceivingInfo is null && command.IssueTo is null &&
                 command.TransferInfo is null && command.ReturnInfo is not null && command.AdjustmentInfo is null,
-            DocumentType.Adjustment => command.AdjustmentInfo is { AdjustmentKind: AdjustmentKind.Quantity } &&
+            DocumentType.Adjustment => command.AdjustmentInfo is { AdjustmentKind: AdjustmentKind.DirectCorrection } &&
                 command.ReceivingInfo is null && command.IssueTo is null && command.TransferInfo is null && command.ReturnInfo is null,
             DocumentType.Opening => command.ReceivingInfo is null && command.IssueTo is null &&
                 command.TransferInfo is null && command.ReturnInfo is null && command.AdjustmentInfo is null,

@@ -143,7 +143,7 @@ public sealed class M7DomainRulesTests
     {
         // Arrange
         InventoryAdjustment adjustment = InventoryAdjustment.Create(
-            Guid.NewGuid(), null, AdjustmentKind.Quantity, "Physical count variance").Value;
+            Guid.NewGuid(), null, AdjustmentKind.DirectCorrection, "Physical count variance").Value;
 
         // Act
         Result post = adjustment.MarkPosted();
@@ -169,6 +169,46 @@ public sealed class M7DomainRulesTests
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe("Disposals.ReversalNotAllowed");
+    }
+
+    [Fact]
+    public void CountVarianceAdjustment_WithoutCountReference_Should_BeRejected()
+    {
+        // Act
+        Result<InventoryAdjustment> result = InventoryAdjustment.Create(
+            Guid.NewGuid(), null, AdjustmentKind.CountVariance, "Physical count variance");
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(InventoryAdjustmentErrors.CountIdRequired);
+    }
+
+    [Fact]
+    public void CountVarianceAdjustment_WithCountReference_Should_CreateCountLinkedDraft()
+    {
+        // Arrange
+        var countId = Guid.NewGuid();
+
+        // Act
+        Result<InventoryAdjustment> result = InventoryAdjustment.Create(
+            Guid.NewGuid(), countId, AdjustmentKind.CountVariance, "Physical count variance");
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.CountId.ShouldBe(countId);
+        result.Value.Status.ShouldBe(InventoryAdjustmentStatus.Draft);
+    }
+
+    [Fact]
+    public void DirectCorrectionAdjustment_WithCountReference_Should_BeRejected()
+    {
+        // Act
+        Result<InventoryAdjustment> result = InventoryAdjustment.Create(
+            Guid.NewGuid(), Guid.NewGuid(), AdjustmentKind.DirectCorrection, "Manual correction");
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(InventoryAdjustmentErrors.CountIdForbidden);
     }
 
     [Fact]

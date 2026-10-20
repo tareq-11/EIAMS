@@ -22,11 +22,16 @@ internal sealed class UpdateAdjustmentLineCommandHandler(
     {
         WarehouseDocument? document = await context.WarehouseDocuments.SingleOrDefaultAsync(
             item => item.Id == command.DocumentId, cancellationToken);
-        if (document is null || !await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId, PermissionCodes.WarehouseDocuments.Edit,
-            ScopeType.Warehouse, document.WarehouseId, cancellationToken))
+        if (document is null)
         {
             return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
+        }
+
+        // Same manager-only gate as the create/update-draft paths (D-ADJ-01).
+        if (!await AdjustmentWriteAuthorization.CanEditAsync(
+            scopeAuthorizationService, userContext.UserId, document.WarehouseId, cancellationToken))
+        {
+            return Result.Failure(WarehouseDocumentErrors.Forbidden);
         }
 
         Result guard = await AdjustmentLineMutationGuard.ValidateAsync(

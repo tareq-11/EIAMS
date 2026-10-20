@@ -22,7 +22,7 @@ public sealed class InventoryAdjustment : Entity, IAuditableEntity
         AdjustmentKind adjustmentKind,
         string reason)
     {
-        if (documentId == Guid.Empty || countId == Guid.Empty)
+        if (documentId == Guid.Empty)
         {
             return Result.Failure<InventoryAdjustment>(InventoryAdjustmentErrors.IdentityRequired);
         }
@@ -30,6 +30,18 @@ public sealed class InventoryAdjustment : Entity, IAuditableEntity
         if (!Enum.IsDefined(adjustmentKind))
         {
             return Result.Failure<InventoryAdjustment>(InventoryAdjustmentErrors.KindInvalid);
+        }
+
+        // BDM v1.2.0: only a count variance originates from an inventory count.
+        if (adjustmentKind == AdjustmentKind.CountVariance &&
+            (countId is null || countId == Guid.Empty))
+        {
+            return Result.Failure<InventoryAdjustment>(InventoryAdjustmentErrors.CountIdRequired);
+        }
+
+        if (adjustmentKind is not AdjustmentKind.CountVariance && countId is not null)
+        {
+            return Result.Failure<InventoryAdjustment>(InventoryAdjustmentErrors.CountIdForbidden);
         }
 
         string normalized = reason?.Trim() ?? string.Empty;
@@ -53,6 +65,23 @@ public sealed class InventoryAdjustment : Entity, IAuditableEntity
         };
         adjustment.Raise(new InventoryAdjustmentCreatedDomainEvent(documentId, countId, adjustmentKind));
         return adjustment;
+    }
+
+    public Result UpdateReason(string reason)
+    {
+        string normalized = reason?.Trim() ?? string.Empty;
+        if (normalized.Length == 0)
+        {
+            return Result.Failure(InventoryAdjustmentErrors.ReasonRequired);
+        }
+
+        if (normalized.Length > 500)
+        {
+            return Result.Failure(InventoryAdjustmentErrors.ReasonTooLong);
+        }
+
+        Reason = normalized;
+        return Result.Success();
     }
 
     public Result MarkPosted()

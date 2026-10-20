@@ -157,6 +157,9 @@ All current `MaterialFamily.Create(..., baseUnitId)` fixtures must be updated in
 
 - `tests/Application.UnitTests/M1/MaterialCatalogHandlerTests.cs`
 - `tests/Application.UnitTests/M7/InventoryAdjustmentMutationTests.cs`
+- `tests/Application.UnitTests/M7/InventoryAdjustmentSubmissionValidatorTests.cs` —
+  seeds material classification fixtures to exercise the adjustment submission
+  validator's three-purpose branches.
 - `tests/Application.UnitTests/M7/PlanInventoryCountCommandHandlerTests.cs`
 - `tests/Application.UnitTests/MaterialUnitConversions/MaterialUnitConversionHandlerTests.cs`
 - `tests/IntegrationTests/M0M1/M0M1AuthorizationAndDatabaseTests.cs`
@@ -269,6 +272,12 @@ without directly containing the classification strings. These are caught by the
 - `src/Application/DocumentLines/Update/UpdateDocumentLineCommandHandler.cs`
 - `src/Application/DocumentLines/DocumentLineSubmissionValidator.cs`
 - `src/Application/InventoryAdjustments/AddLine/AddAdjustmentLineCommandHandler.cs`
+- `src/Application/InventoryAdjustments/Create/CreateInventoryAdjustmentCommandHandler.cs`
+  — resolves the catalog for draft create and reads `catalog.Material.IsAssetTracked`
+  so a disposal draft line only accepts an `assetId` for asset-tracked materials.
+- `src/Application/InventoryAdjustments/UpdateDraft/UpdateAdjustmentDraftCommandHandler.cs`
+  — applies the same `catalog.Material.IsAssetTracked` check to draft lines added
+  at update time.
 - `src/Application/InventoryCounts/Plan/PlanInventoryCountCommandHandler.cs`
 - `src/Application/InventoryCounts/ChangeStatus/ChangeInventoryCountStatusCommandHandler.cs`
   — materializes the count's authoritative member snapshot at Start and branches
@@ -288,6 +297,9 @@ Tests currently mentioning or exercising material classification/tracking are:
 - `tests/Application.UnitTests/M1/MaterialCatalogRulesTests.cs`
 - `tests/Application.UnitTests/M4/AssetRulesTests.cs`
 - `tests/Application.UnitTests/M7/InventoryAdjustmentMutationTests.cs`
+- `tests/Application.UnitTests/M7/InventoryAdjustmentSubmissionValidatorTests.cs` —
+  seeds material classification fixtures to exercise the adjustment submission
+  validator's three-purpose branches.
 - `tests/Application.UnitTests/M7/PlanInventoryCountCommandHandlerTests.cs`
 - `tests/Application.UnitTests/MaterialUnitConversions/MaterialUnitConversionHandlerTests.cs`
 - `tests/IntegrationTests/M0M1/M0M1AuthorizationAndDatabaseTests.cs`
@@ -433,3 +445,11 @@ posting actions, so it appears in the classification sweep above:
   warehouse scope submits and revises; Enterprise/Site managers keep no operational codes and 403
   on non-post writes; the post action answers 404 (never 403) and stays indistinguishable from a
   missing document.
+
+### D-ADJ-01 manager-only adjustment authorization test added to the classification sweep
+
+`tests/IntegrationTests/M7/AdjustmentManagerOnlyApiTests.cs` was added by the manager-only
+adjustment change (D-ADJ-01 / BDM v1.2.0: every adjustment write requires the create/update code
+AND `document.post`). It seeds a Consumable/Quantity material with classification provenance for
+the draft adjustment fixtures, so it appears in the classification sweep above. It changes no
+classification semantics.

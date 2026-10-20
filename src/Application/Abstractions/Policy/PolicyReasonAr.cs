@@ -46,6 +46,9 @@ internal static class PolicyReasonAr
             ["POSTING_STRATEGY_NOT_AVAILABLE"] = "استراتيجية الترحيل غير متاحة لنوع الوثيقة هذا.",
             ["ALREADY_REVERSED"] = "سبق ترحيل هذه الوثيقة بسند عكسي.",
             ["NOT_ELIGIBLE_FOR_REVERSAL"] = "الوثيقة غير مؤهلة للبناء العكسي في حالتها الحالية.",
+            // D-ADJ-01: a disposal (Adjustment kind Disposal) is terminal — the domain refuses its
+            // reversal with Disposals.ReversalNotAllowed, so the policy surfaces the same sentence.
+            ["REVERSAL_NOT_ALLOWED"] = "سند الإعدام نهائي ولا يمكن عكسه.",
             ["REVERSAL_LINE_MISMATCH"] = "بنود السند العكسي لا تطابق بنود الوثيقة الأصلية.",
             ["REVERSAL_LINES_IMMUTABLE"] = "بنود الوثيقة المرحّلة غير قابلة للتعديل.",
 

@@ -2,6 +2,7 @@ namespace Domain.Common;
 
 public enum AdjustmentKind
 {
-    Quantity,
+    CountVariance,
+    DirectCorrection,
     Disposal
 }

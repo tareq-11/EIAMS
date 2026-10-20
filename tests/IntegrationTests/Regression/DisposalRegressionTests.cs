@@ -76,7 +76,8 @@ public sealed class DisposalRegressionTests : BaseIntegrationTest
 
                 DocumentLineAssetSelection selection = DocumentLineAssetSelection.Create(Guid.NewGuid(), document.Id, docLine.Id, assetId).Value;
                 context.DocumentLineAssetSelections.Add(selection);
-            });
+            },
+            skipSubmit: true);
 
         // 3. Post Disposal
         await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())

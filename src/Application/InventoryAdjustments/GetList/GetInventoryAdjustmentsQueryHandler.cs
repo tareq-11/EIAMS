@@ -41,7 +41,7 @@ internal sealed class GetInventoryAdjustmentsQueryHandler(
             join warehouse in context.Warehouses.AsNoTracking() on document.WarehouseId equals warehouse.Id
             where access.HasEnterpriseAccess || warehouseIds.Contains(document.WarehouseId)
             where query.WarehouseId == null || document.WarehouseId == query.WarehouseId
-            where query.Kind == null || adjustment.AdjustmentKind == query.Kind
+            where query.Purpose == null || adjustment.AdjustmentKind == query.Purpose
             where query.Status == null || adjustment.Status == query.Status
             where fromDate == null || adjustment.CreatedAtUtc >= fromDate
             where toDate == null || adjustment.CreatedAtUtc < toDate

@@ -6,7 +6,7 @@ namespace Application.InventoryAdjustments.GetList;
 
 public sealed record GetInventoryAdjustmentsQuery(
     Guid? WarehouseId,
-    AdjustmentKind? Kind,
+    AdjustmentKind? Purpose,
     InventoryAdjustmentStatus? Status,
     DateTimeOffset? FromUtc,
     DateTimeOffset? ToUtc,

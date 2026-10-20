@@ -14,6 +14,7 @@ using Domain.Common;
 using Domain.Custodies;
 using Domain.DocumentAttachments;
 using Domain.DocumentLines;
+using Domain.InventoryAdjustments;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -124,7 +125,12 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
 
         bool signedOriginalSatisfied = satisfyingSignedOriginal is not null;
 
-        bool postCandidate = document.DocumentStatus == DocumentStatus.Submitted &&
+        // D-ADJ-01 (BDM v1.2.0): adjustments may post directly from Draft; every other type must
+        // be Submitted first (mirrors WarehouseDocument.ValidateForPosting).
+        bool postingLegal = document.DocumentStatus == DocumentStatus.Submitted ||
+            document.DocumentType == DocumentType.Adjustment && document.DocumentStatus == DocumentStatus.Draft;
+
+        bool postCandidate = postingLegal &&
                              canPost &&
                              (document.ReversalOfDocumentId is null || canReverse);
         if (postCandidate)
@@ -140,6 +146,22 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
                                      document.ReversalOfDocumentId is null &&
                                      !reversalAlreadyExists;
         bool reverseCandidate = reverseStateSatisfied && canReverse;
+
+        // D-ADJ-01 (BDM v1.2.0): a disposal is terminal and can never be reversed. The policy must
+        // not advertise an action the command path always rejects with
+        // Disposals.ReversalNotAllowed (CreateReversalDocumentCommandHandler /
+        // AdjustmentReversalSideEffectStrategy), so surface the same guard before the user clicks.
+        if (reverseCandidate && document.DocumentType == DocumentType.Adjustment)
+        {
+            AdjustmentKind? adjustmentKind = await context.InventoryAdjustments.AsNoTracking()
+                .Where(item => item.Id == document.Id)
+                .Select(item => (AdjustmentKind?)item.AdjustmentKind)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (adjustmentKind == AdjustmentKind.Disposal)
+            {
+                AddBlocker(blockers, Reverse, InventoryAdjustmentErrors.DisposalReversalNotAllowed(document.Id));
+            }
+        }
 
         if (reverseCandidate)
         {

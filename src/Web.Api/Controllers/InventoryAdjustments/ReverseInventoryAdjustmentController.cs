@@ -9,6 +9,10 @@ using Web.Api.Infrastructure;
 
 namespace Web.Api.Controllers.InventoryAdjustments;
 
+public sealed record ReverseAdjustmentRequestBody(
+    [property: JsonRequired] string Reason,
+    [property: JsonRequired] int RowVersion);
+
 [ApiController]
 [Route("adjustments")]
 [Tags(Tags.WarehouseDocuments)]
@@ -26,13 +30,16 @@ public sealed class ReverseInventoryAdjustmentController(
     [EnableRateLimiting(RateLimitingPolicies.Posting)]
     public async Task<IResult> Handle(
         Guid id,
+        ReverseAdjustmentRequestBody request,
         [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
         CancellationToken cancellationToken)
     {
         var command = new CreateReversalDocumentCommand(
             id,
             idempotencyKey,
-            DocumentType.Adjustment);
+            DocumentType.Adjustment,
+            request.Reason,
+            request.RowVersion);
 
         Result<Guid> result = await handler.Handle(command, cancellationToken);
         return result.ToCreatedApiResponse(

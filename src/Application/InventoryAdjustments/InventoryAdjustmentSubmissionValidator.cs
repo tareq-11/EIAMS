@@ -119,19 +119,25 @@ internal sealed class InventoryAdjustmentSubmissionValidator(
             return Result.Failure(AdjustmentLineErrors.AssetQuantityAdjustmentNotSupported);
         }
 
-        if (adjustment.CountId is Guid countId)
+        if (adjustment.AdjustmentKind == AdjustmentKind.CountVariance)
         {
+            Guid? countId = adjustment.CountId;
+            if (countId is null)
+            {
+                return Result.Failure(InventoryAdjustmentErrors.CountIdRequired);
+            }
+
             InventoryCountStatus? countStatus = await context.InventoryCounts.AsNoTracking()
-                .Where(item => item.Id == countId)
+                .Where(item => item.Id == countId.Value)
                 .Select(item => (InventoryCountStatus?)item.Status)
                 .SingleOrDefaultAsync(cancellationToken);
             if (countStatus != InventoryCountStatus.Closed)
             {
-                return Result.Failure(InventoryAdjustmentErrors.CountSourceDrifted(countId));
+                return Result.Failure(InventoryAdjustmentErrors.CountSourceDrifted(countId.Value));
             }
 
             var expected = await context.InventoryCountLines.AsNoTracking()
-                .Where(item => item.CountId == countId && item.AssetId == null &&
+                .Where(item => item.CountId == countId.Value && item.AssetId == null &&
                     item.Difference != null && item.Difference != 0)
                 .Select(item => new { item.MaterialId, Difference = item.Difference!.Value, item.VarianceReason })
                 .ToListAsync(cancellationToken);
@@ -144,8 +150,12 @@ internal sealed class InventoryAdjustmentSubmissionValidator(
                 item.VarianceReason == source.VarianceReason));
             if (!matches)
             {
-                return Result.Failure(InventoryAdjustmentErrors.CountSourceDrifted(countId));
+                return Result.Failure(InventoryAdjustmentErrors.CountSourceDrifted(countId.Value));
             }
+        }
+        else if (adjustment.CountId is not null)
+        {
+            return Result.Failure(InventoryAdjustmentErrors.CountIdForbidden);
         }
 
         return Result.Success();

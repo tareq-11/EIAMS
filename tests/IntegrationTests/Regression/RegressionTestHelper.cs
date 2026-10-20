@@ -190,7 +190,8 @@ public static class RegressionTestHelper
         DocumentType documentType,
         Guid createdBy,
         IReadOnlyList<(Guid MaterialId, DocumentLineType LineType, decimal Quantity)> lines,
-        Action<WarehouseDocument, ApplicationDbContext>? petalSetup = null)
+        Action<WarehouseDocument, ApplicationDbContext>? petalSetup = null,
+        bool skipSubmit = false)
     {
         await using AsyncServiceScope scope = serviceProvider.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -264,7 +265,11 @@ public static class RegressionTestHelper
 
         context.DocumentAttachments.Add(signedAttachment);
         doc.SetSignedCopy(signedAttachment.Id);
-        doc.Submit();
+        // D-ADJ-01 (BDM v1.2.0): adjustments post straight from Draft — no Submitted step.
+        if (!skipSubmit)
+        {
+            doc.Submit();
+        }
 
         await context.SaveChangesAsync();
         return doc;

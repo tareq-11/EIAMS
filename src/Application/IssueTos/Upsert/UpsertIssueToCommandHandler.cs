@@ -1,4 +1,4 @@
-using Application.Abstractions.Authentication;
+﻿using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
@@ -183,7 +183,8 @@ internal sealed class UpsertIssueToCommandHandler(
                 IssueToErrors.RecipientNotFound(recipientType, recipientId)),
             ActivePartyLookupStatus.Inactive => Result.Failure(
                 IssueToErrors.RecipientInactive(recipientType, recipientId)),
-            _ => Result.Failure(IssueToErrors.ExternalRecipientNotSupported)
+            ActivePartyLookupStatus.UnsupportedType => Result.Failure(IssueToErrors.RecipientTypeInvalid),
+            _ => Result.Failure(IssueToErrors.RecipientTypeInvalid)
         };
     }
 
@@ -204,3 +205,6 @@ internal sealed class UpsertIssueToCommandHandler(
             currentRowVersion));
     }
 }
+
+
+

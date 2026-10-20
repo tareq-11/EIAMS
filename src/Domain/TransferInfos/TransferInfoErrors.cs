@@ -1,4 +1,4 @@
-using SharedKernel;
+﻿using SharedKernel;
 
 namespace Domain.TransferInfos;
 
@@ -26,9 +26,5 @@ public static class TransferInfoErrors
     public static readonly Error TransferReasonInvalid = Error.Problem(
         "TransferInfos.TransferReasonInvalid",
         "Transfer reason is required and must not exceed 200 characters.");
-
-    public static Error AssetLinesNotSupported(Guid documentId) => Error.Problem(
-        "TransferInfos.AssetLinesNotSupported",
-        "Asset-tracked lines cannot be transferred until asset custody transfer is available.",
-        new { document_id = documentId });
 }
+

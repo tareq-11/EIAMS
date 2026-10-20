@@ -1,5 +1,6 @@
-using System.Net;
+﻿using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Application.Abstractions.Posting;
 using Domain.AssetMovementHistories;
 using Domain.Assets;
@@ -63,7 +64,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         // Arrange
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument adjustment = await CreateSubmittedAdjustmentAsync(seed, -2m);
+        SubmittedDocument adjustment = await CreateDraftAdjustmentAsync(seed, -2m);
 
         // Act
         Result<Guid> result = await PostAsync(adjustment.Id, adjustment.RowVersion, seed.UserId);
@@ -89,7 +90,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         // Arrange
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument adjustment = await CreateSubmittedAdjustmentAsync(seed, -1m);
+        SubmittedDocument adjustment = await CreateDraftAdjustmentAsync(seed, -1m);
         await StartHardFreezeAsync(seed);
 
         // Act
@@ -102,7 +103,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await dbContext.StockMovements.AnyAsync(item => item.DocumentId == adjustment.Id)).ShouldBeFalse();
         (await dbContext.WarehouseDocuments.SingleAsync(item => item.Id == adjustment.Id)).DocumentStatus
-            .ShouldBe(DocumentStatus.Submitted);
+            .ShouldBe(DocumentStatus.Draft);
     }
 
     [Fact]
@@ -110,7 +111,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
     {
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument adjustment = await CreateSubmittedAdjustmentAsync(seed, 1m);
+        SubmittedDocument adjustment = await CreateDraftAdjustmentAsync(seed, 1m);
         Guid unrelatedMaterialId = await CreateSecondMaterialAsync(seed);
         (Guid countUserId, AccessTokens tokens) = await RegisterAndLoginAsync();
         await GrantInventoryCountPlanAsync(countUserId, seed.WarehouseId);
@@ -138,7 +139,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
     {
         M7Seed seed = await SeedAsync();
         Guid unrelatedMaterialId = await CreateSecondMaterialAsync(seed);
-        SubmittedDocument adjustment = await CreateSubmittedMultiMaterialAdjustmentAsync(seed, unrelatedMaterialId);
+        SubmittedDocument adjustment = await CreateDraftMultiMaterialAdjustmentAsync(seed, unrelatedMaterialId);
         await StartHardFreezeAsync(seed);
 
         Result<Guid> posted = await PostAsync(adjustment.Id, adjustment.RowVersion, seed.UserId);
@@ -155,7 +156,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
     {
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument adjustment = await CreateSubmittedAdjustmentAsync(seed, -1m);
+        SubmittedDocument adjustment = await CreateDraftAdjustmentAsync(seed, -1m);
         (Guid countUserId, AccessTokens tokens) = await RegisterAndLoginAsync();
         await GrantInventoryCountPlanAsync(countUserId, seed.WarehouseId);
         Guid countId = await CreatePlannedSelectedCountAsync(seed, seed.MaterialId);
@@ -201,15 +202,16 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
     {
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument source = await CreateSubmittedAdjustmentAsync(seed, 1m);
+        SubmittedDocument source = await CreateDraftAdjustmentAsync(seed, 1m);
         (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
         await StartHardFreezeAsync(seed);
 
         (Guid reversalUserId, AccessTokens tokens) = await RegisterAndLoginAsync();
         await GrantWarehouseDocumentCreateAsync(reversalUserId, seed.WarehouseId);
         Authenticate(tokens.AccessToken);
-        HttpResponseMessage createReversal = await HttpClient.PostAsync(
-            $"warehouse-documents/{source.Id}/reversals", null);
+        HttpResponseMessage createReversal = await HttpClient.PostAsJsonAsync(
+            $"adjustments/{source.Id}/reverse",
+            new { reason = "Freeze audit trail", rowVersion = await GetPostedRowVersionAsync(source.Id) });
         createReversal.StatusCode.ShouldBe(HttpStatusCode.Created, await createReversal.Content.ReadAsStringAsync());
         ApiEnvelope<ResourceIdDto>? reversalEnvelope = await createReversal.Content
             .ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
@@ -246,7 +248,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         // Arrange
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument adjustment = await CreateSubmittedAdjustmentAsync(seed, 1m);
+        SubmittedDocument adjustment = await CreateDraftAdjustmentAsync(seed, 1m);
         await StartCountAsync(seed, FreezePolicy.NoFreeze);
 
         // Act
@@ -266,7 +268,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         // Arrange
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument adjustment = await CreateSubmittedAdjustmentAsync(seed, 1m);
+        SubmittedDocument adjustment = await CreateDraftAdjustmentAsync(seed, 1m);
         await StartCountAsync(seed, FreezePolicy.SoftFreeze);
 
         // Act
@@ -337,7 +339,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         // Arrange
         M7Seed seed = await SeedAsync();
         await CreateAndPostOpeningAsync(seed, 5m);
-        SubmittedDocument adjustment = await CreateSubmittedAdjustmentAsync(seed, 1m);
+        SubmittedDocument adjustment = await CreateDraftAdjustmentAsync(seed, 1m);
         await StartCountAsync(seed, FreezePolicy.SoftFreeze);
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         await GrantInventoryCountViewAsync(userId, seed.WarehouseId);
@@ -413,7 +415,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await using AsyncServiceScope setupScope = factory.Services.CreateAsyncScope();
         ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
-        SubmittedDocument disposal = await CreateSubmittedDisposalAsync(seed, asset.Id);
+        SubmittedDocument disposal = await CreateDraftDisposalAsync(seed, asset.Id);
 
         // Act
         Result<Guid> result = await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId);
@@ -443,7 +445,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
         await CreateAndPostAssetIssueAsync(seed, asset.Id);
-        SubmittedDocument disposal = await CreateSubmittedDisposalAsync(seed, asset.Id, -0m);
+        SubmittedDocument disposal = await CreateDraftDisposalAsync(seed, asset.Id, -0m);
 
         // Act
         Result<Guid> result = await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId);
@@ -471,8 +473,8 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await using AsyncServiceScope setupScope = factory.Services.CreateAsyncScope();
         ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
-        SubmittedDocument first = await CreateSubmittedDisposalAsync(seed, asset.Id);
-        SubmittedDocument second = await CreateSubmittedDisposalAsync(seed, asset.Id);
+        SubmittedDocument first = await CreateDraftDisposalAsync(seed, asset.Id);
+        SubmittedDocument second = await CreateDraftDisposalAsync(seed, asset.Id);
 
         // Act
         Result<Guid>[] results = await Task.WhenAll(
@@ -499,7 +501,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await using AsyncServiceScope setupScope = factory.Services.CreateAsyncScope();
         ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
-        SubmittedDocument disposal = await CreateSubmittedDisposalAsync(seed, asset.Id);
+        SubmittedDocument disposal = await CreateDraftDisposalAsync(seed, asset.Id);
         Result<Guid> disposalPost = await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId);
         disposalPost.IsSuccess.ShouldBeTrue(disposalPost.IsFailure ? disposalPost.Error.ToString() : null);
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
@@ -507,8 +509,9 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         Authenticate(tokens.AccessToken);
 
         // Act
-        HttpResponseMessage response = await HttpClient.PostAsync(
-            $"adjustments/{disposal.Id}/reverse", null);
+        HttpResponseMessage response = await HttpClient.PostAsJsonAsync(
+            $"adjustments/{disposal.Id}/reverse",
+            new { reason = "Incorrect disposal", rowVersion = await GetPostedRowVersionAsync(disposal.Id) });
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -516,6 +519,526 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         envelope.ShouldNotBeNull();
         envelope.Success.ShouldBeFalse();
         envelope.Error.Code.ShouldBe("DISPOSALS_REVERSAL_NOT_ALLOWED");
+    }
+
+    [Fact]
+    public async Task PostedDisposalPolicy_Should_NotOfferReverse()
+    {
+        // Arrange (D-ADJ-01: a disposal is terminal, so the policy must not advertise Reverse)
+        M7Seed seed = await SeedAsync(assetTracked: true);
+        await CreateAndPostOpeningAsync(seed, 1m);
+        await using AsyncServiceScope setupScope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
+        SubmittedDocument disposal = await CreateDraftDisposalAsync(seed, asset.Id);
+        (await PostAsync(disposal.Id, disposal.RowVersion, seed.UserId))
+            .IsSuccess.ShouldBeTrue();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantAdjustmentApiPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        // Act
+        HttpResponseMessage response = await HttpClient.GetAsync($"warehouse-documents/{disposal.Id}/policy");
+        // Assert
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        ApiEnvelope<WarehouseDocumentPolicyDto>? envelope =
+            await response.Content.ReadFromJsonAsync<ApiEnvelope<WarehouseDocumentPolicyDto>>();
+        envelope.ShouldNotBeNull();
+        DocumentActionDto? reverse = envelope.Data.Actions.SingleOrDefault(item => item.Action == "Reverse");
+        reverse.ShouldNotBeNull();
+        reverse.Allowed.ShouldBeFalse();
+        reverse.Presentation.ShouldBe("Disabled");
+        reverse.ReasonCode.ShouldBe("Disposals.ReversalNotAllowed");
+    }
+
+    [Fact]
+    public async Task PostedAdjustmentReversal_Should_BeRetrievableThroughAdjustmentApi()
+    {
+        // Arrange
+        M7Seed seed = await SeedAsync();
+        await CreateAndPostOpeningAsync(seed, 5m);
+        SubmittedDocument source = await CreateDraftAdjustmentAsync(seed, 3m);
+        (await PostAsync(source.Id, source.RowVersion, seed.UserId))
+            .IsSuccess.ShouldBeTrue();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantAdjustmentApiPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage createReversal = await HttpClient.PostAsJsonAsync(
+            $"adjustments/{source.Id}/reverse",
+            new { reason = "Wrong variance", rowVersion = await GetPostedRowVersionAsync(source.Id) });
+        createReversal.StatusCode.ShouldBe(HttpStatusCode.Created, await createReversal.Content.ReadAsStringAsync());
+        ApiEnvelope<ResourceIdDto>? reversalEnvelope = await createReversal.Content
+            .ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
+        reversalEnvelope.ShouldNotBeNull();
+        Guid reversalId = reversalEnvelope.Data.Id;
+
+        await SubmitReversalAsync(seed, reversalId);
+        int reversalRowVersion = await GetPostedRowVersionAsync(reversalId);
+        (await PostAsync(reversalId, reversalRowVersion, seed.UserId))
+            .IsSuccess.ShouldBeTrue();
+
+        // Act
+        HttpResponseMessage byId = await HttpClient.GetAsync($"adjustments/{reversalId}");
+        HttpResponseMessage list = await HttpClient.GetAsync("adjustments");
+
+        // Assert
+        byId.StatusCode.ShouldBe(HttpStatusCode.OK, await byId.Content.ReadAsStringAsync());
+        ApiEnvelope<AdjustmentDetailsDto>? detail = await byId.Content.ReadFromJsonAsync<ApiEnvelope<AdjustmentDetailsDto>>();
+        detail.ShouldNotBeNull();
+        detail.Data.Id.ShouldBe(reversalId);
+        detail.Data.Status.ShouldBe("Posted");
+        detail.Data.DocumentStatus.ShouldBe("Posted");
+        detail.Data.CountId.ShouldBeNull();
+        detail.Data.Lines.ShouldHaveSingleItem();
+        detail.Data.Lines[0].Difference.ShouldBe(-3m);
+
+        list.StatusCode.ShouldBe(HttpStatusCode.OK, await list.Content.ReadAsStringAsync());
+        ApiEnvelope<IReadOnlyList<AdjustmentListItemDto>>? listEnvelope =
+            await list.Content.ReadFromJsonAsync<ApiEnvelope<IReadOnlyList<AdjustmentListItemDto>>>();
+        listEnvelope.ShouldNotBeNull();
+        AdjustmentListItemDto listed = listEnvelope.Data.Single(item => item.Id == reversalId);
+        listed.Status.ShouldBe("Posted");
+        listed.LineCount.ShouldBe(1);
+        listed.TotalDifference.ShouldBe(-3m);
+
+        // A reversal is terminal for this aggregate too: reversing the reversal keeps failing with
+        // the established NotEligibleForReversal problem contract (CreateReversalDocumentCommandHandler).
+        HttpResponseMessage reReverse = await HttpClient.PostAsJsonAsync(
+            $"adjustments/{reversalId}/reverse",
+            new { reason = "again", rowVersion = detail.Data.RowVersion });
+        reReverse.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await reReverse.Content.ReadAsStringAsync());
+        ApiErrorEnvelope? reReverseEnvelope = await reReverse.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        reReverseEnvelope.ShouldNotBeNull();
+        reReverseEnvelope.Error.Code.ShouldBe("WAREHOUSE_DOCUMENTS_NOT_ELIGIBLE_FOR_REVERSAL");
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_ReturnConflict_WhenCountAlreadyClaimed()
+    {
+        // Arrange
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedClosedCountAsync(seed, varianceReason: "Shelf damage");
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage first = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "First adjustment",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = 1m, reason = "Shelf damage" } },
+            rowVersion = 1
+        });
+        first.StatusCode.ShouldBe(HttpStatusCode.Created, await first.Content.ReadAsStringAsync());
+
+        // Act
+        HttpResponseMessage second = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Duplicate adjustment",
+            lines = Array.Empty<object>(),
+            rowVersion = 1
+        });
+
+        // Assert (one adjustment per count is the rule; the violation must not leak as a 500)
+        second.StatusCode.ShouldBe(HttpStatusCode.Conflict, await second.Content.ReadAsStringAsync());
+        ApiErrorEnvelope? envelope = await second.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        envelope.ShouldNotBeNull();
+        envelope.Error.Code.ShouldBe("INVENTORY_ADJUSTMENTS_ALREADY_EXISTS_FOR_COUNT");
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_RejectMismatchedReason_AtCreation_WithoutDraftRow()
+    {
+        // Arrange: the count carries variance +1 with reason "Shelf damage"; the draft line's
+        // reason differs. Lines freeze once countId is set, so this must never reach posting.
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedClosedCountAsync(seed, varianceReason: "Shelf damage");
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+        string wrongReason = $"wrong-{Guid.NewGuid():N}";
+
+        // Act
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = 1m, reason = wrongReason } },
+            rowVersion = 1
+        });
+
+        // Assert
+        create.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        string body = await create.Content.ReadAsStringAsync();
+        using var bodyDocument = JsonDocument.Parse(body);
+        JsonElement errorElement = bodyDocument.RootElement.GetProperty("error");
+        errorElement.GetProperty("code").GetString().ShouldBe("INVENTORY_ADJUSTMENTS_COUNT_VARIANCE_MISMATCH");
+        JsonElement details = errorElement.GetProperty("details");
+        JsonElement mismatchedReasonLines = details.GetProperty("mismatched_lines");
+        mismatchedReasonLines.GetArrayLength().ShouldBe(1);
+        mismatchedReasonLines[0].GetProperty("material_id").GetGuid().ShouldBe(seed.MaterialId);
+        mismatchedReasonLines[0].GetProperty("expected_difference").GetDecimal().ShouldBe(1m);
+        mismatchedReasonLines[0].GetProperty("expected_reason").GetString().ShouldBe("Shelf damage");
+        mismatchedReasonLines[0].GetProperty("actual_difference").GetDecimal().ShouldBe(1m);
+        mismatchedReasonLines[0].GetProperty("actual_reason").GetString().ShouldBe(wrongReason);
+        details.GetProperty("missing_material_ids").GetArrayLength().ShouldBe(0);
+        details.GetProperty("extra_material_ids").GetArrayLength().ShouldBe(0);
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryAdjustments.AnyAsync(item => item.CountId == countId)).ShouldBeFalse();
+        (await context.AdjustmentLines.AnyAsync(item => item.Reason == wrongReason)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_RejectEmptyLines_WithMissingCountVarianceMaterials()
+    {
+        // Arrange: lines freeze once countId is set (CountLinkedImmutable), so a zero-line
+        // CountVariance draft can never gain the count's variance lines — it must be rejected
+        // at creation, with the count's variance materials named as missing.
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedClosedCountAsync(seed, varianceReason: "Shelf damage");
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = Array.Empty<object>(),
+            rowVersion = 1
+        });
+
+        create.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        string body = await create.Content.ReadAsStringAsync();
+        using var bodyDocument = JsonDocument.Parse(body);
+        JsonElement errorElement = bodyDocument.RootElement.GetProperty("error");
+        errorElement.GetProperty("code").GetString().ShouldBe("INVENTORY_ADJUSTMENTS_COUNT_VARIANCE_MISMATCH");
+        JsonElement details = errorElement.GetProperty("details");
+        details.GetProperty("count_id").GetGuid().ShouldBe(countId);
+        var missingMaterialIds = details.GetProperty("missing_material_ids")
+            .EnumerateArray().Select(item => item.GetGuid()).ToList();
+        missingMaterialIds.ShouldBe(new[] { seed.MaterialId });
+        details.GetProperty("extra_material_ids").GetArrayLength().ShouldBe(0);
+        details.GetProperty("mismatched_lines").GetArrayLength().ShouldBe(0);
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryAdjustments.AnyAsync(item => item.CountId == countId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_RejectEmptyLines_WhenCountHasNoVarianceLines()
+    {
+        // Arrange: a count with no variance lines would satisfy the variance predicate (0 == 0),
+        // but a zero-line draft can still never gain lines or be posted, so it is refused with
+        // the dedicated empty-draft error instead of being accepted as a dead-end document.
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedClosedCountWithoutVarianceAsync(seed);
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = Array.Empty<object>(),
+            rowVersion = 1
+        });
+
+        create.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        ApiErrorEnvelope? envelope = await create.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        envelope.ShouldNotBeNull();
+        envelope.Error.Code.ShouldBe("INVENTORY_ADJUSTMENTS_COUNT_VARIANCE_LINES_REQUIRED");
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryAdjustments.AnyAsync(item => item.CountId == countId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateDirectCorrectionAdjustment_Should_AcceptEmptyLines_WithoutCountVarianceCheck()
+    {
+        // Arrange: the empty-draft path is legitimate for DirectCorrection — it has no count and
+        // lines are added one by one afterwards, so the creation-time variance rule must not fire.
+        M7Seed seed = await SeedAsync();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "DirectCorrection",
+            reason = "Damaged in storage",
+            lines = Array.Empty<object>(),
+            rowVersion = 1
+        });
+
+        create.StatusCode.ShouldBe(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        ApiEnvelope<ResourceIdDto>? created = await create.Content.ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
+        created.ShouldNotBeNull();
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        InventoryAdjustment adjustment = await context.InventoryAdjustments.SingleAsync(
+            item => item.Id == created.Data.Id);
+        adjustment.CountId.ShouldBeNull();
+        adjustment.AdjustmentKind.ShouldBe(AdjustmentKind.DirectCorrection);
+        (await context.AdjustmentLines.AnyAsync(item => item.AdjustmentId == adjustment.Id)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_ReportExtraLineMaterial_AndNotTheCountMaterials()
+    {
+        // Arrange: the draft line for the count's material is CORRECT, plus one line for a
+        // material the count has no variance for. Every count line still matches, so the
+        // diagnosis must blame the extra material â€” not stay silent, and not call the count's
+        // own material "missing".
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedClosedCountAsync(seed, varianceReason: "Shelf damage");
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+        Guid extraMaterialId = await CreateSecondMaterialAsync(seed);
+        Guid unrelatedMaterialId = await CreateSecondMaterialAsync(seed);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = new[]
+            {
+                new { materialId = seed.MaterialId, quantityDelta = 1m, reason = "Shelf damage" },
+                new { materialId = extraMaterialId, quantityDelta = 1m, reason = "Walk-in stock" }
+            },
+            rowVersion = 1
+        });
+
+        // Assert: the whole draft is rejected, one adjustment per count still holds.
+        create.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        string body = await create.Content.ReadAsStringAsync();
+        using var bodyDocument = JsonDocument.Parse(body);
+        JsonElement errorElement = bodyDocument.RootElement.GetProperty("error");
+        errorElement.GetProperty("code").GetString().ShouldBe("INVENTORY_ADJUSTMENTS_COUNT_VARIANCE_MISMATCH");
+        JsonElement extraDetails = errorElement.GetProperty("details");
+        extraDetails.GetProperty("count_id").GetGuid().ShouldBe(countId);
+        var missingMaterialIds = extraDetails.GetProperty("missing_material_ids")
+            .EnumerateArray().Select(item => item.GetGuid()).ToList();
+        missingMaterialIds.ShouldBe(Array.Empty<Guid>());
+        var extraMaterialIds = extraDetails.GetProperty("extra_material_ids")
+            .EnumerateArray().Select(item => item.GetGuid()).ToList();
+        extraMaterialIds.ShouldBe(new[] { extraMaterialId });
+        extraMaterialIds.ShouldNotContain(seed.MaterialId);
+        extraMaterialIds.ShouldNotContain(unrelatedMaterialId);
+        extraDetails.GetProperty("mismatched_lines").GetArrayLength().ShouldBe(0);
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryAdjustments.AnyAsync(item => item.CountId == countId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_ReportMissingCountVarianceMaterial()
+    {
+        // Arrange: the count carries variance for two materials; the draft reproduces only one.
+        M7Seed seed = await SeedAsync();
+        Guid otherCountMaterialId = await CreateSecondMaterialAsync(seed);
+        Guid countId = await SeedClosedCountAsync(
+            seed, varianceReason: "Shelf damage", extraVarianceMaterialId: otherCountMaterialId);
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = 1m, reason = "Shelf damage" } },
+            rowVersion = 1
+        });
+
+        // Assert
+        create.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        string body = await create.Content.ReadAsStringAsync();
+        using var bodyDocument = JsonDocument.Parse(body);
+        JsonElement errorElement = bodyDocument.RootElement.GetProperty("error");
+        errorElement.GetProperty("code").GetString().ShouldBe("INVENTORY_ADJUSTMENTS_COUNT_VARIANCE_MISMATCH");
+        JsonElement details = errorElement.GetProperty("details");
+        var missingMaterialIds = details.GetProperty("missing_material_ids")
+            .EnumerateArray().Select(item => item.GetGuid()).ToList();
+        missingMaterialIds.ShouldBe(new[] { otherCountMaterialId });
+        details.GetProperty("extra_material_ids").GetArrayLength().ShouldBe(0);
+        details.GetProperty("mismatched_lines").GetArrayLength().ShouldBe(0);
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryAdjustments.AnyAsync(item => item.CountId == countId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_ReportMismatchedDifference_OnceWithExpectedValues()
+    {
+        // Arrange: same material on both sides, correct reason, wrong difference â€” classified
+        // exactly once as mismatched, never also as missing or extra.
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedClosedCountAsync(seed, varianceReason: "Shelf damage");
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = 2m, reason = "Shelf damage" } },
+            rowVersion = 1
+        });
+
+        // Assert
+        create.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        string body = await create.Content.ReadAsStringAsync();
+        using var bodyDocument = JsonDocument.Parse(body);
+        JsonElement errorElement = bodyDocument.RootElement.GetProperty("error");
+        errorElement.GetProperty("code").GetString().ShouldBe("INVENTORY_ADJUSTMENTS_COUNT_VARIANCE_MISMATCH");
+        JsonElement details = errorElement.GetProperty("details");
+        JsonElement mismatchedLines = details.GetProperty("mismatched_lines");
+        mismatchedLines.GetArrayLength().ShouldBe(1);
+        mismatchedLines[0].GetProperty("material_id").GetGuid().ShouldBe(seed.MaterialId);
+        mismatchedLines[0].GetProperty("expected_difference").GetDecimal().ShouldBe(1m);
+        mismatchedLines[0].GetProperty("expected_reason").GetString().ShouldBe("Shelf damage");
+        mismatchedLines[0].GetProperty("actual_difference").GetDecimal().ShouldBe(2m);
+        mismatchedLines[0].GetProperty("actual_reason").GetString().ShouldBe("Shelf damage");
+        details.GetProperty("missing_material_ids").GetArrayLength().ShouldBe(0);
+        details.GetProperty("extra_material_ids").GetArrayLength().ShouldBe(0);
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryAdjustments.AnyAsync(item => item.CountId == countId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_AcceptExactlyMatchingLines_AndStillPost()
+    {
+        // Arrange: same material, same difference (+1) and the reason copied character for
+        // character from the count line's variance reason â€” the posting-time mirror must not fire.
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedClosedCountAsync(seed, varianceReason: "Shelf damage");
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = 1m, reason = "Shelf damage" } },
+            rowVersion = 1
+        });
+
+        create.StatusCode.ShouldBe(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        ApiEnvelope<ResourceIdDto>? created = await create.Content.ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
+        created.ShouldNotBeNull();
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        InventoryAdjustment adjustment = await context.InventoryAdjustments.SingleAsync(
+            item => item.CountId == countId);
+        adjustment.AdjustmentKind.ShouldBe(AdjustmentKind.CountVariance);
+        (await context.AdjustmentLines.SingleAsync(item => item.AdjustmentId == adjustment.Id)).Difference
+            .ShouldBe(1m);
+
+        // The created draft must still post (happy path unbroken): seed the signed copy the
+        // posting flow requires, then post through the coordinator.
+        string suffix = Guid.NewGuid().ToString("N")[..10];
+        var attachment = DocumentAttachment.Create(Guid.NewGuid(), adjustment.Id,
+            AttachmentType.SignedOriginal, $"m7/cv/{suffix}.pdf", $"{suffix}.pdf", "application/pdf",
+            1, suffix, seed.UserId, DateTime.UtcNow);
+        context.DocumentAttachments.Add(attachment);
+        WarehouseDocument document = await context.WarehouseDocuments.SingleAsync(item => item.Id == adjustment.Id);
+        document.SetSignedCopy(attachment.Id).IsSuccess.ShouldBeTrue();
+        document.UpdatePaperReference($"P-{suffix}", DateTime.UtcNow.Year).IsSuccess.ShouldBeTrue();
+        await context.SaveChangesAsync();
+        int rowVersion = document.RowVersion;
+
+        Result<Guid> posted = await PostAsync(adjustment.Id, rowVersion, seed.UserId);
+
+        posted.IsSuccess.ShouldBeTrue(posted.IsFailure ? posted.Error.ToString() : null);
+        (await context.InventoryAdjustments.AsNoTracking().SingleAsync(item => item.Id == adjustment.Id)).Status
+            .ShouldBe(InventoryAdjustmentStatus.Posted);
+    }
+
+    [Fact]
+    public async Task CreateCountVarianceAdjustment_Should_RejectUnclosedCount_AtCreation_WithoutDraftRow()
+    {
+        // Arrange: mirror of the posting-time rule â€” a count that is not Closed cannot back a
+        // CountVariance adjustment, so creation must refuse it too.
+        M7Seed seed = await SeedAsync();
+        Guid countId = await SeedOpenCountWithVarianceAsync(seed);
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "CountVariance",
+            countId,
+            reason = "Count variance",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = 1m, reason = "Shelf damage" } },
+            rowVersion = 1
+        });
+
+        create.StatusCode.ShouldBe(HttpStatusCode.Conflict, await create.Content.ReadAsStringAsync());
+        ApiErrorEnvelope? envelope = await create.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        envelope.ShouldNotBeNull();
+        envelope.Error.Code.ShouldBe("INVENTORY_ADJUSTMENTS_COUNT_SOURCE_DRIFTED");
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryAdjustments.AnyAsync(item => item.CountId == countId)).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CreateDirectCorrectionAdjustment_Should_BypassCountVarianceMatchRule()
+    {
+        // Arrange: DirectCorrection carries no count, so the new creation-time check must not apply.
+        M7Seed seed = await SeedAsync();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "DirectCorrection",
+            reason = "Damaged in storage",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = -2m, reason = "Damaged" } },
+            rowVersion = 1
+        });
+
+        create.StatusCode.ShouldBe(HttpStatusCode.Created, await create.Content.ReadAsStringAsync());
+        ApiEnvelope<ResourceIdDto>? created = await create.Content.ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
+        created.ShouldNotBeNull();
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        InventoryAdjustment adjustment = await context.InventoryAdjustments.SingleAsync(
+            item => item.Id == created.Data.Id);
+        adjustment.CountId.ShouldBeNull();
+        adjustment.AdjustmentKind.ShouldBe(AdjustmentKind.DirectCorrection);
     }
 
     [Fact]
@@ -559,8 +1082,18 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
         Authenticate(tokens.AccessToken);
         HttpResponseMessage createResponse = await HttpClient.PostAsJsonAsync(
-            "adjustments", new { warehouseId = seed.WarehouseId, reason = "Variance" });
-        createResponse.EnsureSuccessStatusCode();
+            "adjustments",
+            new
+            {
+                warehouseId = seed.WarehouseId,
+                purpose = "DirectCorrection",
+                reason = "Variance",
+                lines = Array.Empty<object>(),
+                rowVersion = 1
+            });
+        createResponse.StatusCode.ShouldBe(
+            HttpStatusCode.Created,
+            await createResponse.Content.ReadAsStringAsync());
         ApiEnvelope<ResourceIdDto>? created =
             await createResponse.Content.ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
         created.ShouldNotBeNull();
@@ -643,7 +1176,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Error.ToString() : null);
     }
 
-    private async Task<SubmittedDocument> CreateSubmittedAdjustmentAsync(M7Seed seed, decimal difference)
+    private async Task<SubmittedDocument> CreateDraftAdjustmentAsync(M7Seed seed, decimal difference)
     {
         return await CreateSubmittedDocumentAsync(seed, DocumentType.Adjustment,
             Math.Abs(difference), null, difference);
@@ -677,7 +1210,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         if (difference is decimal adjustmentDifference)
         {
             dbContext.InventoryAdjustments.Add(InventoryAdjustment.Create(
-                document.Id, null, AdjustmentKind.Quantity, "Count variance").Value);
+                document.Id, null, AdjustmentKind.DirectCorrection, "Count variance").Value);
             dbContext.AdjustmentLines.Add(AdjustmentLine.Create(
                 line.Value.Id, document.Id, adjustmentDifference, "Count variance").Value);
         }
@@ -689,12 +1222,19 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await dbContext.SaveChangesAsync();
         document.SetSignedCopy(attachment.Id).IsSuccess.ShouldBeTrue();
         document.UpdatePaperReference($"P-{suffix}", 2026).IsSuccess.ShouldBeTrue();
-        document.Submit().IsSuccess.ShouldBeTrue();
+
+        // D-ADJ-01 (BDM v1.2.0): adjustments post straight from Draft â€” no Submitted step.
+        // Opening (the only other user of this helper) keeps the shared Draft â†’ Submitted â†’ Posted flow.
+        if (type != DocumentType.Adjustment)
+        {
+            document.Submit().IsSuccess.ShouldBeTrue();
+        }
+
         await dbContext.SaveChangesAsync();
         return new SubmittedDocument(document.Id, document.RowVersion);
     }
 
-    private async Task<SubmittedDocument> CreateSubmittedMultiMaterialAdjustmentAsync(
+    private async Task<SubmittedDocument> CreateDraftMultiMaterialAdjustmentAsync(
         M7Seed seed,
         Guid secondMaterialId)
     {
@@ -704,7 +1244,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         var document = WarehouseDocument.CreateDraft(
             Guid.NewGuid(), seed.WarehouseId, DocumentType.Adjustment, $"ADJ-MULTI-{suffix}");
         InventoryAdjustment adjustment = InventoryAdjustment.Create(
-            document.Id, null, AdjustmentKind.Quantity, "Two-material variance").Value;
+            document.Id, null, AdjustmentKind.DirectCorrection, "Two-material variance").Value;
         context.WarehouseDocuments.Add(document);
         context.InventoryAdjustments.Add(adjustment);
 
@@ -728,12 +1268,11 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await context.SaveChangesAsync();
         document.SetSignedCopy(attachment.Id).IsSuccess.ShouldBeTrue();
         document.UpdatePaperReference($"P-{suffix}", DateTime.UtcNow.Year).IsSuccess.ShouldBeTrue();
-        document.Submit().IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
         return new SubmittedDocument(document.Id, document.RowVersion);
     }
 
-    private async Task<SubmittedDocument> CreateSubmittedDisposalAsync(M7Seed seed, Guid assetId, decimal difference = -1m)
+    private async Task<SubmittedDocument> CreateDraftDisposalAsync(M7Seed seed, Guid assetId, decimal difference = -1m)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -760,7 +1299,6 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await dbContext.SaveChangesAsync();
         document.SetSignedCopy(attachment.Id).IsSuccess.ShouldBeTrue();
         document.UpdatePaperReference($"P-{suffix}", 2026).IsSuccess.ShouldBeTrue();
-        document.Submit().IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
         return new SubmittedDocument(document.Id, document.RowVersion);
     }
@@ -781,6 +1319,16 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         reversal.UpdatePaperReference($"REV-{suffix}", DateTime.UtcNow.Year).IsSuccess.ShouldBeTrue();
         reversal.Submit().IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
+    }
+
+    private async Task<int> GetPostedRowVersionAsync(Guid documentId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await context.WarehouseDocuments
+            .Where(item => item.Id == documentId)
+            .Select(item => item.RowVersion)
+            .SingleAsync();
     }
 
     private async Task CreateAndPostAssetIssueAsync(M7Seed seed, Guid assetId)
@@ -858,12 +1406,109 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         return material.Id;
     }
 
+    private async Task<Guid> SeedClosedCountAsync(
+        M7Seed seed,
+        string? varianceReason = null,
+        Guid? extraVarianceMaterialId = null)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        DateTime now = DateTime.UtcNow;
+        InventoryCount count = InventoryCount.Plan(
+            Guid.NewGuid(), seed.WarehouseId, seed.UserId, InventoryCountType.Scheduled,
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+        InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, seed.MaterialId, null, 1m).Value;
+        line.RecordActual(2m);
+        if (varianceReason is not null)
+        {
+            line.SetVarianceReason(varianceReason).IsSuccess.ShouldBeTrue();
+        }
+        if (extraVarianceMaterialId is { } extraMaterialId)
+        {
+            InventoryCountLine extraLine = InventoryCountLine.Create(
+                Guid.NewGuid(), count.Id, extraMaterialId, null, 1m).Value;
+            extraLine.RecordActual(2m);
+            dbContext.InventoryCountLines.Add(extraLine);
+        }
+        dbContext.InventoryCounts.Add(count);
+        dbContext.InventoryCountLines.Add(line);
+        await dbContext.SaveChangesAsync();
+        count.Start(now).IsSuccess.ShouldBeTrue();
+        await dbContext.SaveChangesAsync();
+        count.Complete(now).IsSuccess.ShouldBeTrue();
+        await dbContext.SaveChangesAsync();
+        count.Close(now).IsSuccess.ShouldBeTrue();
+        await dbContext.SaveChangesAsync();
+        return count.Id;
+    }
+
+    private async Task<Guid> SeedClosedCountWithoutVarianceAsync(M7Seed seed)
+    {
+        // A closed count whose only live line has zero difference: there is no variance line at
+        // all, so the posting predicate is vacuously satisfied by an empty adjustment draft.
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        DateTime now = DateTime.UtcNow;
+        InventoryCount count = InventoryCount.Plan(
+            Guid.NewGuid(), seed.WarehouseId, seed.UserId, InventoryCountType.Scheduled,
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+        InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, seed.MaterialId, null, 1m).Value;
+        line.RecordActual(1m);
+        dbContext.InventoryCounts.Add(count);
+        dbContext.InventoryCountLines.Add(line);
+        await dbContext.SaveChangesAsync();
+        count.Start(now).IsSuccess.ShouldBeTrue();
+        await dbContext.SaveChangesAsync();
+        count.Complete(now).IsSuccess.ShouldBeTrue();
+        await dbContext.SaveChangesAsync();
+        count.Close(now).IsSuccess.ShouldBeTrue();
+        await dbContext.SaveChangesAsync();
+        return count.Id;
+    }
+
+    private async Task<Guid> SeedOpenCountWithVarianceAsync(M7Seed seed)
+    {
+        // A count that has variances recorded but has not been closed: creation must refuse it
+        // exactly like posting does (InventoryAdjustmentErrors.CountSourceDrifted).
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        DateTime now = DateTime.UtcNow;
+        InventoryCount count = InventoryCount.Plan(
+            Guid.NewGuid(), seed.WarehouseId, seed.UserId, InventoryCountType.Scheduled,
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+        InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, seed.MaterialId, null, 1m).Value;
+        line.RecordActual(2m);
+        dbContext.InventoryCounts.Add(count);
+        dbContext.InventoryCountLines.Add(line);
+        await dbContext.SaveChangesAsync();
+        count.Start(now).IsSuccess.ShouldBeTrue();
+        await dbContext.SaveChangesAsync();
+        return count.Id;
+    }
+
+    private async Task GrantAdjustmentApiPermissionsAsync(Guid userId, Guid warehouseId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var roleId = Guid.NewGuid();
+        context.Roles.Add(Role.Create(roleId, $"M7 adjustment api {roleId:N}", "Ø¯ÙˆØ± Ø§Ø®ØªØ¨Ø§Ø±ÙŠ", null));
+        context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
+        context.RolePermissions.AddRange(
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentViewId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentReverseId));
+        await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
+        context.UserRoleScopes.Add(
+            UserRoleScope.Create(Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
+        await context.SaveChangesAsync();
+    }
+
     private async Task GrantInventoryCountPlanAsync(Guid userId, Guid warehouseId)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var roleId = Guid.NewGuid();
-        context.Roles.Add(Role.Create(roleId, $"M7 count planner {roleId:N}", "دور اختباري", null));
+        context.Roles.Add(Role.Create(roleId, $"M7 count planner {roleId:N}", "Ø¯ÙˆØ± Ø§Ø®ØªØ¨Ø§Ø±ÙŠ", null));
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
         context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.CountPlanId));
         await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
@@ -914,7 +1559,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var roleId = Guid.NewGuid();
-        context.Roles.Add(Role.Create(roleId, $"M7 freeze viewer {roleId:N}", "دور اختباري", null));
+        context.Roles.Add(Role.Create(roleId, $"M7 freeze viewer {roleId:N}", "Ø¯ÙˆØ± Ø§Ø®ØªØ¨Ø§Ø±ÙŠ", null));
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
         context.RolePermissions.AddRange(
             RolePermission.Create(roleId, WellKnownDottedPermissions.CountViewId),
@@ -934,7 +1579,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var roleId = Guid.NewGuid();
-        context.Roles.Add(Role.Create(roleId, $"M7 reversal {roleId:N}", "دور اختباري", null));
+        context.Roles.Add(Role.Create(roleId, $"M7 reversal {roleId:N}", "Ø¯ÙˆØ± Ø§Ø®ØªØ¨Ø§Ø±ÙŠ", null));
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
         context.RolePermissions.AddRange(
             RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId),
@@ -950,11 +1595,16 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var roleId = Guid.NewGuid();
-        context.Roles.Add(Role.Create(roleId, $"M7 adjustment {roleId:N}", "دور اختباري", null));
+        context.Roles.Add(Role.Create(roleId, $"M7 adjustment {roleId:N}", "Ø¯ÙˆØ± Ø§Ø®ØªØ¨Ø§Ø±ÙŠ", null));
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
         context.RolePermissions.AddRange(
             RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId),
-            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentUpdateId));
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentUpdateId),
+            // Adjustments are manager-only (D-ADJ-01): the write path also requires document.post.
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentPostId),
+            // The draft-create/update responses now carry the full detail shape, which the
+            // GET-by-id query authorizes with the View permission (concealed as 404 otherwise).
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentViewId));
         await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
         context.UserRoleScopes.Add(UserRoleScope.Create(
             Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
@@ -981,4 +1631,20 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
     private sealed record ApiErrorEnvelope(bool Success, ApiError Error);
     private sealed record ApiError(string Code);
     private sealed record ResourceIdDto(Guid Id);
+    private sealed record WarehouseDocumentPolicyDto(IReadOnlyList<DocumentActionDto> Actions);
+    private sealed record DocumentActionDto(string Action, bool Allowed, string Presentation, string? ReasonCode);
+    private sealed record AdjustmentDetailsDto(
+        Guid Id,
+        Guid? CountId,
+        string Status,
+        string DocumentStatus,
+        int RowVersion,
+        IReadOnlyList<AdjustmentLineDto> Lines);
+    private sealed record AdjustmentLineDto(Guid LineId, decimal Quantity, decimal Difference, string Reason);
+    private sealed record AdjustmentListItemDto(
+        Guid Id,
+        string Status,
+        string DocumentStatus,
+        int LineCount,
+        decimal TotalDifference);
 }

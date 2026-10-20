@@ -101,6 +101,17 @@ internal sealed class CreateReversalDocumentCommandHandler(
             {
                 return Result.Failure<Guid>(InventoryAdjustmentErrors.DisposalReversalNotAllowed(source.Id));
             }
+
+            if (string.IsNullOrWhiteSpace(command.Reason))
+            {
+                return Result.Failure<Guid>(InventoryAdjustmentErrors.ReasonRequired);
+            }
+        }
+
+        if (command.RowVersion.HasValue && source.RowVersion != command.RowVersion.Value)
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.RowVersionMismatch(
+                source.Id, command.RowVersion.Value, source.RowVersion));
         }
 
         bool alreadyReversed = await context.WarehouseDocuments
@@ -132,6 +143,8 @@ internal sealed class CreateReversalDocumentCommandHandler(
             referenceResult.Value.SiteId,
             referenceResult.Value.Year,
             referenceResult.Value.Sequence);
+
+        reversal.SetPendingLifecycleReason(command.Reason);
 
         context.WarehouseDocuments.Add(reversal);
 

@@ -15,7 +15,7 @@ namespace Web.Api.Controllers.InventoryAdjustments;
 public sealed class PostInventoryAdjustmentController(
     ICommandHandler<PostDocumentCommand, PostDocumentResponse> handler) : ControllerBase
 {
-    public sealed record RequestBody([property: JsonRequired] int ExpectedRowVersion);
+    public sealed record RequestBody([property: JsonRequired] int RowVersion);
 
     [HttpPost("{id:guid}/post")]
     [HasPermission(PermissionCodes.WarehouseDocuments.Post)]
@@ -34,7 +34,7 @@ public sealed class PostInventoryAdjustmentController(
     {
         var command = new PostDocumentCommand(
             id,
-            request.ExpectedRowVersion,
+            request.RowVersion,
             idempotencyKey,
             DocumentType.Adjustment);
 

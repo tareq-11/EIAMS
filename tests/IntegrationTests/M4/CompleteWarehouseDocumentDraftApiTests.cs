@@ -174,7 +174,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             {
                 new { materialId = seed.MaterialId, difference = 1m, unitId = seed.UnitId }
             },
-            adjustmentInfo = new { adjustmentKind = "Quantity", reason = "Count correction" }
+            adjustmentInfo = new { adjustmentKind = "DirectCorrection", reason = "Count correction" }
         });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());

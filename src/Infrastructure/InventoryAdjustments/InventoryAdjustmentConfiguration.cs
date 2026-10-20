@@ -12,7 +12,7 @@ internal sealed class InventoryAdjustmentConfiguration : IEntityTypeConfiguratio
     {
         builder.ToTable("inventory_adjustments", table =>
         {
-            table.HasCheckConstraint("ck_inventory_adjustments_kind_valid", "adjustment_kind IN ('Quantity', 'Disposal')");
+            table.HasCheckConstraint("ck_inventory_adjustments_kind_valid", "adjustment_kind IN ('CountVariance', 'DirectCorrection', 'Disposal')");
             table.HasCheckConstraint("ck_inventory_adjustments_status_valid", "status IN ('Draft', 'Posted', 'Reversed')");
             table.HasCheckConstraint("ck_inventory_adjustments_disposal_terminal", "NOT (adjustment_kind = 'Disposal' AND status = 'Reversed')");
             table.HasCheckConstraint("ck_inventory_adjustments_reason_not_blank", "length(btrim(reason)) > 0");
