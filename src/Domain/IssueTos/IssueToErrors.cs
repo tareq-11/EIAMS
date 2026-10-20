@@ -1,4 +1,4 @@
-using Domain.Common;
+﻿using Domain.Common;
 using SharedKernel;
 
 namespace Domain.IssueTos;
@@ -25,10 +25,6 @@ public static class IssueToErrors
         "The selected issue recipient is inactive.",
         new { recipient_type = recipientType.ToString(), recipient_id = recipientId });
 
-    public static readonly Error ExternalRecipientNotSupported = Error.Problem(
-        "IssueTos.ExternalRecipientNotSupported",
-        "External recipients are not supported until an active external-party master is available.");
-
     public static readonly Error RecipientTypeInvalid = Error.Problem(
         "IssueTos.RecipientTypeInvalid",
         "RecipientType must be a known value.");
@@ -40,9 +36,4 @@ public static class IssueToErrors
     public static readonly Error IssueReasonInvalid = Error.Problem(
         "IssueTos.IssueReasonInvalid",
         "Issue reason is required and must not exceed 200 characters.");
-
-    public static Error AssetLinesNotSupported(Guid documentId) => Error.Problem(
-        "IssueTos.AssetLinesNotSupported",
-        "Asset-tracked issue lines are supported when custody tracking is introduced in M6.",
-        new { document_id = documentId });
 }

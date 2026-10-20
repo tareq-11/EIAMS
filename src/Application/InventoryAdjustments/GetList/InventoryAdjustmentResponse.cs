@@ -6,7 +6,7 @@ public sealed record InventoryAdjustmentResponse(
     string WarehouseCode,
     string WarehouseName,
     Guid? CountId,
-    string AdjustmentKind,
+    string Purpose,
     string Status,
     string Reason,
     string SystemReferenceNumber,

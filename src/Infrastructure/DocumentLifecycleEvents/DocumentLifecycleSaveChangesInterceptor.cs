@@ -153,6 +153,8 @@ internal sealed class DocumentLifecycleSaveChangesInterceptor(
     private static string MapAction(DocumentStatus from, DocumentStatus to) => (from, to) switch
     {
         (DocumentStatus.Draft, DocumentStatus.Submitted) => "Submitted",
+        // D-ADJ-01: adjustments post straight from Draft (their lifecycle is Draft → Posted → Reversed).
+        (DocumentStatus.Draft, DocumentStatus.Posted) => "Posted",
         (DocumentStatus.Submitted, DocumentStatus.Posted) => "Posted",
         (DocumentStatus.Submitted, DocumentStatus.Rejected) => "Rejected",
         (DocumentStatus.Rejected, DocumentStatus.Draft) => "RevisionStarted",

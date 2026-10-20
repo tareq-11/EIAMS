@@ -43,7 +43,8 @@ internal static class AdjustmentLineMutationGuard
         return adjustment?.AdjustmentKind switch
         {
             null => Result.Failure(InventoryAdjustmentErrors.Required(document.Id)),
-            AdjustmentKind.Quantity => Result.Success(),
+            // CountVariance drafts are kept immutable by the CountId check above.
+            AdjustmentKind.DirectCorrection => Result.Success(),
             _ => Result.Failure(AdjustmentLineErrors.AssetQuantityAdjustmentNotSupported)
         };
     }

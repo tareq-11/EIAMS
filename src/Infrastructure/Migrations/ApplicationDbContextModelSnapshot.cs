@@ -1633,7 +1633,7 @@ namespace Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_inventory_adjustments_disposal_terminal", "NOT (adjustment_kind = 'Disposal' AND status = 'Reversed')");
 
-                            t.HasCheckConstraint("ck_inventory_adjustments_kind_valid", "adjustment_kind IN ('Quantity', 'Disposal')");
+                            t.HasCheckConstraint("ck_inventory_adjustments_kind_valid", "adjustment_kind IN ('CountVariance', 'DirectCorrection', 'Disposal')");
 
                             t.HasCheckConstraint("ck_inventory_adjustments_reason_not_blank", "length(btrim(reason)) > 0");
 

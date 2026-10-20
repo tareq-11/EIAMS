@@ -9,7 +9,7 @@ public sealed class GetInventoryAdjustmentsQueryValidator : AbstractValidator<Ge
     public GetInventoryAdjustmentsQueryValidator()
     {
         RuleFor(query => query.WarehouseId).NotEqual(Guid.Empty).When(query => query.WarehouseId.HasValue);
-        RuleFor(query => query.Kind).IsInEnum().When(query => query.Kind.HasValue);
+        RuleFor(query => query.Purpose).IsInEnum().When(query => query.Purpose.HasValue);
         RuleFor(query => query.Status).IsInEnum().When(query => query.Status.HasValue);
         RuleFor(query => query.Search).MaximumLength(200);
         RuleFor(query => query)

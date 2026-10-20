@@ -28,9 +28,8 @@ internal sealed class CreateDisposalCommandHandler(
 {
     public async Task<Result<Guid>> Handle(CreateDisposalCommand command, CancellationToken cancellationToken)
     {
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId, PermissionCodes.WarehouseDocuments.Create,
-            ScopeType.Warehouse, command.WarehouseId, cancellationToken);
+        bool authorized = await AdjustmentWriteAuthorization.CanCreateAsync(
+            scopeAuthorizationService, userContext.UserId, command.WarehouseId, cancellationToken);
         if (!authorized)
         {
             return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);

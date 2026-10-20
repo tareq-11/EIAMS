@@ -1,4 +1,4 @@
-using Application.Abstractions.Data;
+﻿using Application.Abstractions.Data;
 using Application.Abstractions.Ledger;
 using Application.Abstractions.Posting;
 using Application.Abstractions.Recipients;
@@ -283,7 +283,8 @@ internal sealed class IssuePostingStrategy(
                 IssueToErrors.RecipientNotFound(issueTo.RecipientType, issueTo.RecipientId)),
             ActivePartyLookupStatus.Inactive => Result.Failure(
                 IssueToErrors.RecipientInactive(issueTo.RecipientType, issueTo.RecipientId)),
-            _ => Result.Failure(IssueToErrors.RecipientNotFound(issueTo.RecipientType, issueTo.RecipientId))
+            ActivePartyLookupStatus.UnsupportedType => Result.Failure(IssueToErrors.RecipientTypeInvalid),
+            _ => Result.Failure(IssueToErrors.RecipientTypeInvalid)
         };
     }
 }

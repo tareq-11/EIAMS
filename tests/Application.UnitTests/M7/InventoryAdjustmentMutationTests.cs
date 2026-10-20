@@ -86,7 +86,7 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
             documentId, Guid.NewGuid(), DocumentType.Adjustment, "ADJ-1");
         context.WarehouseDocuments.Add(document);
         context.InventoryAdjustments.Add(InventoryAdjustment.Create(
-            documentId, null, AdjustmentKind.Quantity, "Variance").Value);
+            documentId, null, AdjustmentKind.DirectCorrection, "Variance").Value);
         context.DocumentLines.Add(DocumentLine.Create(
             lineId, documentId, Guid.NewGuid(), DocumentLineType.Normal,
             2m, null, 2m, null, null, null).Value);

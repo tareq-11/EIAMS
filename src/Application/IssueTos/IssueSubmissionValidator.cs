@@ -1,4 +1,4 @@
-using Application.Abstractions.Data;
+﻿using Application.Abstractions.Data;
 using Application.Abstractions.Posting;
 using Application.Abstractions.Recipients;
 using Application.DocumentLineAssetSelections;
@@ -48,7 +48,8 @@ internal sealed class IssueSubmissionValidator(
                 IssueToErrors.RecipientNotFound(issueTo.RecipientType, issueTo.RecipientId)),
             ActivePartyLookupStatus.Inactive => Result.Failure(
                 IssueToErrors.RecipientInactive(issueTo.RecipientType, issueTo.RecipientId)),
-            _ => Result.Failure(IssueToErrors.ExternalRecipientNotSupported)
+            ActivePartyLookupStatus.UnsupportedType => Result.Failure(IssueToErrors.RecipientTypeInvalid),
+            _ => Result.Failure(IssueToErrors.RecipientTypeInvalid)
         };
 
         return recipientResult.IsFailure
@@ -60,3 +61,4 @@ internal sealed class IssueSubmissionValidator(
                 cancellationToken);
     }
 }
+

@@ -249,7 +249,13 @@ public sealed class WarehouseDocument : Entity, IAuditableEntity
 
     public Result ValidateForPosting()
     {
-        if (DocumentStatus != DocumentStatus.Submitted)
+        // D-ADJ-01 (BDM v1.2.0): adjustments are a manager-owned exception to the shared engine's
+        // Submitted gate; their lifecycle is Draft → Posted → Reversed. Every other type still
+        // requires Submitted before posting.
+        bool postingLegal = DocumentStatus == DocumentStatus.Submitted ||
+            DocumentType == DocumentType.Adjustment && DocumentStatus == DocumentStatus.Draft;
+
+        if (!postingLegal)
         {
             return Result.Failure(WarehouseDocumentErrors.InvalidTransition(Id, DocumentStatus, DocumentStatus.Posted));
         }
@@ -319,6 +325,10 @@ public sealed class WarehouseDocument : Entity, IAuditableEntity
     }
 
     public void ClearPendingLifecycleReason() => PendingLifecycleReason = null;
+
+    /// <summary>Attaches the caller-supplied reason to the next lifecycle event of this document,
+    /// e.g. the reversal request reason on a newly created reversal draft.</summary>
+    public void SetPendingLifecycleReason(string? reason) => PendingLifecycleReason = NormalizeReason(reason);
 
     private static string? NormalizeReason(string? reason) =>
         string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();

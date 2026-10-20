@@ -58,9 +58,13 @@ internal sealed class AdjustmentPostingStrategy(
             return Result.Failure<PostingPlan>(capability.Error);
         }
 
-        return adjustment.AdjustmentKind == AdjustmentKind.Disposal
-            ? await PrepareDisposalAsync(context, cancellationToken)
-            : await PrepareQuantityAsync(context, cancellationToken);
+        return adjustment.AdjustmentKind switch
+        {
+            AdjustmentKind.Disposal => await PrepareDisposalAsync(context, cancellationToken),
+            AdjustmentKind.CountVariance or AdjustmentKind.DirectCorrection =>
+                await PrepareQuantityAsync(context, cancellationToken),
+            _ => Result.Failure<PostingPlan>(InventoryAdjustmentErrors.KindInvalid)
+        };
     }
 
     public async Task<Result> ApplySideEffectsAsync(

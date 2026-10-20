@@ -36,9 +36,8 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId, PermissionCodes.WarehouseDocuments.Create,
-            ScopeType.Warehouse, count.WarehouseId, cancellationToken);
+        bool authorized = await AdjustmentWriteAuthorization.CanCreateAsync(
+            scopeAuthorizationService, userContext.UserId, count.WarehouseId, cancellationToken);
         if (count.Status != InventoryCountStatus.Closed || !authorized)
         {
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
@@ -77,7 +76,7 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
         }
 
         Result<InventoryAdjustment> adjustment = InventoryAdjustment.Create(
-            document.Value.Id, count.Id, AdjustmentKind.Quantity, "Inventory count variance");
+            document.Value.Id, count.Id, AdjustmentKind.CountVariance, "Inventory count variance");
         context.WarehouseDocuments.Add(document.Value);
         context.InventoryAdjustments.Add(adjustment.Value);
 

@@ -1,4 +1,4 @@
-﻿using Application.WarehouseDocuments.CompleteDraft;
+using Application.WarehouseDocuments.CompleteDraft;
 using Domain.Common;
 using Domain.WarehouseDocuments;
 using FluentValidation.TestHelper;
@@ -6,7 +6,7 @@ using FluentValidation.TestHelper;
 namespace Application.UnitTests.M4;
 
 /// <summary>
-/// D-OPEN-02 (PRD Â§6.4): the opening as-of date travels on the complete-draft
+/// D-OPEN-02 (PRD §6.4): the opening as-of date travels on the complete-draft
 /// create command. It is required for <see cref="DocumentType.Opening"/> and
 /// forbidden for every other document type.
 /// </summary>
@@ -120,7 +120,7 @@ public sealed class CompleteWarehouseDocumentDraftOpeningAsOfDateTests
             TransferInfo: null,
             ReturnInfo: null,
             AdjustmentInfo: isAdjustment
-                ? new AdjustmentDraftDetails(AdjustmentKind.Quantity, "Count correction")
+                ? new AdjustmentDraftDetails(AdjustmentKind.DirectCorrection, "Count correction")
                 : null,
             OpeningAsOfDate: null);
     }

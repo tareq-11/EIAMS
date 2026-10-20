@@ -80,6 +80,34 @@ public sealed class DocumentAndLedgerRulesTests
     }
 
     [Fact]
+    public void WarehouseDocument_Post_DraftAdjustment_Should_PostDirectlyFromDraft()
+    {
+        // D-ADJ-01 (BDM v1.2.0): the adjustment lifecycle is Draft → Posted → Reversed.
+        var adjustment = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(), Guid.NewGuid(), DocumentType.Adjustment, $"ADJ-2026-{Guid.NewGuid():N}");
+        adjustment.SetSignedCopy(Guid.NewGuid()).IsSuccess.ShouldBeTrue();
+
+        Result postResult = adjustment.MarkPosted(Guid.NewGuid(), DateTime.UtcNow);
+
+        postResult.IsSuccess.ShouldBeTrue();
+        adjustment.DocumentStatus.ShouldBe(DocumentStatus.Posted);
+    }
+
+    [Fact]
+    public void WarehouseDocument_Post_NonAdjustmentDraft_Should_StillRequireSubmitted()
+    {
+        // Regression guard: only adjustments are exempt from the Submitted gate.
+        WarehouseDocument receiving = CreateDraft();
+        receiving.SetSignedCopy(Guid.NewGuid()).IsSuccess.ShouldBeTrue();
+
+        Result postResult = receiving.MarkPosted(Guid.NewGuid(), DateTime.UtcNow);
+
+        postResult.IsFailure.ShouldBeTrue();
+        postResult.Error.Code.ShouldBe("WarehouseDocuments.InvalidTransition");
+        receiving.DocumentStatus.ShouldBe(DocumentStatus.Draft);
+    }
+
+    [Fact]
     public void WarehouseDocument_RejectedDocument_Should_ReturnToDraft()
     {
         WarehouseDocument document = CreateSubmittedDocument(includeSignedCopy: false);

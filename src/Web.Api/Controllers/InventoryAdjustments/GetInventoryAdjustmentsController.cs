@@ -11,7 +11,7 @@ namespace Web.Api.Controllers.InventoryAdjustments;
 
 public sealed record GetInventoryAdjustmentsRequest(
     Guid? WarehouseId,
-    AdjustmentKind? Kind,
+    AdjustmentKind? Purpose,
     InventoryAdjustmentStatus? Status,
     DateTimeOffset? FromUtc,
     DateTimeOffset? ToUtc,
@@ -36,7 +36,7 @@ public sealed class GetInventoryAdjustmentsController(
     {
         var query = new GetInventoryAdjustmentsQuery(
             request.WarehouseId,
-            request.Kind,
+            request.Purpose,
             request.Status,
             request.FromUtc,
             request.ToUtc,

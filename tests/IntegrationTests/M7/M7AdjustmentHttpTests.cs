@@ -10,7 +10,7 @@ public sealed class M7AdjustmentHttpTests(IntegrationTestWebAppFactory factory) 
     {
         HttpResponseMessage response = await HttpClient.PostAsJsonAsync(
             $"adjustments/{Guid.NewGuid()}/post",
-            new { expectedRowVersion = 1 });
+            new { rowVersion = 1 });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }
