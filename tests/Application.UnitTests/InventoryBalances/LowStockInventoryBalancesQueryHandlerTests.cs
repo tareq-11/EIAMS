@@ -16,7 +16,7 @@ namespace Application.UnitTests.InventoryBalances;
 public sealed class LowStockInventoryBalancesQueryHandlerTests : BaseHandlerTest
 {
     [Fact]
-    public async Task Handle_ShouldIncludeActiveSettingsWithNoBalanceAsZeroAndExcludeNonLowStock()
+    public async Task Handle_ShouldReturnOnlyActiveSettingsWithBalanceAtOrBelowMinimum()
     {
         await using TestDbContext context = CreateDbContext();
         (Warehouse warehouse, Material material) = AddCatalogPair(context, "A");
@@ -24,10 +24,13 @@ public sealed class LowStockInventoryBalancesQueryHandlerTests : BaseHandlerTest
         WarehouseMaterialSetting noBalance = AddSetting(context, warehouse, material, min: 3m, max: 10m);
         WarehouseMaterialSetting inactive = AddSetting(context, warehouse, CreateMaterial("INACTIVE"), min: 3m, max: 10m);
         inactive.SetStatus(Status.Inactive);
+        AddBalance(context, warehouse, inactive.MaterialId, 1m);
         WarehouseMaterialSetting atThreshold = AddSetting(context, warehouse, CreateMaterial("THRESHOLD"), min: 2m, max: 10m);
         AddBalance(context, warehouse, atThreshold.MaterialId, 2m);
         WarehouseMaterialSetting lowBalance = AddSetting(context, warehouse, CreateMaterial("LOW"), min: 5m, max: 10m);
         AddBalance(context, warehouse, lowBalance.MaterialId, 1m);
+        WarehouseMaterialSetting sufficient = AddSetting(context, warehouse, CreateMaterial("SUFFICIENT"), min: 5m, max: 10m);
+        AddBalance(context, warehouse, sufficient.MaterialId, 6m);
         await context.SaveChangesAsync();
         GetLowStockInventoryBalancesQueryHandler handler = CreateHandler(
             context, new WarehousePermissionScope(true, new HashSet<Guid>()));
@@ -36,11 +39,15 @@ public sealed class LowStockInventoryBalancesQueryHandlerTests : BaseHandlerTest
             new GetLowStockInventoryBalancesQuery(null, 1, 20), CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
+        // Equality alerts: a balance that has reached its minimum is low; one above it is not.
         result.Value.TotalItems.ShouldBe(2);
-        result.Value.Items.Select(item => item.SettingId).ShouldContain(noBalance.Id);
-        result.Value.Items.Single(item => item.SettingId == noBalance.Id).Quantity.ShouldBe(0m);
+        result.Value.Items.Select(item => item.SettingId).ShouldContain(atThreshold.Id);
+        result.Value.Items.Single(item => item.SettingId == atThreshold.Id).Quantity.ShouldBe(2m);
         result.Value.Items.Select(item => item.SettingId).ShouldContain(lowBalance.Id);
-        result.Value.Items.ShouldAllBe(item => item.Quantity < item.MinQuantity);
+        // A configured material without a balance row is not stock, so it is never reported as low.
+        result.Value.Items.Select(item => item.SettingId).ShouldNotContain(noBalance.Id);
+        result.Value.Items.Select(item => item.SettingId).ShouldNotContain(inactive.Id);
+        result.Value.Items.Select(item => item.SettingId).ShouldNotContain(sufficient.Id);
     }
 
     [Fact]
@@ -53,6 +60,9 @@ public sealed class LowStockInventoryBalancesQueryHandlerTests : BaseHandlerTest
         WarehouseMaterialSetting settingA = AddSetting(context, allowedA, materialA, 1m, 5m);
         WarehouseMaterialSetting settingB = AddSetting(context, allowedB, materialB, 1m, 5m);
         WarehouseMaterialSetting deniedSetting = AddSetting(context, denied, materialDenied, 1m, 5m);
+        AddBalance(context, allowedA, settingA.MaterialId, 1m);
+        AddBalance(context, allowedB, settingB.MaterialId, 1m);
+        AddBalance(context, denied, deniedSetting.MaterialId, 1m);
         await context.SaveChangesAsync();
         GetLowStockInventoryBalancesQueryHandler handler = CreateHandler(
             context,

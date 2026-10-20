@@ -48,7 +48,8 @@ internal sealed class InventoryBalanceRebuilder(
                     (id, warehouse_id, material_id, quantity, last_updated_utc, row_version,
                      created_at_utc, updated_at_utc, created_by, updated_by)
                 SELECT gen_random_uuid(), keys.warehouse_id, keys.material_id,
-                       COALESCE(SUM(movement.quantity_delta), 0), {{rebuiltAtUtc}}, 1,
+                       COALESCE(SUM(movement.quantity_delta), 0),
+                       COALESCE(MAX(movement.posted_at_utc), {{rebuiltAtUtc}}), 1,
                        {{rebuiltAtUtc}}, NULL, {{rebuiltBy}}, NULL
                 FROM (
                     SELECT warehouse_id, material_id FROM public.inventory_balances
@@ -61,10 +62,15 @@ internal sealed class InventoryBalanceRebuilder(
                 GROUP BY keys.warehouse_id, keys.material_id
                 ON CONFLICT (warehouse_id, material_id) DO UPDATE
                 SET quantity = EXCLUDED.quantity,
-                    last_updated_utc = EXCLUDED.last_updated_utc,
+                    last_updated_utc = COALESCE(
+                        (SELECT MAX(movement2.posted_at_utc) FROM public.stock_movements AS movement2
+                         WHERE movement2.warehouse_id = inventory_balances.warehouse_id
+                           AND movement2.material_id = inventory_balances.material_id),
+                        inventory_balances.last_updated_utc,
+                        EXCLUDED.last_updated_utc),
                     row_version = inventory_balances.row_version + 1,
-                    updated_at_utc = EXCLUDED.last_updated_utc,
-                    updated_by = EXCLUDED.created_by
+                    updated_at_utc = {{rebuiltAtUtc}},
+                    updated_by = {{rebuiltBy}}
                 """, ct);
 
             return Result.Success(affectedRows);

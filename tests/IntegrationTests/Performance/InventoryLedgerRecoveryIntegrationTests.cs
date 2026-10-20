@@ -178,7 +178,7 @@ public sealed class InventoryLedgerRecoveryIntegrationTests : BaseIntegrationTes
             (document, context) =>
             {
                 InventoryAdjustment adjustment = InventoryAdjustment.Create(
-                    document.Id, null, AdjustmentKind.Quantity, "Concurrent adjustment recovery test").Value;
+                    document.Id, null, AdjustmentKind.DirectCorrection, "Concurrent adjustment recovery test").Value;
                 DocumentLine line = context.DocumentLines.Local.Single(item => item.DocumentId == document.Id);
                 context.InventoryAdjustments.Add(adjustment);
                 context.AdjustmentLines.Add(AdjustmentLine.Create(

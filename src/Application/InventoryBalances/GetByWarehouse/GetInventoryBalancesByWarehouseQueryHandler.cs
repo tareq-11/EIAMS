@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
+using Application.InventoryBalances.GetList;
 using Domain.Common;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -37,25 +38,24 @@ internal sealed class GetInventoryBalancesByWarehouseQueryHandler(
             return Result.Failure<PagedResult<InventoryBalanceResponse>>(WarehouseErrors.NotFound(query.WarehouseId));
         }
 
-        PagedResult<InventoryBalanceResponse> balances = await (
-                from balance in context.InventoryBalances.AsNoTracking()
-                where balance.WarehouseId == query.WarehouseId
-                join material in context.Materials.AsNoTracking() on balance.MaterialId equals material.Id
-                select new InventoryBalanceResponse
-                {
-                    Id = balance.Id,
-                    WarehouseId = balance.WarehouseId,
-                    MaterialId = balance.MaterialId,
-                    MaterialCode = material.Code,
-                    MaterialNameAr = material.NameAr,
-                    Quantity = balance.Quantity,
-                    LastUpdatedUtc = balance.LastUpdatedUtc,
-                    RowVersion = balance.RowVersion
-                })
-            .OrderBy(b => b.MaterialCode)
-            .ThenBy(b => b.Id)
-            .ToPagedResultAsync(query.Page, query.PageSize, cancellationToken);
+        // The warehouse list is the global balance read model scoped to one warehouse, so a row here
+        // can never differ from the same row in GET /inventory/balances. The scope check above already
+        // proved access to this warehouse.
+        IQueryable<InventoryBalanceReadRow> source = InventoryBalanceQuerySupport.Build(
+            context,
+            hasEnterpriseAccess: true,
+            allowedWarehouseIds: [],
+            warehouseId: query.WarehouseId);
 
-        return balances;
+        int totalItems = await source.CountAsync(cancellationToken);
+        int offset = checked((query.Page - 1) * query.PageSize);
+        List<InventoryBalanceResponse> items = await InventoryBalanceQuerySupport
+            .Order(source, sortBy: null, sortDirection: null)
+            .Skip(offset)
+            .Take(query.PageSize)
+            .Select(row => row.ToResponse())
+            .ToListAsync(cancellationToken);
+
+        return new PagedResult<InventoryBalanceResponse>(items, query.Page, query.PageSize, totalItems);
     }
 }
