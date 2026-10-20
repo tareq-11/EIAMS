@@ -38,11 +38,10 @@ internal sealed class GetLowStockInventoryBalancesQueryHandler(
             join material in context.Materials.AsNoTracking() on setting.MaterialId equals material.Id
             join balance in context.InventoryBalances.AsNoTracking()
                 on new { setting.WarehouseId, setting.MaterialId }
-                equals new { balance.WarehouseId, balance.MaterialId } into balances
-            from balance in balances.DefaultIfEmpty()
+                equals new { balance.WarehouseId, balance.MaterialId }
             where access.HasEnterpriseAccess || allowedWarehouseIds.Contains(setting.WarehouseId)
             where query.WarehouseId == null || setting.WarehouseId == query.WarehouseId
-            where (balance == null ? 0m : balance.Quantity) < setting.MinQuantity
+            where balance.Quantity <= setting.MinQuantity
             orderby warehouse.Code, material.Code, setting.Id
             select new LowStockInventoryBalanceResponse(
                 setting.Id,
@@ -52,10 +51,10 @@ internal sealed class GetLowStockInventoryBalancesQueryHandler(
                 setting.MaterialId,
                 material.Code,
                 material.NameAr,
-                balance == null ? 0m : balance.Quantity,
+                balance.Quantity,
                 setting.MinQuantity,
                 setting.MaxQuantity,
-                balance == null ? null : balance.LastUpdatedUtc);
+                (DateTime?)balance.LastUpdatedUtc);
 
         int totalItems = await source.CountAsync(cancellationToken);
         int offset = checked((query.Page - 1) * query.PageSize);

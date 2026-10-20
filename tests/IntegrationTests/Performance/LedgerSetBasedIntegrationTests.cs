@@ -24,7 +24,7 @@ public sealed class LedgerSetBasedIntegrationTests : BaseIntegrationTest
     }
 
     [Fact]
-    public async Task LedgerAppend_ShouldUseExactPairsAndOneSetBasedBalanceCommandPerPipelineStep()
+    public async Task LedgerAppend_ShouldUseExactPairsAndGuardFromTheLedgerBeforeInsertingMovements()
     {
         // Arrange
         RegressionSeedData seed = await RegressionTestHelper.SeedAsync(factory.Services);
@@ -160,15 +160,52 @@ public sealed class LedgerSetBasedIntegrationTests : BaseIntegrationTest
             commands,
             command => command.Contains("FROM public.inventory_balances", StringComparison.OrdinalIgnoreCase) &&
                        command.Contains("FOR UPDATE", StringComparison.OrdinalIgnoreCase));
-        string balanceTotals = GetSingleCommand(
-            commands,
-            command => command.Contains("COALESCE(SUM(movement.quantity_delta), 0)", StringComparison.OrdinalIgnoreCase));
+        var ledgerTotals = commands.Where(IsLedgerTotalCommand).ToList();
 
         balanceCreation.ShouldContain("unnest", Case.Insensitive);
         balanceLock.ShouldContain("unnest", Case.Insensitive);
-        balanceTotals.ShouldContain("unnest", Case.Insensitive);
         balanceLock.ShouldNotContain("= ANY", Case.Insensitive);
-        balanceTotals.ShouldNotContain("= ANY", Case.Insensitive);
+
+        // Two ledger sums are expected: the pre-insert guard (the cache may be drifted or missing)
+        // and the post-insert recompute that writes the cached balance. Both are set-based.
+        ledgerTotals.Count.ShouldBe(2);
+        ledgerTotals.ShouldAllBe(command => command.Contains("unnest", StringComparison.OrdinalIgnoreCase));
+
+        int movementInsertIndex = IndexOfSingleCommand(
+            commands,
+            command => command.Contains("INSERT INTO public.stock_movements", StringComparison.OrdinalIgnoreCase));
+        int guardIndex = IndexOfFirstLedgerTotal(commands, startIndex: 0);
+        int recomputeIndex = IndexOfFirstLedgerTotal(commands, startIndex: guardIndex + 1);
+
+        // The guard must read the ledger BEFORE the new movements exist, and the recompute AFTER.
+        guardIndex.ShouldBeLessThan(movementInsertIndex);
+        recomputeIndex.ShouldBeGreaterThan(movementInsertIndex);
+    }
+
+    private static bool IsLedgerTotalCommand(string command) =>
+        command.Contains("COALESCE(SUM(movement.quantity_delta), 0)", StringComparison.OrdinalIgnoreCase);
+
+    private static int IndexOfFirstLedgerTotal(IReadOnlyList<string> commands, int startIndex)
+    {
+        for (int index = startIndex; index < commands.Count; index++)
+        {
+            if (IsLedgerTotalCommand(commands[index]))
+            {
+                return index;
+            }
+        }
+
+        throw new InvalidOperationException("Expected a ledger total command.");
+    }
+
+    private static int IndexOfSingleCommand(IReadOnlyList<string> commands, Func<string, bool> predicate)
+    {
+        var matches = commands
+            .Select((command, index) => (command, index))
+            .Where(candidate => predicate(candidate.command))
+            .ToList();
+        matches.Count.ShouldBe(1);
+        return matches.Single().index;
     }
 
     private static string GetSingleCommand(

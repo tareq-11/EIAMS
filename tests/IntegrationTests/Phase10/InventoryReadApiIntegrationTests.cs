@@ -117,7 +117,7 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
     }
 
     [Fact]
-    public async Task LowStockBalances_ShouldIncludeZeroBalancesExcludeInactiveAndEqualThresholdAndPaginateWithinScope()
+    public async Task LowStockBalances_ShouldIncludeEqualThresholdExcludeInactiveAndMaterialsWithoutBalanceAndPaginateWithinScope()
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         InventoryReadSeed seed = await SeedInventoryAsync(userId);
@@ -157,33 +157,50 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         await GrantWarehouseReadPermissionsAsync(userId, seed.AllowedWarehouseId);
         Authenticate(tokens.AccessToken);
 
+        // BE-03: only settings backed by a ledger balance row are stock. A configured material with
+        // no balance row (and an asset material that was never received) is not reported as a zero
+        // balance; the inactive setting stays excluded and equality with the minimum is Low.
+        HttpResponseMessage all = await HttpClient.GetAsync("inventory/balances/low-stock?page=1&pageSize=10");
+        string allJson = await all.Content.ReadAsStringAsync();
+        all.StatusCode.ShouldBe(HttpStatusCode.OK, allJson);
+        using (var allBody = JsonDocument.Parse(allJson))
+        {
+            JsonElement data = allBody.RootElement.GetProperty("data");
+            data.GetArrayLength().ShouldBe(1);
+            allBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(1);
+            JsonElement row = data[0];
+            row.GetProperty("warehouseId").GetGuid().ShouldBe(seed.AllowedWarehouseId);
+            row.GetProperty("materialId").GetGuid().ShouldBe(seed.MaterialId);
+            row.GetProperty("quantity").GetDecimal().ShouldBe(5m);
+            row.GetProperty("minQuantity").GetDecimal().ShouldBe(5m);
+            row.GetProperty("quantity").GetDecimal()
+                .ShouldBeLessThanOrEqualTo(row.GetProperty("minQuantity").GetDecimal());
+            row.GetProperty("lastUpdatedUtc").ValueKind.ShouldBe(JsonValueKind.String);
+        }
+
+        // Pagination stays inside the same scoped result: one row, so page 1 holds it and page 2 is
+        // an empty page rather than a window into another warehouse.
         HttpResponseMessage firstPage = await HttpClient.GetAsync("inventory/balances/low-stock?page=1&pageSize=1");
         string firstPageJson = await firstPage.Content.ReadAsStringAsync();
         firstPage.StatusCode.ShouldBe(HttpStatusCode.OK, firstPageJson);
-        using var firstBody = JsonDocument.Parse(firstPageJson);
-        JsonElement firstData = firstBody.RootElement.GetProperty("data");
-        firstData.GetArrayLength().ShouldBe(1);
-        firstBody.RootElement.GetProperty("pagination").GetProperty("page").GetInt32().ShouldBe(1);
-        firstBody.RootElement.GetProperty("pagination").GetProperty("page_size").GetInt32().ShouldBe(1);
-        firstBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(2);
-        firstBody.RootElement.GetProperty("pagination").GetProperty("total_pages").GetInt32().ShouldBe(2);
-        firstData[0].GetProperty("quantity").GetDecimal().ShouldBe(0m);
-        firstData[0].GetProperty("lastUpdatedUtc").ValueKind.ShouldBe(JsonValueKind.Null);
-        firstData[0].GetProperty("warehouseId").GetGuid().ShouldBe(seed.AllowedWarehouseId);
+        using (var firstBody = JsonDocument.Parse(firstPageJson))
+        {
+            firstBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(1);
+            firstBody.RootElement.GetProperty("pagination").GetProperty("page").GetInt32().ShouldBe(1);
+            firstBody.RootElement.GetProperty("pagination").GetProperty("page_size").GetInt32().ShouldBe(1);
+            firstBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(1);
+            firstBody.RootElement.GetProperty("pagination").GetProperty("total_pages").GetInt32().ShouldBe(1);
+            firstBody.RootElement.GetProperty("data")[0].GetProperty("materialId").GetGuid()
+                .ShouldBe(seed.MaterialId);
+        }
 
         HttpResponseMessage secondPage = await HttpClient.GetAsync("inventory/balances/low-stock?page=2&pageSize=1");
         secondPage.StatusCode.ShouldBe(HttpStatusCode.OK, await secondPage.Content.ReadAsStringAsync());
         using var secondBody = JsonDocument.Parse(await secondPage.Content.ReadAsStringAsync());
-        secondBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(1);
+        secondBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
         secondBody.RootElement.GetProperty("pagination").GetProperty("page").GetInt32().ShouldBe(2);
-        secondBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(2);
-        secondBody.RootElement.GetProperty("data")[0].GetProperty("quantity").GetDecimal().ShouldBe(0m);
-        Guid[] actualMaterialIds =
-        [
-            firstData[0].GetProperty("materialId").GetGuid(),
-            secondBody.RootElement.GetProperty("data")[0].GetProperty("materialId").GetGuid()
-        ];
-        actualMaterialIds.ShouldBe([seed.AssetMaterialId, zeroBalanceMaterialId]);
+        secondBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(1);
+        secondBody.RootElement.GetProperty("pagination").GetProperty("total_pages").GetInt32().ShouldBe(1);
     }
 
     [Fact]
@@ -619,9 +636,9 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         var outsideAdjustmentDocument = WarehouseDocument.CreateDraft(
             Guid.NewGuid(), outsideWarehouse.Id, DocumentType.Adjustment, $"ADJ-X-{suffix}");
         Result<InventoryAdjustment> allowedAdjustment = InventoryAdjustment.Create(
-            allowedAdjustmentDocument.Id, null, AdjustmentKind.Quantity, $"Reason {suffix}");
+            allowedAdjustmentDocument.Id, null, AdjustmentKind.DirectCorrection, $"Reason {suffix}");
         Result<InventoryAdjustment> outsideAdjustment = InventoryAdjustment.Create(
-            outsideAdjustmentDocument.Id, null, AdjustmentKind.Quantity, $"Outside {suffix}");
+            outsideAdjustmentDocument.Id, null, AdjustmentKind.DirectCorrection, $"Outside {suffix}");
         allowedAdjustment.IsSuccess.ShouldBeTrue();
         outsideAdjustment.IsSuccess.ShouldBeTrue();
         Result<DocumentLine> allowedAdjustmentDocumentLine = DocumentLine.Create(

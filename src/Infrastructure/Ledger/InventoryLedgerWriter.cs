@@ -81,18 +81,38 @@ internal sealed class InventoryLedgerWriter(
 
         var lockedBalances = balances.ToDictionary(b => (b.WarehouseId, b.MaterialId));
 
+        // Availability is the immutable ledger sum, never the cached balance: EnsureBalancesExistAsync
+        // seeds a missing cache row with zero, so a drifted or absent cache would otherwise admit an
+        // over-issue. The key locks and row locks above make this sum stable for the transaction.
+        List<InventoryTotalRow> ledgerTotals = await dbContext.Database.SqlQuery<InventoryTotalRow>($$"""
+                SELECT requested.warehouse_id,
+                       requested.material_id,
+                       COALESCE(SUM(movement.quantity_delta), 0) AS total
+                FROM unnest({{warehouseIds}}, {{materialIds}})
+                    AS requested(warehouse_id, material_id)
+                LEFT JOIN public.stock_movements AS movement
+                    ON movement.warehouse_id = requested.warehouse_id
+                    AND movement.material_id = requested.material_id
+                GROUP BY requested.warehouse_id, requested.material_id
+                """)
+            .ToListAsync(cancellationToken);
+
+        var ledgerTotalsMap = ledgerTotals.ToDictionary(x => (x.WarehouseId, x.MaterialId), x => x.Total);
+
         foreach (IGrouping<(Guid WarehouseId, Guid MaterialId), MovementDraft> movementGroup in movements
                      .GroupBy(movement => (movement.WarehouseId, movement.MaterialId)))
         {
             decimal netDelta = movementGroup.Sum(movement => movement.QuantityDelta);
-            InventoryBalance balance = lockedBalances[movementGroup.Key];
+            decimal available = ledgerTotalsMap.TryGetValue(movementGroup.Key, out decimal ledgerSum)
+                ? ledgerSum
+                : 0m;
 
-            if (netDelta < 0 && balance.Quantity + netDelta < 0)
+            if (netDelta < 0 && available + netDelta < 0)
             {
                 return Result.Failure(InventoryBalanceErrors.InsufficientQuantity(
                     movementGroup.Key.WarehouseId,
                     movementGroup.Key.MaterialId,
-                    balance.Quantity,
+                    available,
                     -netDelta));
             }
         }
