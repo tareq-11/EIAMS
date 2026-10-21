@@ -65,14 +65,60 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
         (await HttpClient.PutAsJsonAsync(
             $"{CountRoute(countId)}/lines/{lineId}/actual",
             new { actualQuantity = 7m, expectedRowVersion = 2 })).StatusCode.ShouldBe(HttpStatusCode.OK);
-        (await HttpClient.PostAsJsonAsync($"{CountRoute(countId)}/complete", new { expectedRowVersion = 3 }))
+        // The count found 7 against a snapshot of 5, so the line is a variance line and it
+        // needs its reason before the count can be completed.
+        (await HttpClient.PutAsJsonAsync(
+            $"{CountRoute(countId)}/lines/{lineId}/variance-reason",
+            new { reason = "Counted two more than the book", expectedRowVersion = 3 }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.PostAsJsonAsync($"{CountRoute(countId)}/complete", new { expectedRowVersion = 4 }))
             .StatusCode.ShouldBe(HttpStatusCode.OK);
 
         // A10: actuals are writable only while InProgress; a Completed count rejects the write.
         HttpResponseMessage lateActual = await HttpClient.PutAsJsonAsync(
             $"{CountRoute(countId)}/lines/{lineId}/actual",
-            new { actualQuantity = 9m, expectedRowVersion = 4 });
+            new { actualQuantity = 9m, expectedRowVersion = 5 });
         lateActual.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await lateActual.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// The lifecycle table in docs/inventory-count/requirement-and-mechanism.md requires every
+    /// variance line to carry its reason before the count is COMPLETED (the Close transition
+    /// keeps the same gate as a safety net, because a reason may still be cleared while the
+    /// count is Completed).
+    /// </summary>
+    [Fact]
+    public async Task Complete_ShouldBeRefused_WhenAVarianceLineHasNoReason()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        ContractSeed seed = await SeedCountableWarehouseAsync(userId);
+        await GrantCountPermissionsAsync(userId, seed.WarehouseId,
+            WellKnownDottedPermissions.CountViewId, WellKnownDottedPermissions.CountPlanId,
+            WellKnownDottedPermissions.CountEnterId, WellKnownDottedPermissions.CountCompleteId,
+            WellKnownDottedPermissions.CountCloseId);
+        Authenticate(tokens.AccessToken);
+        Guid countId = await PlanCountAsync(seed, "SoftFreeze", freezePolicyReason: null);
+        (await HttpClient.PostAsJsonAsync($"{CountRoute(countId)}/start", new { expectedRowVersion = 1 }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        Guid lineId = await GetLineIdAsync(countId);
+        (await HttpClient.PutAsJsonAsync(
+            $"{CountRoute(countId)}/lines/{lineId}/actual",
+            new { actualQuantity = 7m, expectedRowVersion = 2 })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // The count found 7 against a snapshot of 5: a variance line with no reason yet.
+        HttpResponseMessage refused = await HttpClient.PostAsJsonAsync(
+            $"{CountRoute(countId)}/complete", new { expectedRowVersion = 3 });
+        string refusedBody = await refused.Content.ReadAsStringAsync();
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, refusedBody);
+        refusedBody.ShouldContain("VARIANCE_REASONS_REQUIRED");
+
+        // The reason is the only missing precondition: with it the same completion succeeds.
+        (await HttpClient.PutAsJsonAsync(
+            $"{CountRoute(countId)}/lines/{lineId}/variance-reason",
+            new { reason = "Counted two more than the book", expectedRowVersion = 3 }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.PostAsJsonAsync($"{CountRoute(countId)}/complete", new { expectedRowVersion = 4 }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]

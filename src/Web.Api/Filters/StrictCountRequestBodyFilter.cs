@@ -40,8 +40,10 @@ public sealed class StrictCountRequestBodyFilter : IAsyncResourceFilter
         }
 
         HttpRequest request = context.HttpContext.Request;
-        if (request.ContentLength is null or 0 ||
-            request.ContentType?.Contains("json", StringComparison.OrdinalIgnoreCase) != true)
+        // Only an explicitly EMPTY body is skipped. The body is read whatever the content
+        // type is and whatever the Content-Length says, so an unknown key can never slip
+        // through a non-JSON content type or a chunked (length-less) request.
+        if (request.ContentLength == 0)
         {
             await next();
             return;
@@ -81,12 +83,34 @@ public sealed class StrictCountRequestBodyFilter : IAsyncResourceFilter
     {
         HttpRequest request = context.HttpContext.Request;
         request.EnableBuffering();
+        request.Body.Position = 0;
+
+        string payload;
+        try
+        {
+            using var reader = new StreamReader(request.Body, leaveOpen: true);
+            payload = await reader.ReadToEndAsync(context.HttpContext.RequestAborted);
+        }
+        catch (IOException)
+        {
+            return [];
+        }
+        finally
+        {
+            // The model binder must still see the untouched body, whether the read or the
+            // parse failed: a malformed body must not be reported as a MISSING body.
+            request.Body.Position = 0;
+        }
+
+        if (string.IsNullOrWhiteSpace(payload))
+        {
+            return [];
+        }
+
         JsonDocument document;
         try
         {
-            document = await JsonDocument.ParseAsync(
-                request.Body,
-                cancellationToken: context.HttpContext.RequestAborted);
+            document = JsonDocument.Parse(payload);
         }
         catch (JsonException)
         {
@@ -96,7 +120,6 @@ public sealed class StrictCountRequestBodyFilter : IAsyncResourceFilter
 
         using (document)
         {
-            request.Body.Position = 0;
             if (document.RootElement.ValueKind != JsonValueKind.Object)
             {
                 return [];

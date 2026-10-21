@@ -88,7 +88,12 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
             return Result.Failure(InventoryCountErrors.ActualsIncomplete(count.Id));
         }
 
-        if (command.TargetStatus == InventoryCountStatus.Closed &&
+        // Every variance line must carry its reason before the count is COMPLETED (the
+        // lifecycle table in docs/inventory-count/requirement-and-mechanism.md) and again
+        // before it is CLOSED: a reason may still be cleared while the count is Completed,
+        // so Close keeps the same gate as a safety net.
+        if ((command.TargetStatus == InventoryCountStatus.Completed ||
+                command.TargetStatus == InventoryCountStatus.Closed) &&
             await context.InventoryCountLines.AnyAsync(item => item.CountId == count.Id &&
                 item.Difference != 0 && item.VarianceReason == null, cancellationToken))
         {

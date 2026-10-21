@@ -196,6 +196,85 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         (await context.InventoryCounts.CountAsync(count => count.WarehouseId == seed.WarehouseId)).ShouldBe(0);
     }
 
+    /// <summary>
+    /// F-04: an unknown key must be refused whatever the transfer encoding is. A length-less
+    /// (chunked) request must not skip the closed-body check.
+    /// </summary>
+    [Fact]
+    public async Task Plan_ShouldReject_AnUnknownBodyKey_InAChunkedBody()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        FreezeSeed seed = await SeedAsync();
+        await GrantPlanPermissionAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        string payload = JsonSerializer.Serialize(new
+        {
+            warehouseId = seed.WarehouseId,
+            countType = "Surprise",
+            scopeType = "SelectedMaterials",
+            materialIds = new[] { seed.MaterialId },
+            freezePolicy = "SoftFreeze",
+            notes = "an unknown key"
+        });
+        using var content = new StreamContent(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(payload)));
+        content.Headers.ContentLength = null;
+        content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        using HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content };
+        HttpResponseMessage response = await HttpClient.SendAsync(request);
+        string body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+        body.ShouldContain("REQUEST_VALIDATION_FAILED");
+    }
+
+    /// <summary>
+    /// F-04: a non-JSON content type must not skip the closed-body check either.
+    /// </summary>
+    [Fact]
+    public async Task Plan_ShouldReject_AnUnknownBodyKey_WithoutAJsonContentType()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        FreezeSeed seed = await SeedAsync();
+        await GrantPlanPermissionAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        string payload = JsonSerializer.Serialize(new
+        {
+            warehouseId = seed.WarehouseId,
+            countType = "Surprise",
+            scopeType = "SelectedMaterials",
+            materialIds = new[] { seed.MaterialId },
+            freezePolicy = "SoftFreeze",
+            notes = "an unknown key"
+        });
+        using var content = new StringContent(payload, System.Text.Encoding.UTF8, "text/plain");
+        using HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content };
+        HttpResponseMessage response = await HttpClient.SendAsync(request);
+        string body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+        body.ShouldContain("REQUEST_VALIDATION_FAILED");
+    }
+
+    /// <summary>
+    /// F-05: a malformed body must be reported as a malformed body, not as a MISSING body:
+    /// the filter must leave the request stream where the model binder expects it.
+    /// </summary>
+    [Fact]
+    public async Task AMalformedBody_ShouldNotBeReportedAsAMissingBody()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        FreezeSeed seed = await SeedAsync();
+        await GrantPlanPermissionAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        using var content = new StringContent("{ not json", System.Text.Encoding.UTF8, "application/json");
+        using HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content };
+        HttpResponseMessage response = await HttpClient.SendAsync(request);
+        string body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+        body.ShouldNotContain("non-empty request body");
+    }
+
     private async Task AssertValidationErrorAsync(
         HttpResponseMessage response,
         string expectedErrorCode)
