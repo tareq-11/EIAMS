@@ -62,10 +62,18 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
                 })
             .ToListAsync(cancellationToken);
 
-        if (variances.Count == 0 ||
-            variances.All(item => item.MaterialKind == Domain.Materials.MaterialKind.Asset))
+        if (variances.Count == 0)
         {
             return Result.Failure<Guid>(InventoryCountErrors.SnapshotEmpty(count.Id));
+        }
+
+        // A9: a variance on an asset-tracked material cannot be settled by a quantity adjustment
+        // (its balance is 0/1 and asset movement documents settle it instead) and must never be
+        // silently dropped from a mixed variance set. The refusal is all-or-nothing: no
+        // adjustment, no document. A dedicated error replaces the old misleading SnapshotEmpty.
+        if (variances.Any(item => item.MaterialKind == Domain.Materials.MaterialKind.Asset))
+        {
+            return Result.Failure<Guid>(InventoryCountErrors.AssetVarianceNotSettleable);
         }
 
         Result<WarehouseDocument> document = await draftFactory.CreateAsync(
@@ -76,7 +84,7 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
         }
 
         Result<InventoryAdjustment> adjustment = InventoryAdjustment.Create(
-            document.Value.Id, count.Id, AdjustmentKind.CountVariance, "Inventory count variance");
+            document.Value.Id, count.Id, AdjustmentKind.CountVariance, "تسوية فروقات جرد");
         context.WarehouseDocuments.Add(document.Value);
         context.InventoryAdjustments.Add(adjustment.Value);
 

@@ -44,7 +44,9 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         {
             InventoryCountStatus.InProgress => PermissionCodes.InventoryCounts.Plan,
             InventoryCountStatus.Completed => PermissionCodes.InventoryCounts.Complete,
-            InventoryCountStatus.Closed or InventoryCountStatus.Aborted => PermissionCodes.InventoryCounts.Close,
+            InventoryCountStatus.Closed => PermissionCodes.InventoryCounts.Close,
+            // A4 (RESOLUTION-011): aborting is its own permission, separate from close.
+            InventoryCountStatus.Aborted => PermissionCodes.InventoryCounts.Abort,
             _ => PermissionCodes.InventoryCounts.Complete
         };
 
@@ -130,7 +132,7 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
             InventoryCountStatus.InProgress => count.Start(dateTimeProvider.UtcNow),
             InventoryCountStatus.Completed => count.Complete(dateTimeProvider.UtcNow),
             InventoryCountStatus.Closed => count.Close(dateTimeProvider.UtcNow),
-            InventoryCountStatus.Aborted => count.Abort(dateTimeProvider.UtcNow),
+            InventoryCountStatus.Aborted => count.Abort(dateTimeProvider.UtcNow, command.Reason!),
             _ => Result.Failure(InventoryCountErrors.InvalidTransition(count.Id, count.Status, command.TargetStatus))
         };
 
@@ -163,8 +165,11 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         InventoryCount count,
         CancellationToken cancellationToken)
     {
+        // A5 (B1): the membership set is every material with a balance row for this warehouse -
+        // any quantity, including a cached 0 balance (countable with snapshot 0) - unioned with
+        // every material that has an InStock asset here.
         Guid[] heldMaterialIds = (await context.InventoryBalances.AsNoTracking()
-                .Where(item => item.WarehouseId == count.WarehouseId && item.Quantity > 0)
+                .Where(item => item.WarehouseId == count.WarehouseId)
                 .Select(item => item.MaterialId)
                 .ToListAsync(cancellationToken))
             .Concat(await context.AssetCurrentStatuses.AsNoTracking()

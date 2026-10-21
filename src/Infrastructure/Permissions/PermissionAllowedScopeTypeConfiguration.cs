@@ -107,7 +107,8 @@ internal static class PermissionAllowedScopeTypeSeed
         WellKnownDottedPermissions.CountPlanId,
         WellKnownDottedPermissions.CountEnterId,
         WellKnownDottedPermissions.CountCompleteId,
-        WellKnownDottedPermissions.CountCloseId
+        WellKnownDottedPermissions.CountCloseId,
+        WellKnownDottedPermissions.CountAbortId
     ];
 
     public static object[] Rows() =>

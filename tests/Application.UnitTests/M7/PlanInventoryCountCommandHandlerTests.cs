@@ -64,7 +64,7 @@ public sealed class PlanInventoryCountCommandHandlerTests : BaseHandlerTest
             context, userContext, authorization, transaction, warehouseLock, dateTimeProvider);
         var command = new PlanInventoryCountCommand(
             warehouseId, InventoryCountType.Cycle, InventoryCountScopeType.SelectedMaterials,
-            null, [materialId], FreezePolicy.HardFreeze);
+            null, [materialId], FreezePolicy.HardFreeze, "Recall sweep in progress");
 
         // Act
         Result<Guid> result = await handler.Handle(command, CancellationToken.None);
@@ -72,6 +72,7 @@ public sealed class PlanInventoryCountCommandHandlerTests : BaseHandlerTest
         // Assert
         result.IsSuccess.ShouldBeTrue();
         context.InventoryCounts.ShouldContain(item => item.Id == result.Value);
+        context.InventoryCounts.ShouldContain(item => item.FreezePolicyReason == "Recall sweep in progress");
         context.InventoryCountLines.ShouldBeEmpty();
         context.InventoryCountScopeMaterials.ShouldContain(item =>
             item.CountId == result.Value && item.MaterialId == materialId);

@@ -18,8 +18,10 @@ internal sealed class SetInventoryCountVarianceReasonCommandHandler(
     public async Task<Result> Handle(SetInventoryCountVarianceReasonCommand command, CancellationToken cancellationToken)
     {
         InventoryCount? count = await context.InventoryCounts.SingleOrDefaultAsync(item => item.Id == command.CountId, cancellationToken);
+        // A3: entering or reviewing a variance reason is part of count entry (count.enter), not
+        // completion; the completion permission no longer gates this endpoint.
         if (count is null || !await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId, PermissionCodes.InventoryCounts.Complete, ScopeType.Warehouse, count.WarehouseId, cancellationToken))
+            userContext.UserId, PermissionCodes.InventoryCounts.EnterActual, ScopeType.Warehouse, count.WarehouseId, cancellationToken))
         {
             return Result.Failure(InventoryCountErrors.NotFound(command.CountId));
         }

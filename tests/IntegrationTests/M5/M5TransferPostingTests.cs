@@ -443,7 +443,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             InventoryCountScopeType.EntireWarehouse,
             null,
             FreezePolicy.HardFreeze,
-            DateTime.UtcNow).Value;
+            DateTime.UtcNow, "Transfer freeze window").Value;
         context.InventoryCountLines.Add(InventoryCountLine.Create(
             Guid.NewGuid(), count.Id, materialId, null, 0m).Value);
         context.InventoryCounts.Add(count);

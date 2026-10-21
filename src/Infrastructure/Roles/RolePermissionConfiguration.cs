@@ -108,8 +108,15 @@ internal sealed class RolePermissionConfiguration : IEntityTypeConfiguration<Rol
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentCancelId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.DocumentReverseId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.CountPlanId },
+            // B13 (seed/matrix mismatch): WH_MGR owns count.enter too - the matrix reference seed
+            // lists count.view/plan/enter/complete/close for WH_MGR, and the manager who closes a
+            // count must be able to supply the variance reasons the server demands before Close.
+            new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.CountEnterId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.CountCompleteId },
             new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.CountCloseId },
+            // A4 (RESOLUTION-011): count.abort belongs to the warehouse manager role (it holds
+            // count.view + count.close); SYSTEM_ADMIN deliberately gets no count.* permission.
+            new { RoleId = WellKnownRoles.WarehouseManagerId, PermissionId = WellKnownDottedPermissions.CountAbortId },
 
             // WH_KEEPER: warehouse document preparation, count entry, custody and reporting.
             new { RoleId = WellKnownRoles.WarehouseKeeperId, PermissionId = WellKnownDottedPermissions.CatalogViewId },

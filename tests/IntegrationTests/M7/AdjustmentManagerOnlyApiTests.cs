@@ -271,7 +271,7 @@ public sealed class AdjustmentManagerOnlyApiTests : BaseIntegrationTest
         DateTime now = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), seed.WarehouseId, seed.PlannerUserId, InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now, "Unplanned audit sweep").Value;
         InventoryCountLine line = InventoryCountLine.Create(
             Guid.NewGuid(), count.Id, seed.MaterialId, null, 1m).Value;
         line.RecordActual(2m);

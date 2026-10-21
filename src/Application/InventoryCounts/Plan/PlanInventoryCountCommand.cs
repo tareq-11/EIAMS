@@ -9,4 +9,5 @@ public sealed record PlanInventoryCountCommand(
     InventoryCountScopeType ScopeType,
     Guid? MaterialDomainId,
     IReadOnlyCollection<Guid> MaterialIds,
-    FreezePolicy FreezePolicy) : ICommand<Guid>;
+    FreezePolicy FreezePolicy,
+    string? FreezePolicyReason = null) : ICommand<Guid>;

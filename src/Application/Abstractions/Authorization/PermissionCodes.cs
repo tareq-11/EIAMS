@@ -122,6 +122,8 @@ public static class PermissionCodes
         public const string EnterActual = "count.enter";
         public const string Complete = "count.complete";
         public const string Close = "count.close";
+        // RESOLUTION-011: aborting a count is its own dotted override code, not part of close.
+        public const string Abort = "count.abort";
     }
 
     public static class AuditLogs

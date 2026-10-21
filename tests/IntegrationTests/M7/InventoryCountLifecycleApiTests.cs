@@ -137,32 +137,38 @@ public sealed class InventoryCountLifecycleApiTests : BaseIntegrationTest
     }
 
     [Fact]
-    public async Task Cancel_ShouldAbortPlannedOrStartedCounts_AndRejectFurtherTransitions()
+    public async Task Cancel_ShouldAbortInProgressCountsWithReason_AndRejectPlannedAndTerminalCounts()
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         CountSeed seed = await SeedCountableWarehouseAsync();
         await GrantInventoryCountPermissionsAsync(userId, seed.WarehouseId);
         Authenticate(tokens.AccessToken);
 
+        // A4 (RESOLUTION-011): Planned -> Aborted is rejected...
         Guid plannedCountId = await PlanSelectedCountAsync(seed);
         await AssertDatabaseRejectsStartWithoutSnapshotAsync(plannedCountId);
         HttpResponseMessage cancelPlanned = await HttpClient.PostAsJsonAsync(
+            $"inventory-counts/{plannedCountId}/cancel",
+            new { expectedRowVersion = 1, reason = "Planned abort must be rejected" });
+        cancelPlanned.StatusCode.ShouldBe(HttpStatusCode.BadRequest,
+            await cancelPlanned.Content.ReadAsStringAsync());
+        await AssertCountStatusAsync(plannedCountId, InventoryCountStatus.Planned, expectedRowVersion: 1);
+
+        // ... a missing reason is rejected at the validation envelope...
+        HttpResponseMessage cancelWithoutReason = await HttpClient.PostAsJsonAsync(
             $"inventory-counts/{plannedCountId}/cancel", new { expectedRowVersion = 1 });
-        cancelPlanned.StatusCode.ShouldBe(HttpStatusCode.OK);
-        await AssertCountStatusAsync(plannedCountId, InventoryCountStatus.Aborted, expectedRowVersion: 2);
+        cancelWithoutReason.StatusCode.ShouldBe(HttpStatusCode.BadRequest,
+            await cancelWithoutReason.Content.ReadAsStringAsync());
 
-        HttpResponseMessage startAborted = await HttpClient.PostAsJsonAsync(
-            $"inventory-counts/{plannedCountId}/start", new { expectedRowVersion = 2 });
-        startAborted.StatusCode.ShouldBe(HttpStatusCode.BadRequest,
-            await startAborted.Content.ReadAsStringAsync());
-
+        // ... and an in-progress count aborts with the reason persisted for the audit trail.
         Guid startedCountId = await PlanSelectedCountAsync(seed);
         HttpResponseMessage start = await HttpClient.PostAsJsonAsync(
             $"inventory-counts/{startedCountId}/start", new { expectedRowVersion = 1 });
         start.StatusCode.ShouldBe(HttpStatusCode.OK);
         HttpResponseMessage cancelStarted = await HttpClient.PostAsJsonAsync(
-            $"inventory-counts/{startedCountId}/cancel", new { expectedRowVersion = 2 });
-        cancelStarted.StatusCode.ShouldBe(HttpStatusCode.OK);
+            $"inventory-counts/{startedCountId}/cancel",
+            new { expectedRowVersion = 2, reason = "Stock investigations suspended" });
+        cancelStarted.StatusCode.ShouldBe(HttpStatusCode.OK, await cancelStarted.Content.ReadAsStringAsync());
         await AssertCountStatusAsync(startedCountId, InventoryCountStatus.Aborted, expectedRowVersion: 3);
 
         HttpResponseMessage lateActual = await HttpClient.PutAsJsonAsync(
@@ -198,7 +204,8 @@ public sealed class InventoryCountLifecycleApiTests : BaseIntegrationTest
         await AssertCountStatusAsync(countId, InventoryCountStatus.Closed, expectedRowVersion: 6);
 
         HttpResponseMessage cancelClosed = await HttpClient.PostAsJsonAsync(
-            $"inventory-counts/{countId}/cancel", new { expectedRowVersion = 6 });
+            $"inventory-counts/{countId}/cancel",
+            new { expectedRowVersion = 6, reason = "Terminal counts cannot be aborted" });
         cancelClosed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
     }
 
@@ -259,7 +266,8 @@ public sealed class InventoryCountLifecycleApiTests : BaseIntegrationTest
             RolePermission.Create(roleId, WellKnownDottedPermissions.CountPlanId),
             RolePermission.Create(roleId, WellKnownDottedPermissions.CountEnterId),
             RolePermission.Create(roleId, WellKnownDottedPermissions.CountCompleteId),
-            RolePermission.Create(roleId, WellKnownDottedPermissions.CountCloseId));
+            RolePermission.Create(roleId, WellKnownDottedPermissions.CountCloseId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.CountAbortId));
         await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
         context.UserRoleScopes.Add(UserRoleScope.Create(
             Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
@@ -318,6 +326,7 @@ public sealed class InventoryCountLifecycleApiTests : BaseIntegrationTest
         if (expectedStatus == InventoryCountStatus.Aborted)
         {
             count.AbortedAtUtc.ShouldNotBeNull();
+            count.AbortReason.ShouldNotBeNullOrWhiteSpace();
         }
     }
 

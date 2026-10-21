@@ -1,4 +1,4 @@
-﻿using System.Net;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Application.Abstractions.Posting;
@@ -307,11 +307,11 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         envelope.Data.IsPostingBlocked.ShouldBeFalse();
         envelope.Data.IsProvisional.ShouldBeTrue();
         envelope.Data.HasSoftFreezeWarning.ShouldBeTrue();
-        envelope.Data.ActiveCounts.ShouldHaveSingleItem().FreezePolicy.ShouldBe(FreezePolicy.SoftFreeze);
+        envelope.Data.ActiveCounts.ShouldHaveSingleItem().FreezePolicy.ShouldBe("SoftFreeze");
     }
 
     [Fact]
-    public async Task FreezeStatus_Should_ExposeHardFreezeAsProvisionalNotDefinitiveBlock()
+    public async Task FreezeStatus_Should_ExposeHardFreezeAsPostingBlocked()
     {
         M7Seed seed = await SeedAsync();
         await StartHardFreezeAsync(seed);
@@ -327,10 +327,11 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
             await response.Content.ReadFromJsonAsync<ApiEnvelope<FreezeStatusDto>>();
         envelope.ShouldNotBeNull();
         envelope.Success.ShouldBeTrue();
-        envelope.Data.IsPostingBlocked.ShouldBeFalse();
+        // A8: an in-progress HardFreeze count blocks posting for the whole warehouse.
+        envelope.Data.IsPostingBlocked.ShouldBeTrue();
         envelope.Data.IsProvisional.ShouldBeTrue();
         envelope.Data.HasSoftFreezeWarning.ShouldBeFalse();
-        envelope.Data.ActiveCounts.ShouldHaveSingleItem().FreezePolicy.ShouldBe(FreezePolicy.HardFreeze);
+        envelope.Data.ActiveCounts.ShouldHaveSingleItem().FreezePolicy.ShouldBe("HardFreeze");
     }
 
     [Fact]
@@ -1376,7 +1377,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
             InventoryCountScopeType.SelectedMaterials,
             null,
             FreezePolicy.HardFreeze,
-            DateTime.UtcNow).Value;
+            DateTime.UtcNow, "Dock is sealed").Value;
         context.InventoryCounts.Add(count);
         context.InventoryCountScopeMaterials.Add(
             InventoryCountScopeMaterial.Create(Guid.NewGuid(), count.Id, materialId));
@@ -1416,7 +1417,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         DateTime now = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), seed.WarehouseId, seed.UserId, InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now, "Unplanned audit sweep").Value;
         InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, seed.MaterialId, null, 1m).Value;
         line.RecordActual(2m);
         if (varianceReason is not null)
@@ -1451,7 +1452,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         DateTime now = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), seed.WarehouseId, seed.UserId, InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now, "Unplanned audit sweep").Value;
         InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, seed.MaterialId, null, 1m).Value;
         line.RecordActual(1m);
         dbContext.InventoryCounts.Add(count);
@@ -1475,7 +1476,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         DateTime now = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), seed.WarehouseId, seed.UserId, InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now, "Unplanned audit sweep").Value;
         InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, seed.MaterialId, null, 1m).Value;
         line.RecordActual(2m);
         dbContext.InventoryCounts.Add(count);
@@ -1523,7 +1524,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         InventoryCount count = InventoryCount.Plan(Guid.NewGuid(), seed.WarehouseId, seed.UserId,
             InventoryCountType.Surprise, InventoryCountScopeType.EntireWarehouse,
-            null, policy, DateTime.UtcNow).Value;
+            null, policy, DateTime.UtcNow, policy == FreezePolicy.SoftFreeze ? null : "Unplanned audit sweep").Value;
         dbContext.InventoryCountLines.Add(InventoryCountLine.Create(
             Guid.NewGuid(), count.Id, seed.MaterialId, null, seed.AssetTracked ? 1m : 0m).Value);
         dbContext.InventoryCounts.Add(count);
@@ -1613,7 +1614,7 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
 
     private sealed record M7Seed(Guid UserId, Guid SiteId, Guid WarehouseId, Guid UnitId, Guid MaterialId, bool AssetTracked);
     private sealed record SubmittedDocument(Guid Id, int RowVersion);
-    private sealed record ActiveFreezeDto(Guid CountId, FreezePolicy FreezePolicy);
+    private sealed record ActiveFreezeDto(Guid CountId, string FreezePolicy);
     private sealed record FreezeStatusDto(
         Guid WarehouseId,
         bool IsPostingBlocked,

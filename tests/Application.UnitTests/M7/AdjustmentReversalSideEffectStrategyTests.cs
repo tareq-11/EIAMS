@@ -75,7 +75,7 @@ public sealed class AdjustmentReversalSideEffectStrategyTests : BaseHandlerTest
         var countId = Guid.NewGuid();
         InventoryCount count = InventoryCount.Plan(
             countId, Guid.NewGuid(), Guid.NewGuid(), InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, PostedAtUtc).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, PostedAtUtc, "Unplanned audit sweep").Value;
         context.InventoryCounts.Add(count);
         count.Start(PostedAtUtc).IsSuccess.ShouldBeTrue();
         count.Complete(PostedAtUtc).IsSuccess.ShouldBeTrue();

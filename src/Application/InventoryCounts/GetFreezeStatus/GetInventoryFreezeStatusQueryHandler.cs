@@ -39,9 +39,12 @@ internal sealed class GetInventoryFreezeStatusQueryHandler(
             [query.WarehouseId],
             cancellationToken);
 
+        // A8: an in-progress HardFreeze count blocks posting for the whole warehouse, so the
+        // status endpoint must expose that directly instead of the old hard-coded false
+        // (EvaluateProvisionalAsync never produces a blocking error on its own).
         return new InventoryFreezeStatusResponse(
             query.WarehouseId,
-            evaluation.BlockingError is not null,
+            evaluation.ActiveCounts.Any(count => count.FreezePolicy == FreezePolicy.HardFreeze),
             evaluation.IsProvisional,
             evaluation.Warnings.Any(warning => warning.Code == "InventoryCounts.SoftFreezeActive"),
             evaluation.ActiveCounts

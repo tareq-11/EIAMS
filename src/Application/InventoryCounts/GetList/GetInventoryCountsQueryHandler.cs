@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
+using Domain.InventoryCounts;
 using Domain.Common;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -20,25 +21,40 @@ internal sealed class GetInventoryCountsQueryHandler(
         GetInventoryCountsQuery query,
         CancellationToken cancellationToken)
     {
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId,
             PermissionCodes.InventoryCounts.View,
-            ScopeType.Warehouse,
-            query.WarehouseId,
             cancellationToken);
 
-        if (!authorized || !await context.Warehouses.AsNoTracking()
-                .AnyAsync(item => item.Id == query.WarehouseId, cancellationToken))
+        IQueryable<InventoryCount> counts = context.InventoryCounts.AsNoTracking();
+        if (query.WarehouseId is { } warehouseId)
         {
-            return Result.Failure<PagedResult<InventoryCountResponse>>(
-                WarehouseErrors.NotFound(query.WarehouseId));
+            // With an explicit warehouseId the existing scoped behaviour is unchanged: callers
+            // outside that warehouse's view scope get existence masking (404).
+            bool authorized = access.HasEnterpriseAccess || access.WarehouseIds.Contains(warehouseId);
+            if (!authorized || !await context.Warehouses.AsNoTracking()
+                    .AnyAsync(item => item.Id == warehouseId, cancellationToken))
+            {
+                return Result.Failure<PagedResult<InventoryCountResponse>>(
+                    WarehouseErrors.NotFound(warehouseId));
+            }
+
+            counts = counts.Where(item => item.WarehouseId == warehouseId);
+        }
+        else
+        {
+            // Omitted warehouseId: every warehouse in the caller's count.view scope.
+            Guid[] warehouseIds = access.WarehouseIds.ToArray();
+            counts = counts.Where(item => access.HasEnterpriseAccess || warehouseIds.Contains(item.WarehouseId));
         }
 
-        PagedResult<InventoryCountResponse> result = await context.InventoryCounts
-            .AsNoTracking()
-            .Where(item => item.WarehouseId == query.WarehouseId)
+        // The ordering must happen on the entity: EF Core cannot translate an order-by over the
+        // positional record projection (B12, live 500 on every GET /inventory-counts).
+        PagedResult<InventoryCountResponse> result = await counts
             .Where(item => query.Status == null || item.Status == query.Status)
-            .Select(item => new InventoryCountResponse(
+            .OrderByDescending(item => item.PlannedAtUtc)
+            .ThenBy(item => item.Id)
+            .ToPagedResultAsync(item => new InventoryCountResponse(
                 item.Id,
                 item.WarehouseId,
                 item.CountType,
@@ -50,10 +66,7 @@ internal sealed class GetInventoryCountsQueryHandler(
                 item.StartedAtUtc,
                 item.CompletedAtUtc,
                 item.ClosedAtUtc,
-                item.AbortedAtUtc))
-            .OrderByDescending(item => item.PlannedAtUtc)
-            .ThenBy(item => item.Id)
-            .ToPagedResultAsync(query.Page, query.PageSize, cancellationToken);
+                item.AbortedAtUtc), query.Page, query.PageSize, cancellationToken);
 
         return result;
     }

@@ -15,7 +15,7 @@ public sealed class M7DomainRulesTests
         DateTime plannedAt = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             InventoryCountType.Scheduled, InventoryCountScopeType.EntireWarehouse,
-            null, FreezePolicy.HardFreeze, plannedAt).Value;
+            null, FreezePolicy.HardFreeze, plannedAt, "Stock is quarantined").Value;
 
         // Act
         Result start = count.Start(plannedAt.AddMinutes(1));
@@ -38,7 +38,7 @@ public sealed class M7DomainRulesTests
         // Act
         Result<InventoryCount> result = InventoryCount.Plan(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             InventoryCountType.Cycle, InventoryCountScopeType.MaterialDomain,
-            null, FreezePolicy.NoFreeze, DateTime.UtcNow);
+            null, FreezePolicy.SoftFreeze, DateTime.UtcNow);
 
         // Assert
         result.IsFailure.ShouldBeTrue();
@@ -61,30 +61,71 @@ public sealed class M7DomainRulesTests
         count.Status.ShouldBe(InventoryCountStatus.Planned);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void InventoryCount_Should_AbortPlannedOrInProgress_AndRemainTerminal(bool startFirst)
+    [Fact]
+    public void InventoryCount_Should_AbortInProgressOnly_WithPersistedReason()
     {
+        // A4 (RESOLUTION-011): abort requires a non-blank reason, is possible only from
+        // InProgress (Planned -> Aborted is rejected) and the reason stays on the count.
         DateTime plannedAt = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             InventoryCountType.Surprise, InventoryCountScopeType.EntireWarehouse,
-            null, FreezePolicy.HardFreeze, plannedAt).Value;
-        if (startFirst)
-        {
-            count.Start(plannedAt.AddMinutes(1)).IsSuccess.ShouldBeTrue();
-        }
+            null, FreezePolicy.HardFreeze, plannedAt, "Stock is quarantined").Value;
 
-        Result result = count.Abort(plannedAt.AddMinutes(2));
+        Result plannedAbort = count.Abort(plannedAt.AddMinutes(2), "Wrong reason");
+        plannedAbort.IsFailure.ShouldBeTrue();
+        count.Status.ShouldBe(InventoryCountStatus.Planned);
+
+        count.Start(plannedAt.AddMinutes(1)).IsSuccess.ShouldBeTrue();
+        count.Abort(plannedAt.AddMinutes(2), " ").IsFailure.ShouldBeTrue();
+        count.Abort(plannedAt.AddMinutes(2), new string('م', 501)).IsFailure.ShouldBeTrue();
+        Result result = count.Abort(plannedAt.AddMinutes(2), "Sheets were recounted twice");
 
         result.IsSuccess.ShouldBeTrue();
         count.Status.ShouldBe(InventoryCountStatus.Aborted);
         count.AbortedAtUtc.ShouldBe(plannedAt.AddMinutes(2));
-        count.RowVersion.ShouldBe(startFirst ? 3 : 2);
+        count.AbortReason.ShouldBe("Sheets were recounted twice");
+        count.RowVersion.ShouldBe(3);
         count.Start(plannedAt.AddMinutes(3)).IsFailure.ShouldBeTrue();
         count.Close(plannedAt.AddMinutes(3)).IsFailure.ShouldBeTrue();
-        count.Abort(plannedAt.AddMinutes(3)).IsFailure.ShouldBeTrue();
+        count.Abort(plannedAt.AddMinutes(3), "again").IsFailure.ShouldBeTrue();
         count.Status.ShouldBe(InventoryCountStatus.Aborted);
+    }
+
+    [Theory]
+    [InlineData(FreezePolicy.SoftFreeze, null)]
+    [InlineData(FreezePolicy.HardFreeze, "Dock area is sealed")]
+    public void InventoryCount_Should_ChangeFreezePolicyWhilePlanned(FreezePolicy freezePolicy, string? reason)
+    {
+        // A2: the policy stays mutable only while Planned, with the same reason contract as Plan.
+        DateTime plannedAt = DateTime.UtcNow;
+        InventoryCount count = InventoryCount.Plan(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            InventoryCountType.Scheduled, InventoryCountScopeType.EntireWarehouse,
+            null, FreezePolicy.SoftFreeze, plannedAt).Value;
+
+        Result change = count.ChangeFreezePolicy(freezePolicy, reason);
+
+        change.IsSuccess.ShouldBeTrue();
+        count.FreezePolicy.ShouldBe(freezePolicy);
+        count.FreezePolicyReason.ShouldBe(reason);
+        count.RowVersion.ShouldBe(2);
+    }
+
+    [Fact]
+    public void InventoryCount_Should_RejectFreezePolicyChange_AfterStart()
+    {
+        DateTime plannedAt = DateTime.UtcNow;
+        InventoryCount count = InventoryCount.Plan(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
+            InventoryCountType.Scheduled, InventoryCountScopeType.EntireWarehouse,
+            null, FreezePolicy.SoftFreeze, plannedAt).Value;
+        count.Start(plannedAt.AddMinutes(1)).IsSuccess.ShouldBeTrue();
+
+        Result result = count.ChangeFreezePolicy(FreezePolicy.HardFreeze, "Too late");
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("InventoryCounts.FreezePolicyNotMutable");
+        count.FreezePolicy.ShouldBe(FreezePolicy.SoftFreeze);
+        count.FreezePolicyReason.ShouldBeNull();
+        count.RowVersion.ShouldBe(2);
     }
 
     [Fact]
