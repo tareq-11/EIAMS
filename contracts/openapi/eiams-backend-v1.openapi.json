@@ -4794,17 +4794,17 @@
             "content": {
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.InventoryBalances.GetByWarehouse.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
                 }
               },
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.InventoryBalances.GetByWarehouse.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.InventoryBalances.GetByWarehouse.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
                 }
               }
             }
@@ -18776,52 +18776,6 @@
         },
         "additionalProperties": false
       },
-      "Application.InventoryBalances.GetByWarehouse.InventoryBalanceResponse": {
-        "required": [
-          "id",
-          "lastUpdatedUtc",
-          "materialCode",
-          "materialId",
-          "materialNameAr",
-          "quantity",
-          "rowVersion",
-          "warehouseId"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "warehouseId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "materialId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "materialCode": {
-            "type": "string"
-          },
-          "materialNameAr": {
-            "type": "string"
-          },
-          "quantity": {
-            "type": "number",
-            "format": "double"
-          },
-          "lastUpdatedUtc": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "rowVersion": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "additionalProperties": false
-      },
       "Application.InventoryBalances.GetList.InventoryBalanceResponse": {
         "required": [
           "id",
@@ -25165,32 +25119,6 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Application.InventoryAdjustments.GetList.InventoryAdjustmentResponse"
-            },
-            "nullable": true
-          },
-          "pagination": {
-            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
-          },
-          "meta": {
-            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponseMeta"
-          }
-        },
-        "additionalProperties": false
-      },
-      "Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.InventoryBalances.GetByWarehouse.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]": {
-        "required": [
-          "meta",
-          "success"
-        ],
-        "type": "object",
-        "properties": {
-          "success": {
-            "type": "boolean"
-          },
-          "data": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Application.InventoryBalances.GetByWarehouse.InventoryBalanceResponse"
             },
             "nullable": true
           },
