@@ -107,7 +107,9 @@ internal sealed class InventoryLedgerWriter(
                 ? ledgerSum
                 : 0m;
 
-            if (netDelta < 0 && available + netDelta < 0)
+            // The invariant is the resulting total, not the sign of this posting: a positive delta
+            // must not slip past, or repair, a ledger that is already negative.
+            if (available + netDelta < 0)
             {
                 return Result.Failure(InventoryBalanceErrors.InsufficientQuantity(
                     movementGroup.Key.WarehouseId,
