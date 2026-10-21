@@ -171,9 +171,14 @@ public sealed class LedgerSetBasedIntegrationTests : BaseIntegrationTest
         ledgerTotals.Count.ShouldBe(2);
         ledgerTotals.ShouldAllBe(command => command.Contains("unnest", StringComparison.OrdinalIgnoreCase));
 
-        int movementInsertIndex = IndexOfSingleCommand(
+        // EF generates the movement insert itself, so the writer's raw-SQL spelling never appears
+        // here: match the table name and tolerate EF's identifier quoting/schema handling. Batched
+        // inserts can span more than one command, so the first insert anchors "before the new
+        // movements exist".
+        int movementInsertIndex = IndexOfFirstCommand(
             commands,
-            command => command.Contains("INSERT INTO public.stock_movements", StringComparison.OrdinalIgnoreCase));
+            command => command.Contains("INSERT INTO", StringComparison.OrdinalIgnoreCase) &&
+                       command.Contains("stock_movements", StringComparison.OrdinalIgnoreCase));
         int guardIndex = IndexOfFirstLedgerTotal(commands, startIndex: 0);
         int recomputeIndex = IndexOfFirstLedgerTotal(commands, startIndex: guardIndex + 1);
 
@@ -198,14 +203,17 @@ public sealed class LedgerSetBasedIntegrationTests : BaseIntegrationTest
         throw new InvalidOperationException("Expected a ledger total command.");
     }
 
-    private static int IndexOfSingleCommand(IReadOnlyList<string> commands, Func<string, bool> predicate)
+    private static int IndexOfFirstCommand(IReadOnlyList<string> commands, Func<string, bool> predicate)
     {
-        var matches = commands
-            .Select((command, index) => (command, index))
-            .Where(candidate => predicate(candidate.command))
-            .ToList();
-        matches.Count.ShouldBe(1);
-        return matches.Single().index;
+        for (int index = 0; index < commands.Count; index++)
+        {
+            if (predicate(commands[index]))
+            {
+                return index;
+            }
+        }
+
+        throw new InvalidOperationException("Expected the ledger writer to insert the stock movements.");
     }
 
     private static string GetSingleCommand(
