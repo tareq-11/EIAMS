@@ -99,23 +99,35 @@ public sealed class InventoryCount : Entity, IAuditableEntity
         atUtc,
         PlannedAtUtc,
         () => StartedAtUtc = atUtc,
-        new InventoryCountStartedDomainEvent(Id, WarehouseId));
+        new InventoryCountStartedDomainEvent(Id, WarehouseId),
+        // A count that has not started carries no variance yet, so the variance gate does not
+        // apply to this transition.
+        varianceReasonsSatisfied: true);
 
-    public Result Complete(DateTime atUtc) => Transition(
+    /// <summary>
+    /// The lifecycle table requires every variance line to carry its reason before the count is
+    /// COMPLETED. The precondition is enforced here in the DOMAIN - the caller passes the state
+    /// it read from the database - so a non-HTTP caller cannot bypass it. The reason is required
+    /// again before the count is CLOSED, because a reason may still be cleared while the count is
+    /// Completed.
+    /// </summary>
+    public Result Complete(DateTime atUtc, bool varianceReasonsSatisfied) => Transition(
         InventoryCountStatus.InProgress,
         InventoryCountStatus.Completed,
         atUtc,
         StartedAtUtc,
         () => CompletedAtUtc = atUtc,
-        new InventoryCountCompletedDomainEvent(Id));
+        new InventoryCountCompletedDomainEvent(Id),
+        varianceReasonsSatisfied);
 
-    public Result Close(DateTime atUtc) => Transition(
+    public Result Close(DateTime atUtc, bool varianceReasonsSatisfied) => Transition(
         InventoryCountStatus.Completed,
         InventoryCountStatus.Closed,
         atUtc,
         CompletedAtUtc,
         () => ClosedAtUtc = atUtc,
-        new InventoryCountClosedDomainEvent(Id));
+        new InventoryCountClosedDomainEvent(Id),
+        varianceReasonsSatisfied);
 
     /// <summary>
     /// A2: the freeze policy is mutable only while the count is still Planned. Once Start has
@@ -238,11 +250,19 @@ public sealed class InventoryCount : Entity, IAuditableEntity
         DateTime atUtc,
         DateTime? earliestUtc,
         Action applyTimestamp,
-        IDomainEvent domainEvent)
+        IDomainEvent domainEvent,
+        bool varianceReasonsSatisfied)
     {
         if (Status != expected)
         {
             return Result.Failure(InventoryCountErrors.InvalidTransition(Id, Status, target));
+        }
+
+        // The transition is possible, so the variance precondition is the next thing to check:
+        // a wrong transition must keep reporting the transition error.
+        if (!varianceReasonsSatisfied)
+        {
+            return Result.Failure(InventoryCountErrors.VarianceReasonsRequired(Id));
         }
 
         if (earliestUtc is null || atUtc < earliestUtc.Value)

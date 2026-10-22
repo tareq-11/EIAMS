@@ -83,11 +83,11 @@ public sealed class StateMachineRegressionTests
         count.Status.ShouldBe(InventoryCountStatus.InProgress);
 
         // InProgress -> Completed
-        count.Complete(now.AddMinutes(30)).IsSuccess.ShouldBeTrue();
+        count.Complete(now.AddMinutes(30), true).IsSuccess.ShouldBeTrue();
         count.Status.ShouldBe(InventoryCountStatus.Completed);
 
         // Completed -> Closed
-        count.Close(now.AddHours(1)).IsSuccess.ShouldBeTrue();
+        count.Close(now.AddHours(1), true).IsSuccess.ShouldBeTrue();
         count.Status.ShouldBe(InventoryCountStatus.Closed);
 
         // Closed count cannot be Started again

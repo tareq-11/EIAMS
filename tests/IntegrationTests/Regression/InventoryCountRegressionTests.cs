@@ -65,13 +65,13 @@ public sealed class InventoryCountRegressionTests : BaseIntegrationTest
         await context.SaveChangesAsync();
 
         // 4. Stage 3: Complete Count
-        Result completeResult = count.Complete(now.AddMinutes(30));
+        Result completeResult = count.Complete(now.AddMinutes(30), true);
         completeResult.IsSuccess.ShouldBeTrue();
         count.Status.ShouldBe(InventoryCountStatus.Completed);
         await context.SaveChangesAsync();
 
         // 5. Stage 4: Close Count
-        Result closeResult = count.Close(now.AddHours(1));
+        Result closeResult = count.Close(now.AddHours(1), true);
         closeResult.IsSuccess.ShouldBeTrue();
         count.Status.ShouldBe(InventoryCountStatus.Closed);
         await context.SaveChangesAsync();

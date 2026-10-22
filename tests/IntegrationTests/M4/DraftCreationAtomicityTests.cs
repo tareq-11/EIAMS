@@ -144,9 +144,9 @@ public sealed class DraftCreationAtomicityTests : BaseIntegrationTest
 
         count.Start(now).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
-        count.Complete(now).IsSuccess.ShouldBeTrue();
+        count.Complete(now, true).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
-        count.Close(now).IsSuccess.ShouldBeTrue();
+        count.Close(now, true).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
         return count.Id;
     }

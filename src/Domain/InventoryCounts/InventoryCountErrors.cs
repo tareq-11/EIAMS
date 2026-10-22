@@ -40,7 +40,7 @@ public static class InventoryCountErrors
     public static Error AnotherCountInProgress(Guid warehouseId) => Error.Conflict("InventoryCounts.AnotherCountInProgress", "Another inventory count is already in progress for this warehouse.", new { warehouse_id = warehouseId });
     public static Error SnapshotEmpty(Guid countId) => Error.Problem("InventoryCounts.SnapshotEmpty", "The inventory count snapshot has no lines.", new { count_id = countId });
     public static Error ActualsIncomplete(Guid countId) => Error.Problem("InventoryCounts.ActualsIncomplete", "Every count line must have an actual quantity before completion.", new { count_id = countId });
-    public static Error VarianceReasonsRequired(Guid countId) => Error.Problem("InventoryCounts.VarianceReasonsRequired", "Every non-zero variance requires a reason before closing.", new { count_id = countId });
+    public static Error VarianceReasonsRequired(Guid countId) => Error.Problem("InventoryCounts.VarianceReasonsRequired", "Every non-zero variance requires a reason before the count is completed or closed.", new { count_id = countId });
     public static Error PostingBlocked(Guid countId, Guid warehouseId) => Error.Conflict("InventoryCounts.PostingBlocked", "Posting is blocked by an active hard-freeze inventory count.", new { count_id = countId, warehouse_id = warehouseId });
     public static readonly Error TimestampInvalid = Error.Problem("InventoryCounts.TimestampInvalid", "Inventory count transition timestamps must be chronological.");
 }

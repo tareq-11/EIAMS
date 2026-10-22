@@ -121,6 +121,43 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
             .StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    /// <summary>
+    /// F-04: the variance-reason gate must not mask the transition error. A count that cannot
+    /// be completed (here: aborted, with its unexplained variance line still in place) reports
+    /// INVALID_TRANSITION, not VARIANCE_REASONS_REQUIRED.
+    /// </summary>
+    [Fact]
+    public async Task Complete_ShouldReportTheTransitionError_WhenTheCountCannotBeCompleted()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        ContractSeed seed = await SeedCountableWarehouseAsync(userId);
+        await GrantCountPermissionsAsync(userId, seed.WarehouseId,
+            WellKnownDottedPermissions.CountViewId, WellKnownDottedPermissions.CountPlanId,
+            WellKnownDottedPermissions.CountEnterId, WellKnownDottedPermissions.CountCompleteId,
+            WellKnownDottedPermissions.CountCloseId, WellKnownDottedPermissions.CountAbortId);
+        Authenticate(tokens.AccessToken);
+        Guid countId = await PlanCountAsync(seed, "SoftFreeze", freezePolicyReason: null);
+        (await HttpClient.PostAsJsonAsync($"{CountRoute(countId)}/start", new { expectedRowVersion = 1 }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+        Guid lineId = await GetLineIdAsync(countId);
+        (await HttpClient.PutAsJsonAsync(
+            $"{CountRoute(countId)}/lines/{lineId}/actual",
+            new { actualQuantity = 7m, expectedRowVersion = 2 })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // The count is aborted while it still carries a variance line without a reason.
+        (await HttpClient.PostAsJsonAsync(
+            $"{CountRoute(countId)}/cancel",
+            new { expectedRowVersion = 3, reason = "Stock investigation suspended" }))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage refused = await HttpClient.PostAsJsonAsync(
+            $"{CountRoute(countId)}/complete", new { expectedRowVersion = 4 });
+        string refusedBody = await refused.Content.ReadAsStringAsync();
+        refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest, refusedBody);
+        refusedBody.ShouldContain("INVALID_TRANSITION");
+        refusedBody.ShouldNotContain("VARIANCE_REASONS_REQUIRED");
+    }
+
     [Fact]
     public async Task VarianceReason_ShouldBeAuthorisedByCountEnter_NotCountComplete()
     {

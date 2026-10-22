@@ -91,14 +91,12 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         // Every variance line must carry its reason before the count is COMPLETED (the
         // lifecycle table in docs/inventory-count/requirement-and-mechanism.md) and again
         // before it is CLOSED: a reason may still be cleared while the count is Completed,
-        // so Close keeps the same gate as a safety net.
-        if ((command.TargetStatus == InventoryCountStatus.Completed ||
-                command.TargetStatus == InventoryCountStatus.Closed) &&
-            await context.InventoryCountLines.AnyAsync(item => item.CountId == count.Id &&
-                item.Difference != 0 && item.VarianceReason == null, cancellationToken))
-        {
-            return Result.Failure(InventoryCountErrors.VarianceReasonsRequired(count.Id));
-        }
+        // so Close keeps the same gate as a safety net. The gate is enforced by the DOMAIN -
+        // the handler only reads the fact from the database and hands it over - and it
+        // applies to a transition that can actually happen, so a wrong transition keeps
+        // reporting the transition error.
+        bool varianceReasonsSatisfied = await VarianceReasonsSatisfiedAsync(
+            count, command.TargetStatus, cancellationToken);
 
         if (command.TargetStatus == InventoryCountStatus.InProgress)
         {
@@ -135,8 +133,8 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         Result result = command.TargetStatus switch
         {
             InventoryCountStatus.InProgress => count.Start(dateTimeProvider.UtcNow),
-            InventoryCountStatus.Completed => count.Complete(dateTimeProvider.UtcNow),
-            InventoryCountStatus.Closed => count.Close(dateTimeProvider.UtcNow),
+            InventoryCountStatus.Completed => count.Complete(dateTimeProvider.UtcNow, varianceReasonsSatisfied),
+            InventoryCountStatus.Closed => count.Close(dateTimeProvider.UtcNow, varianceReasonsSatisfied),
             InventoryCountStatus.Aborted => count.Abort(dateTimeProvider.UtcNow, command.Reason!),
             _ => Result.Failure(InventoryCountErrors.InvalidTransition(count.Id, count.Status, command.TargetStatus))
         };
@@ -164,6 +162,24 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
             return Result.Failure(InventoryCountErrors.AnotherCountInProgress(count.WarehouseId));
         }
         return Result.Success();
+    }
+
+    private async Task<bool> VarianceReasonsSatisfiedAsync(
+        InventoryCount count,
+        InventoryCountStatus targetStatus,
+        CancellationToken cancellationToken)
+    {
+        bool gateApplies =
+            targetStatus == InventoryCountStatus.Completed && count.Status == InventoryCountStatus.InProgress ||
+            targetStatus == InventoryCountStatus.Closed && count.Status == InventoryCountStatus.Completed;
+
+        if (!gateApplies)
+        {
+            return true;
+        }
+
+        return !await context.InventoryCountLines.AnyAsync(item => item.CountId == count.Id &&
+            item.Difference != 0 && item.VarianceReason == null, cancellationToken);
     }
 
     private async Task<Result<IReadOnlyCollection<InventoryCountLine>>> BuildMembershipAsync(

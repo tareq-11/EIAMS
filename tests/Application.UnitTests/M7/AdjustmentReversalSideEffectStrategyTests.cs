@@ -78,8 +78,8 @@ public sealed class AdjustmentReversalSideEffectStrategyTests : BaseHandlerTest
             InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, PostedAtUtc, "Unplanned audit sweep").Value;
         context.InventoryCounts.Add(count);
         count.Start(PostedAtUtc).IsSuccess.ShouldBeTrue();
-        count.Complete(PostedAtUtc).IsSuccess.ShouldBeTrue();
-        count.Close(PostedAtUtc).IsSuccess.ShouldBeTrue();
+        count.Complete(PostedAtUtc, true).IsSuccess.ShouldBeTrue();
+        count.Close(PostedAtUtc, true).IsSuccess.ShouldBeTrue();
         return countId;
     }
 

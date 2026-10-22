@@ -1436,9 +1436,9 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await dbContext.SaveChangesAsync();
         count.Start(now).IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
-        count.Complete(now).IsSuccess.ShouldBeTrue();
+        count.Complete(now, true).IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
-        count.Close(now).IsSuccess.ShouldBeTrue();
+        count.Close(now, true).IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
         return count.Id;
     }
@@ -1460,9 +1460,9 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
         await dbContext.SaveChangesAsync();
         count.Start(now).IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
-        count.Complete(now).IsSuccess.ShouldBeTrue();
+        count.Complete(now, true).IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
-        count.Close(now).IsSuccess.ShouldBeTrue();
+        count.Close(now, true).IsSuccess.ShouldBeTrue();
         await dbContext.SaveChangesAsync();
         return count.Id;
     }

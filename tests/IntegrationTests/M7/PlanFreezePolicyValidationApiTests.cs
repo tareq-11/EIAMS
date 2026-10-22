@@ -166,7 +166,8 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
     /// <summary>
     /// X3: the count request bodies are closed contracts. An unknown top-level key is
     /// answered with the house's validation envelope (400 REQUEST_VALIDATION_FAILED) and
-    /// no count row is written.
+    /// no count row is written. The payload is otherwise valid, so the refusal can only
+    /// come from the unknown key - and the envelope names it.
     /// </summary>
     [Fact]
     public async Task Plan_ShouldReject_AnUnknownBodyKey()
@@ -179,17 +180,14 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         HttpResponseMessage response = await HttpClient.PostAsJsonAsync("inventory-counts", new
         {
             warehouseId = seed.WarehouseId,
-            countType = "Surprise",
+            countType = "Scheduled",
             scopeType = "SelectedMaterials",
             materialIds = new[] { seed.MaterialId },
             freezePolicy = "SoftFreeze",
             notes = "an unknown key"
         });
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
-        using JsonDocument body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync());
-        body.RootElement.GetProperty("error").GetProperty("code").GetString()
-            .ShouldBe("REQUEST_VALIDATION_FAILED");
+        await AssertUnknownKeyRejectedAsync(response, "notes");
 
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -211,7 +209,7 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         string payload = JsonSerializer.Serialize(new
         {
             warehouseId = seed.WarehouseId,
-            countType = "Surprise",
+            countType = "Scheduled",
             scopeType = "SelectedMaterials",
             materialIds = new[] { seed.MaterialId },
             freezePolicy = "SoftFreeze",
@@ -222,9 +220,8 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         using HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content };
         HttpResponseMessage response = await HttpClient.SendAsync(request);
-        string body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
-        body.ShouldContain("REQUEST_VALIDATION_FAILED");
+
+        await AssertUnknownKeyRejectedAsync(response, "notes");
     }
 
     /// <summary>
@@ -241,7 +238,7 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         string payload = JsonSerializer.Serialize(new
         {
             warehouseId = seed.WarehouseId,
-            countType = "Surprise",
+            countType = "Scheduled",
             scopeType = "SelectedMaterials",
             materialIds = new[] { seed.MaterialId },
             freezePolicy = "SoftFreeze",
@@ -250,9 +247,55 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         using var content = new StringContent(payload, System.Text.Encoding.UTF8, "text/plain");
         using HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content };
         HttpResponseMessage response = await HttpClient.SendAsync(request);
-        string body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
-        body.ShouldContain("REQUEST_VALIDATION_FAILED");
+
+        await AssertUnknownKeyRejectedAsync(response, "notes");
+    }
+
+    /// <summary>
+    /// F-05: the filter inspects a bounded part of the body. A body above that cap is refused
+    /// with the validation envelope instead of being materialised, with a known length and
+    /// without one.
+    /// </summary>
+    [Fact]
+    public async Task Plan_ShouldReject_ABodyLargerThanTheInspectedLimit()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        FreezeSeed seed = await SeedAsync();
+        await GrantPlanPermissionAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        string payload = JsonSerializer.Serialize(new
+        {
+            warehouseId = seed.WarehouseId,
+            countType = "Scheduled",
+            scopeType = "SelectedMaterials",
+            materialIds = new[] { seed.MaterialId },
+            freezePolicy = "SoftFreeze",
+            notes = new string('x', 2 * 1024 * 1024)
+        });
+        byte[] bytes = System.Text.Encoding.UTF8.GetBytes(payload);
+
+        using (var content = new StringContent(payload, System.Text.Encoding.UTF8, "application/json"))
+        using (HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content })
+        {
+            HttpResponseMessage response = await HttpClient.SendAsync(request);
+            string body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+            body.ShouldContain("exceeds");
+            body.ShouldNotContain("not recognized");
+        }
+
+        using (var content = new StreamContent(new MemoryStream(bytes)))
+        {
+            content.Headers.ContentLength = null;
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+            using HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content };
+            HttpResponseMessage response = await HttpClient.SendAsync(request);
+            string body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+            body.ShouldContain("exceeds");
+            body.ShouldNotContain("not recognized");
+        }
     }
 
     /// <summary>
@@ -273,6 +316,25 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         string body = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
         body.ShouldNotContain("non-empty request body");
+    }
+
+    /// <summary>
+    /// The refusal must name the offending key, so the assertion cannot pass on the status
+    /// code alone.
+    /// </summary>
+    private static async Task AssertUnknownKeyRejectedAsync(HttpResponseMessage response, string key)
+    {
+        string body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+        using var document = JsonDocument.Parse(body);
+        JsonElement error = document.RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe("REQUEST_VALIDATION_FAILED");
+        string[] messages = error.GetProperty("details").GetProperty("body")
+            .EnumerateArray()
+            .Select(message => message.GetString() ?? string.Empty)
+            .ToArray();
+        messages.ShouldHaveSingleItem();
+        messages[0].ShouldContain(key);
     }
 
     private async Task AssertValidationErrorAsync(

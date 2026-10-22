@@ -28,7 +28,7 @@ public sealed class SetInventoryCountVarianceReasonCommandHandlerTests : BaseHan
         line.RecordActual(1m);
         if (status == InventoryCountStatus.Completed)
         {
-            count.Complete(nowUtc.AddSeconds(2));
+            count.Complete(nowUtc.AddSeconds(2), true);
         }
         context.InventoryCounts.Add(count);
         context.InventoryCountLines.Add(line);
