@@ -35,6 +35,12 @@ internal sealed class CreateDisposalCommandHandler(
             return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
         }
 
+        // D-ADJ-01 (rule R8): a Disposal adjustment carries exactly one asset-backed line.
+        if (command.AssetIds.Count != 1)
+        {
+            return Result.Failure<Guid>(DisposalErrors.SingleAssetRequired(command.AssetIds.Count));
+        }
+
         return await transaction.ExecuteAsync(
             ct => CreateInTransactionAsync(command, ct), cancellationToken);
     }
