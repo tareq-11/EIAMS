@@ -198,8 +198,13 @@ internal sealed class AssetPostingSelectionService(
     /// <summary>
     /// Locks and validates the assets a Transfer moves out of the source warehouse (G-2). Eligibility
     /// is the asset's DERIVED status read from the <c>v_asset_current_status</c> view - InStock is the
-    /// only state a Transfer may move - which is what lets an asset that was itself transferred
-    /// earlier (latest movement <c>Transferred</c>) be selected again.
+    /// only state a Transfer may move.
+    /// <para>
+    /// R11 (decision D-RAE-01) defers individual asset transfer to v2, so in v1 a Transfer may not
+    /// carry an Asset line at all: the submission validation refuses it before posting, and no
+    /// <c>Transferred</c> movement can be written. This path is therefore unreachable in v1 and stays
+    /// only as the v2 groundwork.
+    /// </para>
     /// </summary>
     public async Task<Result<IReadOnlyList<Asset>>> LockAndValidateForTransferAsync(
         WarehouseDocument document,

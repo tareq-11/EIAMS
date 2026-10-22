@@ -1,9 +1,6 @@
 using Application.Abstractions.Assets;
-using Application.Abstractions.Authentication;
-using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Policies;
-using Application.DocumentLineAssetSelections.Add;
 using Application.TransferInfos;
 using Application.UnitTests.Abstractions;
 using Domain.Assets;
@@ -22,9 +19,14 @@ using Shouldly;
 namespace Application.UnitTests.M6;
 
 /// <summary>
-/// G-2 focused coverage for transferring EXISTING assets: the posting selection service, the
-/// add-selection handler, and the submit validator must all accept a Transfer of an InStock asset in
-/// the source warehouse and reject anything else, using the SAME derived-status predicate.
+/// Coverage for the Transfer asset-selection path of the posting strategy: a Transfer may only move
+/// an asset that is InStock in the source warehouse, judged by the DERIVED status read from the
+/// <c>v_asset_current_status</c> view.
+/// <para>
+/// R11 (decision D-RAE-01) defers individual asset transfer to v2, so the selection itself is refused
+/// upstream (see <see cref="TransferAssetLineRefusalTests"/>). The posting-service assertions below
+/// therefore describe the path v2 will use; they are kept until the v2 cleanup removes it.
+/// </para>
 /// </summary>
 public sealed class TransferAssetSelectionTests : BaseHandlerTest
 {
@@ -109,111 +111,6 @@ public sealed class TransferAssetSelectionTests : BaseHandlerTest
     }
 
     [Fact]
-    public async Task AddSelection_Should_PersistTransferSelection_WhenAssetInStockAtSource()
-    {
-        await using TestDbContext context = CreateDbContext();
-        (WarehouseDocument document, DocumentLine line) = CreateTransferDocument(context, lineQuantity: 1m);
-        Asset asset = CreateAsset(line.MaterialId, document.WarehouseId);
-        context.Add(asset);
-        context.AssetCurrentStatuses.Add(CreateStatus(asset, AssetCurrentStatus.InStock));
-        await context.SaveChangesAsync();
-        var command = new AddDocumentLineAssetSelectionCommand(document.Id, line.Id, asset.Id, document.RowVersion);
-
-        Result<Guid> result = await CreateAddHandler(context).Handle(command, CancellationToken.None);
-
-        result.IsSuccess.ShouldBeTrue();
-        DocumentLineAssetSelection selection = await context.DocumentLineAssetSelections.SingleAsync();
-        selection.AssetId.ShouldBe(asset.Id);
-        (await context.WarehouseDocuments.SingleAsync(item => item.Id == document.Id)).RowVersion.ShouldBe(2);
-    }
-
-    [Fact]
-    public async Task AddSelection_Should_RejectTransfer_WhenAssetIsNotInStock()
-    {
-        await using TestDbContext context = CreateDbContext();
-        (WarehouseDocument document, DocumentLine line) = CreateTransferDocument(context, lineQuantity: 1m);
-        Asset asset = CreateAsset(line.MaterialId, document.WarehouseId);
-        context.Add(asset);
-        context.AssetCurrentStatuses.Add(CreateStatus(asset, AssetCurrentStatus.Issued));
-        await context.SaveChangesAsync();
-        var command = new AddDocumentLineAssetSelectionCommand(document.Id, line.Id, asset.Id, document.RowVersion);
-
-        Result<Guid> result = await CreateAddHandler(context).Handle(command, CancellationToken.None);
-
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("DocumentLineAssetSelections.AssetNotInStock");
-        (await context.DocumentLineAssetSelections.CountAsync()).ShouldBe(0);
-    }
-
-    [Fact]
-    public async Task AddSelection_Should_RejectTransfer_WhenAssetIsInAnotherWarehouse()
-    {
-        await using TestDbContext context = CreateDbContext();
-        (WarehouseDocument document, DocumentLine line) = CreateTransferDocument(context, lineQuantity: 1m);
-        Asset asset = CreateAsset(line.MaterialId, Guid.NewGuid());
-        context.Add(asset);
-        context.AssetCurrentStatuses.Add(CreateStatus(asset, AssetCurrentStatus.InStock));
-        await context.SaveChangesAsync();
-        var command = new AddDocumentLineAssetSelectionCommand(document.Id, line.Id, asset.Id, document.RowVersion);
-
-        Result<Guid> result = await CreateAddHandler(context).Handle(command, CancellationToken.None);
-
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("DocumentLineAssetSelections.AssetNotInSourceWarehouse");
-    }
-
-    [Fact]
-    public async Task Submit_Should_Pass_WhenTransferAssetSelectionsAreCompleteAndInStock()
-    {
-        await using TestDbContext context = CreateDbContext();
-        (WarehouseDocument document, DocumentLine line) = CreateTransferDocument(context, lineQuantity: 1m);
-        Asset asset = CreateAsset(line.MaterialId, document.WarehouseId);
-        context.Add(asset);
-        context.AssetCurrentStatuses.Add(CreateStatus(asset, AssetCurrentStatus.InStock));
-        context.DocumentLineAssetSelections.Add(
-            DocumentLineAssetSelection.Create(Guid.NewGuid(), document.Id, line.Id, asset.Id).Value);
-        await context.SaveChangesAsync();
-
-        Result result = await CreateSubmitValidator(context)
-            .ValidateAsync(document, [line], CancellationToken.None);
-
-        result.IsSuccess.ShouldBeTrue();
-    }
-
-    [Fact]
-    public async Task Submit_Should_Reject_WhenAssetSelectionIsMissing()
-    {
-        await using TestDbContext context = CreateDbContext();
-        (WarehouseDocument document, DocumentLine line) = CreateTransferDocument(context, lineQuantity: 1m);
-        await context.SaveChangesAsync();
-
-        Result result = await CreateSubmitValidator(context)
-            .ValidateAsync(document, [line], CancellationToken.None);
-
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("DocumentLineAssetSelections.CountMismatch");
-    }
-
-    [Fact]
-    public async Task Submit_Should_Reject_WhenSelectedAssetIsNotInStock()
-    {
-        await using TestDbContext context = CreateDbContext();
-        (WarehouseDocument document, DocumentLine line) = CreateTransferDocument(context, lineQuantity: 1m);
-        Asset asset = CreateAsset(line.MaterialId, document.WarehouseId);
-        context.Add(asset);
-        context.AssetCurrentStatuses.Add(CreateStatus(asset, AssetCurrentStatus.Disposed));
-        context.DocumentLineAssetSelections.Add(
-            DocumentLineAssetSelection.Create(Guid.NewGuid(), document.Id, line.Id, asset.Id).Value);
-        await context.SaveChangesAsync();
-
-        Result result = await CreateSubmitValidator(context)
-            .ValidateAsync(document, [line], CancellationToken.None);
-
-        result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("DocumentLineAssetSelections.AssetNotInStock");
-    }
-
-    [Fact]
     public async Task Submit_Should_Pass_ForConsumableTransferWithoutSelections()
     {
         // Regression guard: a consumable Transfer carries no asset lines and must stay unaffected.
@@ -273,18 +170,6 @@ public sealed class TransferAssetSelectionTests : BaseHandlerTest
         assetKeyLock.AcquireAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         return new AssetPostingSelectionService(context, assetKeyLock);
-    }
-
-    private static AddDocumentLineAssetSelectionCommandHandler CreateAddHandler(TestDbContext context)
-    {
-        IUserContext userContext = Substitute.For<IUserContext>();
-        userContext.UserId.Returns(Guid.NewGuid());
-        IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
-        authorization.HasPermissionInScopeAsync(
-                Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<ScopeType>(), Arg.Any<Guid?>(), Arg.Any<CancellationToken>())
-            .Returns(true);
-        return new AddDocumentLineAssetSelectionCommandHandler(
-            context, userContext, authorization, Substitute.For<IDatabaseExceptionClassifier>());
     }
 
     private static TransferSubmissionValidator CreateSubmitValidator(TestDbContext context)
