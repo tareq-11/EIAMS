@@ -337,8 +337,11 @@ public sealed class DurableCustodyIntegrationTests : BaseIntegrationTest
             transferRequest);
 
         // Assert
+        // B11: an allocation outside the caller's warehouse scope is masked as "not found", so it is
+        // indistinguishable from an allocation that does not exist.
         string errorContent = await response.Content.ReadAsStringAsync();
-        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, errorContent);
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound, errorContent);
+        errorContent.ShouldContain("DURABLE_CUSTODY_ALLOCATION_NOT_FOUND");
 
         using (IServiceScope scope = factory.Services.CreateScope())
         {

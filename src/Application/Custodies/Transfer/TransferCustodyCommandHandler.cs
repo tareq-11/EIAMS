@@ -54,9 +54,21 @@ internal sealed class TransferCustodyCommandHandler(
 
         if (!authorized)
         {
-            return Result.Failure(Error.Forbidden(
-                "Custodies.Unauthorized",
-                "You do not have permission to transfer custody."));
+            // A resource outside the caller's scope must be indistinguishable from a resource that
+            // does not exist, so the scope failure is masked with the very same not-found error the
+            // row lookup below answers for a missing id.
+            return command.SubjectType switch
+            {
+                CustodySubjectType.Asset =>
+                    Result.Failure(CustodyErrors.NotFound(command.CustodyId)),
+                CustodySubjectType.TrackedUnit =>
+                    Result.Failure(TrackedMaterialUnitErrors.NotFound(command.CustodyId)),
+                CustodySubjectType.MaterialQuantity =>
+                    Result.Failure(DurableCustodyAllocationErrors.NotFound(command.CustodyId)),
+                _ => Result.Failure(Error.Forbidden(
+                    "Custodies.Unauthorized",
+                    "You do not have permission to transfer custody."))
+            };
         }
 
         Result<CounterpartResolution> resolutionResult = await counterpartResolver.ValidateForWriteAsync(
