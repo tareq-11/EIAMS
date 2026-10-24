@@ -10,8 +10,13 @@ public sealed class ReceivingInfo : Entity, IAuditableEntity
 
     /// <summary>The entity ID is also the parent WarehouseDocument ID.</summary>
     public string SupplierRef { get; private set; }
-    /// <summary>The selected master ExternalParty. Null only for legacy/imported rows.</summary>
+    /// <summary>
+    /// Legacy link to <c>external_parties</c>. NULL for V1 free-text writes; never
+    /// written by the V1 write path and kept only so pre-V1 rows retain their supplier.
+    /// </summary>
+#pragma warning disable S1144 // EF reads and writes this legacy column; no V1 code path sets it.
     public Guid? SupplierPartyId { get; private set; }
+#pragma warning restore S1144
     public string? SupplierInvoiceRef { get; private set; }
     public ReceivingType ReceivingType { get; private set; }
 
@@ -24,8 +29,7 @@ public sealed class ReceivingInfo : Entity, IAuditableEntity
         Guid documentId,
         string supplierRef,
         string? supplierInvoiceRef,
-        ReceivingType receivingType,
-        Guid? supplierPartyId = null)
+        ReceivingType receivingType)
     {
         Result<(string SupplierRef, string? InvoiceRef)> validation = Validate(
             supplierRef,
@@ -41,7 +45,6 @@ public sealed class ReceivingInfo : Entity, IAuditableEntity
         {
             Id = documentId,
             SupplierRef = validation.Value.SupplierRef,
-            SupplierPartyId = supplierPartyId,
             SupplierInvoiceRef = validation.Value.InvoiceRef,
             ReceivingType = receivingType
         };
@@ -51,7 +54,7 @@ public sealed class ReceivingInfo : Entity, IAuditableEntity
         return info;
     }
 
-    public Result Update(string supplierRef, string? supplierInvoiceRef, ReceivingType receivingType, Guid? supplierPartyId = null)
+    public Result Update(string supplierRef, string? supplierInvoiceRef, ReceivingType receivingType)
     {
         Result<(string SupplierRef, string? InvoiceRef)> validation = Validate(
             supplierRef,
@@ -65,14 +68,12 @@ public sealed class ReceivingInfo : Entity, IAuditableEntity
 
         if (SupplierRef == validation.Value.SupplierRef &&
             SupplierInvoiceRef == validation.Value.InvoiceRef &&
-            ReceivingType == receivingType &&
-            SupplierPartyId == supplierPartyId)
+            ReceivingType == receivingType)
         {
             return Result.Success();
         }
 
         SupplierRef = validation.Value.SupplierRef;
-        SupplierPartyId = supplierPartyId;
         SupplierInvoiceRef = validation.Value.InvoiceRef;
         ReceivingType = receivingType;
 

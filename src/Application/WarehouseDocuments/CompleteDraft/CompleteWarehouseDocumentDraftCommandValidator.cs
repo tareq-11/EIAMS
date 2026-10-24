@@ -58,7 +58,7 @@ internal sealed class CompleteWarehouseDocumentDraftCommandValidator
         });
         When(command => command.ReceivingInfo is not null, () =>
         {
-            RuleFor(command => command.ReceivingInfo!.SupplierPartyId).NotEmpty();
+            RuleFor(command => command.ReceivingInfo!.SupplierRef).NotEmpty().MaximumLength(200);
             RuleFor(command => command.ReceivingInfo!.SupplierInvoiceRef).MaximumLength(100);
         });
         When(command => command.IssueTo is not null, () =>

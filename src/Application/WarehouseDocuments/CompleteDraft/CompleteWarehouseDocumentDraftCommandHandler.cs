@@ -390,7 +390,7 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
         DocumentType.Receiving => await upsertReceivingInfoHandler.Handle(
             new UpsertReceivingInfoCommand(
                 documentId,
-                command.ReceivingInfo!.SupplierPartyId,
+                command.ReceivingInfo!.SupplierRef,
                 command.ReceivingInfo.SupplierInvoiceRef,
                 ReceivingType.Supplier,
                 expectedRowVersion),

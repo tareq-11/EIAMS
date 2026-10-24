@@ -23,6 +23,7 @@ public sealed class GetMaterialsController(IQueryHandler<GetMaterialsQuery, Page
         [FromQuery] Guid? familyId,
         [FromQuery] Guid? materialDomainId,
         [FromQuery] MaterialStatus? status,
+        [FromQuery] string? search,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {
@@ -31,7 +32,8 @@ public sealed class GetMaterialsController(IQueryHandler<GetMaterialsQuery, Page
             materialDomainId,
             status,
             pagination.Page,
-            pagination.PageSize);
+            pagination.PageSize,
+            search);
 
         Result<PagedResult<MaterialResponse>> result = await handler.Handle(query, cancellationToken);
 

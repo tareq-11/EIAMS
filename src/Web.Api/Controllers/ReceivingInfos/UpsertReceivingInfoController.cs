@@ -15,7 +15,7 @@ public sealed class UpsertReceivingInfoController(ICommandHandler<UpsertReceivin
     : ControllerBase
 {
     public sealed record RequestBody(
-        [property: JsonRequired] Guid SupplierPartyId,
+        [property: JsonRequired] string SupplierRef,
         string? SupplierInvoiceRef,
         [property: JsonRequired] ReceivingType ReceivingType,
         [property: JsonRequired] int ExpectedRowVersion);
@@ -35,7 +35,7 @@ public sealed class UpsertReceivingInfoController(ICommandHandler<UpsertReceivin
     {
         var command = new UpsertReceivingInfoCommand(
             documentId,
-            request.SupplierPartyId,
+            request.SupplierRef,
             request.SupplierInvoiceRef,
             request.ReceivingType,
             request.ExpectedRowVersion);

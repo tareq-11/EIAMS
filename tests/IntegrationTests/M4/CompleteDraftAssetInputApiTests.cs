@@ -7,7 +7,6 @@ using Domain.AuditLogs;
 using Domain.Common;
 using Domain.DocumentAttachments;
 using Domain.DocumentLines;
-using Domain.ExternalParties;
 using Domain.MaterialCategories;
 using Domain.MaterialDomains;
 using Domain.MaterialFamilies;
@@ -73,7 +72,7 @@ public sealed class CompleteDraftAssetInputApiTests : BaseIntegrationTest
                     }
                 }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
@@ -126,7 +125,7 @@ public sealed class CompleteDraftAssetInputApiTests : BaseIntegrationTest
                     }
                 }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         });
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         using JsonDocument body = await ReadJsonAsync(response);
@@ -219,16 +218,14 @@ public sealed class CompleteDraftAssetInputApiTests : BaseIntegrationTest
         context.Materials.Add(Material.Create(
             assetMaterialId, familyId, unitId, $"B1 asset {suffix}", null, $"B1M{suffix}",
             MaterialKind.Asset, TrackingType.Serial, false, null));
-        var supplier = ExternalParty.Create(
-            Guid.NewGuid(), $"B1 supplier {suffix}", $"B1SUP{suffix}", null, null);
-        context.ExternalParties.Add(supplier);
+        string supplierName = $"B1 supplier {suffix}";
         var capability = WarehouseCapability.Create(Guid.NewGuid(), warehouseId, domainId);
         context.WarehouseCapabilities.Add(capability);
         context.WarehouseCapabilityOperations.Add(
             WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Receiving));
         await context.SaveChangesAsync();
 
-        return new AssetInputSeed(warehouseId, unitId, assetMaterialId, supplier.Id);
+        return new AssetInputSeed(warehouseId, unitId, assetMaterialId, supplierName);
     }
 
     private async Task GrantDocumentPermissionsAsync(Guid userId, Guid warehouseId)
@@ -255,5 +252,5 @@ public sealed class CompleteDraftAssetInputApiTests : BaseIntegrationTest
         Guid WarehouseId,
         Guid UnitId,
         Guid AssetMaterialId,
-        Guid SupplierId);
+        string SupplierName);
 }

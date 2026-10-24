@@ -3,7 +3,6 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Domain.Common;
-using Domain.ExternalParties;
 using Domain.ReceivingInfos;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
@@ -63,13 +62,6 @@ internal sealed class UpsertReceivingInfoCommandHandler(
             return Result.Failure(ReceivingInfoErrors.WrongDocumentType(document.Id));
         }
 
-        ExternalParty? supplier = await context.ExternalParties.AsNoTracking()
-            .SingleOrDefaultAsync(item => item.Id == command.SupplierPartyId, cancellationToken);
-        if (supplier is null || supplier.Status != Status.Active)
-        {
-            return Result.Failure(ReceivingInfoErrors.SupplierPartyNotFound);
-        }
-
         ReceivingInfo? info = await context.ReceivingInfos
             .SingleOrDefaultAsync(item => item.Id == document.Id, cancellationToken);
 
@@ -80,10 +72,9 @@ internal sealed class UpsertReceivingInfoCommandHandler(
         {
             Result<ReceivingInfo> createResult = ReceivingInfo.Create(
                 document.Id,
-                supplier.Code ?? supplier.NameAr,
+                command.SupplierRef,
                 command.SupplierInvoiceRef,
-                ReceivingType.Supplier,
-                supplier.Id);
+                ReceivingType.Supplier);
 
             if (createResult.IsFailure)
             {
@@ -96,21 +87,19 @@ internal sealed class UpsertReceivingInfoCommandHandler(
         }
         else
         {
-            string normalizedSupplierRef = supplier.Code ?? supplier.NameAr;
+            string normalizedSupplierRef = command.SupplierRef?.Trim() ?? string.Empty;
             string? normalizedInvoiceRef = string.IsNullOrWhiteSpace(command.SupplierInvoiceRef)
                 ? null
                 : command.SupplierInvoiceRef.Trim();
 
             hasChanges = info.SupplierRef != normalizedSupplierRef ||
                 info.SupplierInvoiceRef != normalizedInvoiceRef ||
-                info.ReceivingType != ReceivingType.Supplier ||
-                info.SupplierPartyId != supplier.Id;
+                info.ReceivingType != ReceivingType.Supplier;
 
             infoResult = info.Update(
                 normalizedSupplierRef,
                 command.SupplierInvoiceRef,
-                ReceivingType.Supplier,
-                supplier.Id);
+                ReceivingType.Supplier);
         }
 
         if (infoResult.IsFailure)

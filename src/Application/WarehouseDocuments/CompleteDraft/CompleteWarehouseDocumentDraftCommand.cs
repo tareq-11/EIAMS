@@ -44,7 +44,7 @@ public sealed record CompleteWarehouseDocumentDraftLine(
 public sealed record AssetInput(string? AssetNumber, string? SerialNumber);
 
 public sealed record ReceivingDraftDetails(
-    [property: JsonRequired] Guid SupplierPartyId,
+    [property: JsonRequired] string SupplierRef,
     string? SupplierInvoiceRef);
 
 public sealed record IssueDraftDetails(

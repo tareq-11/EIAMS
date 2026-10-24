@@ -66,7 +66,7 @@ public sealed class CompleteWarehouseDocumentDraftAssetSelectionTests
             documentType,
             [line],
             ReceivingInfo: documentType == DocumentType.Receiving
-                ? new ReceivingDraftDetails(Guid.NewGuid(), null)
+                ? new ReceivingDraftDetails("Supplier A", null)
                 : null,
             IssueTo: documentType == DocumentType.Issue
                 ? new IssueDraftDetails(PartyType.Employee, Guid.NewGuid(), "Reason")

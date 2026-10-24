@@ -2,8 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Domain.Common;
-using Domain.ExternalParties;
 using Domain.Organizations;
+using Domain.ReceivingInfos;
 using Domain.Sites;
 using Domain.UserRoleScopes;
 using Domain.WarehouseDocuments;
@@ -11,6 +11,7 @@ using Domain.Warehouses;
 using Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using SharedKernel;
 
 namespace IntegrationTests.M4;
 
@@ -105,23 +106,19 @@ public sealed class ReceivingInfoApiTests : BaseIntegrationTest
     }
 
     [Fact]
-    public async Task UpsertReceivingInfo_Should_RejectInternalSiteAsSupplier()
+    public async Task UpsertReceivingInfo_Should_RejectBlankSupplierRef()
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         Guid documentId = await SeedDocumentAsync(DocumentType.Receiving, submitted: false);
         Guid warehouseId = await GetDocumentWarehouseAsync(documentId);
-        Guid siteId = await GetDocumentSiteAsync(warehouseId);
         await GrantEnterpriseAdministratorAsync(userId, warehouseId);
         Authenticate(tokens.AccessToken);
 
         HttpResponseMessage response = await HttpClient.PutAsJsonAsync(
             $"warehouse-documents/{documentId}/receiving-info",
-            new { supplierPartyId = siteId, supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 1 });
+            new { supplierRef = "   ", supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 1 });
 
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        using JsonDocument body = await ReadJsonAsync(response);
-        body.RootElement.GetProperty("error").GetProperty("code").GetString()
-            .ShouldBe("RECEIVING_INFO_SUPPLIER_PARTY_NOT_FOUND");
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await context.ReceivingInfos.AnyAsync(info => info.Id == documentId)).ShouldBeFalse();
@@ -130,71 +127,47 @@ public sealed class ReceivingInfoApiTests : BaseIntegrationTest
     }
 
     [Fact]
-    public async Task UpsertReceivingInfo_Should_RejectInactiveExternalSupplier()
+    public async Task UpsertReceivingInfo_Should_RejectTheLegacySupplierPartyIdBody()
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         Guid documentId = await SeedDocumentAsync(DocumentType.Receiving, submitted: false);
         Guid warehouseId = await GetDocumentWarehouseAsync(documentId);
-        Guid supplierId = await CreateSupplierAsync();
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
-        {
-            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            ExternalParty supplier = await context.ExternalParties.SingleAsync(item => item.Id == supplierId);
-            supplier.SetStatus(Status.Inactive);
-            await context.SaveChangesAsync();
-        }
         await GrantEnterpriseAdministratorAsync(userId, warehouseId);
         Authenticate(tokens.AccessToken);
 
         HttpResponseMessage response = await HttpClient.PutAsJsonAsync(
             $"warehouse-documents/{documentId}/receiving-info",
-            new { supplierPartyId = supplierId, supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 1 });
+            new { supplierPartyId = Guid.NewGuid(), supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 1 });
 
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         await using AsyncServiceScope verifyScope = factory.Services.CreateAsyncScope();
         ApplicationDbContext verifyContext = verifyScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await verifyContext.ReceivingInfos.AnyAsync(info => info.Id == documentId)).ShouldBeFalse();
     }
 
     [Fact]
-    public async Task ReceivingSupplierRef_ShouldRemainASnapshotUntilReceivingInfoIsExplicitlyUpdated()
+    public async Task ReceivingSupplierRef_ShouldStoreTheTypedSupplierNameUntilItIsExplicitlyUpdated()
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         Guid documentId = await SeedDocumentAsync(DocumentType.Receiving, submitted: false);
         Guid warehouseId = await GetDocumentWarehouseAsync(documentId);
-        Guid supplierId = await CreateSupplierAsync();
-        string originalCode;
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
-        {
-            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            originalCode = await context.ExternalParties.Where(item => item.Id == supplierId)
-                .Select(item => item.Code!).SingleAsync();
-        }
         await GrantEnterpriseAdministratorAsync(userId, warehouseId);
         Authenticate(tokens.AccessToken);
 
         HttpResponseMessage initialUpsert = await HttpClient.PutAsJsonAsync(
             $"warehouse-documents/{documentId}/receiving-info",
-            new { supplierPartyId = supplierId, supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 1 });
+            new { supplierRef = "  شركة الأثاث للتوريدات  ", supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 1 });
         initialUpsert.EnsureSuccessStatusCode();
 
-        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
-        {
-            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            ExternalParty supplier = await context.ExternalParties.SingleAsync(item => item.Id == supplierId);
-            supplier.UpdateDetails("Updated supplier", "SUP-UPDATED", null, null);
-            await context.SaveChangesAsync();
-        }
-
-        HttpResponseMessage readAfterCatalogChange = await HttpClient.GetAsync($"warehouse-documents/{documentId}");
-        readAfterCatalogChange.EnsureSuccessStatusCode();
-        using JsonDocument oldSnapshotBody = await ReadJsonAsync(readAfterCatalogChange);
-        oldSnapshotBody.RootElement.GetProperty("data").GetProperty("receivingInfo")
-            .GetProperty("supplierRef").GetString().ShouldBe(originalCode);
+        HttpResponseMessage readAfterInsert = await HttpClient.GetAsync($"warehouse-documents/{documentId}");
+        readAfterInsert.EnsureSuccessStatusCode();
+        using JsonDocument insertedBody = await ReadJsonAsync(readAfterInsert);
+        insertedBody.RootElement.GetProperty("data").GetProperty("receivingInfo")
+            .GetProperty("supplierRef").GetString().ShouldBe("شركة الأثاث للتوريدات");
 
         HttpResponseMessage refreshedUpsert = await HttpClient.PutAsJsonAsync(
             $"warehouse-documents/{documentId}/receiving-info",
-            new { supplierPartyId = supplierId, supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 2 });
+            new { supplierRef = "SUP-UPDATED", supplierInvoiceRef = "INV-1", receivingType = "Supplier", expectedRowVersion = 2 });
         refreshedUpsert.EnsureSuccessStatusCode();
 
         HttpResponseMessage readAfterExplicitUpdate = await HttpClient.GetAsync($"warehouse-documents/{documentId}");
@@ -202,6 +175,37 @@ public sealed class ReceivingInfoApiTests : BaseIntegrationTest
         using JsonDocument newSnapshotBody = await ReadJsonAsync(readAfterExplicitUpdate);
         newSnapshotBody.RootElement.GetProperty("data").GetProperty("receivingInfo")
             .GetProperty("supplierRef").GetString().ShouldBe("SUP-UPDATED");
+    }
+
+    [Fact]
+    public async Task SupplierSuggestions_ShouldReturnDistinctScopedNamesAndIgnoreCase()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        Guid documentId = await SeedDocumentAsync(DocumentType.Receiving, submitted: false);
+        Guid warehouseId = await GetDocumentWarehouseAsync(documentId);
+        Guid outOfScopeDocumentId = await SeedDocumentAsync(DocumentType.Receiving, submitted: false);
+        await GrantEnterpriseAdministratorAsync(userId, warehouseId);
+        Authenticate(tokens.AccessToken);
+
+        await PutReceivingInfoAsync(documentId, expectedRowVersion: 1);
+        await SeedReceivingInfoDocumentAsync(warehouseId, "SUP-ACME");
+        await SeedReceivingInfoDocumentAsync(warehouseId, "شركة الأثاث للتوريدات");
+        await SeedReceivingInfoDocumentAsync(
+            await GetDocumentWarehouseAsync(outOfScopeDocumentId), "SUP-OUTSIDE");
+
+        using JsonDocument latinBody = await ReadJsonAsync(
+            await HttpClient.GetAsync("receiving-infos/suppliers?search=sup-acme"));
+        latinBody.RootElement.GetProperty("data").EnumerateArray()
+            .Select(item => item.GetProperty("name").GetString()).ShouldBe(["SUP-ACME"]);
+
+        using JsonDocument arabicBody = await ReadJsonAsync(
+            await HttpClient.GetAsync("receiving-infos/suppliers?search=الأثاث"));
+        arabicBody.RootElement.GetProperty("data").EnumerateArray()
+            .Select(item => item.GetProperty("name").GetString()).ShouldBe(["شركة الأثاث للتوريدات"]);
+
+        using JsonDocument hiddenBody = await ReadJsonAsync(
+            await HttpClient.GetAsync("receiving-infos/suppliers?search=SUP-OUTSIDE"));
+        hiddenBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
     }
 
     [Fact]
@@ -223,30 +227,20 @@ public sealed class ReceivingInfoApiTests : BaseIntegrationTest
             .ShouldBe("WAREHOUSE_DOCUMENTS_NOT_EDITABLE");
     }
 
+    private const string SupplierRef = "SUP-ACME";
+
     private async Task<HttpResponseMessage> PutReceivingInfoAsync(
         Guid documentId,
         int expectedRowVersion,
         string receivingType = "Supplier")
     {
-        Guid supplierPartyId = await CreateSupplierAsync();
         return await HttpClient.PutAsJsonAsync($"warehouse-documents/{documentId}/receiving-info", new
         {
-            supplierPartyId,
+            supplierRef = SupplierRef,
             supplierInvoiceRef = "INV-1",
             receivingType,
             expectedRowVersion
         });
-    }
-
-    private async Task<Guid> CreateSupplierAsync()
-    {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
-        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        string suffix = Guid.NewGuid().ToString("N")[..12];
-        var supplier = ExternalParty.Create(Guid.NewGuid(), $"Supplier {suffix}", $"SUP-{suffix}", null, null);
-        dbContext.ExternalParties.Add(supplier);
-        await dbContext.SaveChangesAsync();
-        return supplier.Id;
     }
 
     private async Task<Guid> SeedDocumentAsync(DocumentType documentType, bool submitted)
@@ -272,19 +266,25 @@ public sealed class ReceivingInfoApiTests : BaseIntegrationTest
         return document.Id;
     }
 
+    private async Task<Guid> SeedReceivingInfoDocumentAsync(Guid warehouseId, string supplierRef)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var document = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(), warehouseId, DocumentType.Receiving, $"DOC-{Guid.NewGuid():N}"[..16]);
+        Result<ReceivingInfo> info = ReceivingInfo.Create(
+            document.Id, supplierRef, null, ReceivingType.Supplier);
+        info.IsSuccess.ShouldBeTrue();
+        context.AddRange(document, info.Value);
+        await context.SaveChangesAsync();
+        return document.Id;
+    }
+
     private async Task<Guid> GetDocumentWarehouseAsync(Guid documentId)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         return await dbContext.WarehouseDocuments.Where(item => item.Id == documentId).Select(item => item.WarehouseId).SingleAsync();
-    }
-
-    private async Task<Guid> GetDocumentSiteAsync(Guid warehouseId)
-    {
-        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
-        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        return await dbContext.Warehouses.Where(item => item.Id == warehouseId)
-            .Select(item => item.SiteId).SingleAsync();
     }
 
     private async Task GrantEnterpriseAdministratorAsync(Guid userId, Guid warehouseId)

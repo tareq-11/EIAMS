@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Domain.Common;
-using Domain.ExternalParties;
 using Domain.MaterialCategories;
 using Domain.MaterialDomains;
 using Domain.MaterialFamilies;
@@ -46,7 +45,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             {
                 new { materialId = seed.MaterialId, quantity = 2m, unitId = seed.UnitId }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = "INV-CD-1" }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = "INV-CD-1" }
         });
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
@@ -88,7 +87,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
                 new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId },
                 new { materialId = Guid.NewGuid(), quantity = 1m, unitId = seed.UnitId }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         });
 
         response.IsSuccessStatusCode.ShouldBeFalse();
@@ -121,7 +120,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             {
                 new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await response.Content.ReadAsStringAsync());
@@ -146,7 +145,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             {
                 new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId, assetIds = new[] { Guid.NewGuid() } }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         });
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -163,7 +162,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         CompleteDraftSeed seed = await SeedDependenciesAsync();
-        await GrantDocumentPermissionsAsync(userId, seed.WarehouseId, includeEditAndView: true);
+        await GrantDocumentPermissionsAsync(userId, seed.WarehouseId, includeEditAndView: true, includePost: true);
         Authenticate(tokens.AccessToken);
 
         HttpResponseMessage response = await HttpClient.PostAsJsonAsync("warehouse-documents/complete-draft", new
@@ -200,7 +199,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             warehouseId = seed.WarehouseId,
             documentType = "Receiving",
             lines = new[] { new { materialId = seed.MaterialId, quantity = 2m, unitId = seed.UnitId } },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = "IDEM-1" }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = "IDEM-1" }
         };
 
         HttpResponseMessage first = await PostWithIdempotencyKeyAsync(payload, key);
@@ -217,7 +216,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             warehouseId = seed.WarehouseId,
             documentType = "Receiving",
             lines = new[] { new { materialId = seed.MaterialId, quantity = 3m, unitId = seed.UnitId } },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = "IDEM-1" }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = "IDEM-1" }
         }, key);
         changed.StatusCode.ShouldBe(HttpStatusCode.Conflict, await changed.Content.ReadAsStringAsync());
 
@@ -244,7 +243,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
                 new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId },
                 new { materialId = Guid.NewGuid(), quantity = 1m, unitId = seed.UnitId }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         };
         (await PostWithIdempotencyKeyAsync(invalidPayload, key)).IsSuccessStatusCode.ShouldBeFalse();
 
@@ -264,7 +263,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             warehouseId = seed.WarehouseId,
             documentType = "Receiving",
             lines = new[] { new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId } },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         };
         HttpResponseMessage retry = await PostWithIdempotencyKeyAsync(validPayload, key);
         retry.StatusCode.ShouldBe(HttpStatusCode.OK, await retry.Content.ReadAsStringAsync());
@@ -292,14 +291,17 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
         var material = Material.Create(
             Guid.NewGuid(), family.Id, unit.Id, $"Complete material {suffix}", null, $"CM{suffix}",
             MaterialKind.Consumable, TrackingType.Quantity, false, null);
-        var supplier = ExternalParty.Create(
-            Guid.NewGuid(), $"Complete supplier {suffix}", $"CSUP{suffix}", null, null);
-        context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material, supplier);
+        string supplierName = $"Complete supplier {suffix}";
+        context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material);
         await context.SaveChangesAsync();
-        return new CompleteDraftSeed(warehouse.Id, material.Id, unit.Id, supplier.Id);
+        return new CompleteDraftSeed(warehouse.Id, material.Id, unit.Id, supplierName);
     }
 
-    private async Task GrantDocumentPermissionsAsync(Guid userId, Guid warehouseId, bool includeEditAndView)
+    private async Task GrantDocumentPermissionsAsync(
+        Guid userId,
+        Guid warehouseId,
+        bool includeEditAndView,
+        bool includePost = false)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -312,6 +314,10 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             context.RolePermissions.AddRange(
                 RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentUpdateId),
                 RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentViewId));
+        }
+        if (includePost)
+        {
+            context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentPostId));
         }
         context.UserRoleScopes.RemoveRange(context.UserRoleScopes.Where(item => item.UserId == userId));
         context.UserRoleScopes.Add(UserRoleScope.Create(
@@ -332,5 +338,5 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
-    private sealed record CompleteDraftSeed(Guid WarehouseId, Guid MaterialId, Guid UnitId, Guid SupplierId);
+    private sealed record CompleteDraftSeed(Guid WarehouseId, Guid MaterialId, Guid UnitId, string SupplierName);
 }
