@@ -65,7 +65,13 @@ internal sealed class RecordInventoryCountActualsCommandHandler(
             }
         }
 
-        count.RegisterLineMutation();
+        // A10: actuals are writable only while InProgress; the domain rejects the write on a
+        // Completed count (the database trigger enforces the same rule again).
+        Result actualMutation = count.RegisterActualMutation();
+        if (actualMutation.IsFailure)
+        {
+            return actualMutation;
+        }
 
         try
         {

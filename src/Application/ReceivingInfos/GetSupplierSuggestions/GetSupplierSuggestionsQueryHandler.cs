@@ -20,19 +20,29 @@ internal sealed class GetSupplierSuggestionsQueryHandler(
         GetSupplierSuggestionsQuery query,
         CancellationToken cancellationToken)
     {
-        _ = await authorizationService.GetWarehousePermissionScopeAsync(
+        WarehousePermissionScope access = await authorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken);
-        string? search = SqlLikePattern.CreateContains(query.Search);
+        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
+        {
+            return new List<SupplierSuggestionResponse>();
+        }
 
-        List<SupplierSuggestionResponse> suppliers = await context.ExternalParties.AsNoTracking()
-            .Where(party => party.Status == Status.Active)
-            .Where(party => search == null ||
-                EF.Functions.Like(party.NameAr, search, SqlLikePattern.EscapeCharacter) ||
-                party.Code != null && EF.Functions.Like(party.Code, search, SqlLikePattern.EscapeCharacter))
-            .OrderBy(party => party.NameAr)
-            .ThenBy(party => party.Id)
-            .Select(party => new SupplierSuggestionResponse(party.Id, party.NameAr, party.Code))
+        Guid[] allowedWarehouseIds = access.WarehouseIds.ToArray();
+        string? search = SqlLikePattern.CreateContains(query.Search, normalizeToUpper: true);
+
+        List<SupplierSuggestionResponse> suppliers = await (
+                from info in context.ReceivingInfos.AsNoTracking()
+                join document in context.WarehouseDocuments.AsNoTracking() on info.Id equals document.Id
+                where access.HasEnterpriseAccess || allowedWarehouseIds.Contains(document.WarehouseId)
+#pragma warning disable CA1304, CA1311 // Translated by EF Core into SQL UPPER.
+                where search == null ||
+                    EF.Functions.Like(info.SupplierRef.ToUpper(), search, SqlLikePattern.EscapeCharacter)
+#pragma warning restore CA1304, CA1311
+                select info.SupplierRef)
+            .Distinct()
+            .OrderBy(name => name)
             .Take(20)
+            .Select(name => new SupplierSuggestionResponse(name))
             .ToListAsync(cancellationToken);
 
         return suppliers;

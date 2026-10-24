@@ -98,9 +98,7 @@ public sealed class ExternalPartyApiTests : BaseIntegrationTest
         supplierSuggestions.EnsureSuccessStatusCode();
         using var supplierBody = JsonDocument.Parse(
             await supplierSuggestions.Content.ReadAsStringAsync());
-        JsonElement supplierResult = supplierBody.RootElement.GetProperty("data")[0];
-        supplierResult.GetProperty("id").GetGuid().ShouldBe(partyId);
-        supplierResult.GetProperty("code").GetString().ShouldBe("EXT-API-1");
+        supplierBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
 
         HttpResponseMessage updateResponse = await HttpClient.PutAsJsonAsync(
             $"external-parties/{partyId}",
@@ -130,10 +128,6 @@ public sealed class ExternalPartyApiTests : BaseIntegrationTest
         activeListAfterDeactivation.EnsureSuccessStatusCode();
         string activeListJson = await activeListAfterDeactivation.Content.ReadAsStringAsync();
         activeListJson.ShouldNotContain(partyId.ToString());
-        HttpResponseMessage suggestionsAfterDeactivation = await HttpClient.GetAsync(
-            "receiving-infos/suppliers?search=EXT-API-1");
-        suggestionsAfterDeactivation.EnsureSuccessStatusCode();
-        (await suggestionsAfterDeactivation.Content.ReadAsStringAsync()).ShouldNotContain(partyId.ToString());
     }
 
     [Fact]

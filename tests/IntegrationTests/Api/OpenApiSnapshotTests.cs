@@ -169,7 +169,7 @@ public sealed class OpenApiSnapshotTests(IntegrationTestWebAppFactory factory)
     }
 
     [Fact]
-    public async Task CheckedInOpenApi_ShouldUseExplicitExternalSupplierSelection()
+    public async Task CheckedInOpenApi_ShouldUseFreeTextSupplierSelection()
     {
         string repositoryRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
         using var document = JsonDocument.Parse(await File.ReadAllTextAsync(
@@ -178,12 +178,12 @@ public sealed class OpenApiSnapshotTests(IntegrationTestWebAppFactory factory)
         JsonElement receivingRequest = schemas.GetProperty(
             "Web.Api.Controllers.ReceivingInfos.UpsertReceivingInfoController-RequestBody");
         receivingRequest.GetProperty("properties").EnumerateObject().Select(property => property.Name)
-            .ShouldContain("supplierPartyId");
+            .ShouldContain("supplierRef");
         receivingRequest.GetProperty("properties").EnumerateObject().Select(property => property.Name)
-            .ShouldNotContain("supplierRef");
+            .ShouldNotContain("supplierPartyId");
         JsonElement supplier = schemas.GetProperty("Application.ReceivingInfos.SupplierSuggestionResponse");
         supplier.GetProperty("properties").EnumerateObject().Select(property => property.Name)
-            .ShouldBe(["id", "nameAr", "code"]);
+            .ShouldBe(["name"]);
 
         JsonElement paths = document.RootElement.GetProperty("paths");
         paths.TryGetProperty("/api/v1/warehouse-documents/{documentId}/transfer-info", out _).ShouldBeTrue();

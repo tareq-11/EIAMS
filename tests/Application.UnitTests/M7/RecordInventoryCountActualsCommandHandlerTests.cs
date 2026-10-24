@@ -105,7 +105,7 @@ public sealed class RecordInventoryCountActualsCommandHandlerTests : BaseHandler
             InventoryCountScopeType.EntireWarehouse,
             null,
             FreezePolicy.NoFreeze,
-            plannedAtUtc).Value;
+            plannedAtUtc, "Unplanned audit sweep").Value;
         count.Start(plannedAtUtc.AddSeconds(1));
         return count;
     }

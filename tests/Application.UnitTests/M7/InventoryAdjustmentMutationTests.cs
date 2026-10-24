@@ -129,7 +129,7 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
     }
 
     [Fact]
-    public async Task CreateDisposalHandler_Should_CreateOneAtomicLinePerAsset_WhenValid()
+    public async Task CreateDisposalHandler_Should_CreateOneAtomicLine_WhenSingleAssetIsValid()
     {
         // Arrange
         await using TestDbContext context = CreateDbContext();
@@ -138,16 +138,14 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
         var materialId = Guid.NewGuid();
         var unitId = Guid.NewGuid();
         var firstAssetId = Guid.NewGuid();
-        var secondAssetId = Guid.NewGuid();
         context.MaterialFamilies.Add(MaterialFamily.Create(
             familyId, Guid.NewGuid(), "Family", "FAMILY"));
         context.Materials.Add(Material.Create(
             materialId, familyId, unitId, "Asset", null, "ASSET", MaterialKind.Asset,
             TrackingType.Serial, false, null));
-        context.Assets.AddRange(
-            Asset.CreateReceived(firstAssetId, materialId, warehouseId, Guid.NewGuid(), "A-1", new DateOnly(2026, 8, 21)).Value,
-            Asset.CreateReceived(secondAssetId, materialId, warehouseId, Guid.NewGuid(), "A-2", new DateOnly(2026, 8, 21)).Value);
-        context.AssetCurrentStatuses.AddRange(
+        context.Assets.Add(
+            Asset.CreateReceived(firstAssetId, materialId, warehouseId, Guid.NewGuid(), "A-1", new DateOnly(2026, 8, 21)).Value);
+        context.AssetCurrentStatuses.Add(
             new AssetCurrentStatusView
             {
                 AssetId = firstAssetId,
@@ -155,14 +153,6 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
                 WarehouseId = warehouseId,
                 AssetNumber = "A-1",
                 CurrentStatus = AssetCurrentStatus.InStock
-            },
-            new AssetCurrentStatusView
-            {
-                AssetId = secondAssetId,
-                MaterialId = materialId,
-                WarehouseId = warehouseId,
-                AssetNumber = "A-2",
-                CurrentStatus = AssetCurrentStatus.InCustody
             });
         await context.SaveChangesAsync();
 
@@ -182,16 +172,15 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
 
         // Act
         Result<Guid> result = await handler.Handle(
-            new CreateDisposalCommand(warehouseId, [firstAssetId, secondAssetId], "Damaged"),
+            new CreateDisposalCommand(warehouseId, [firstAssetId], "Damaged"),
             CancellationToken.None);
 
         // Assert
         result.IsSuccess.ShouldBeTrue();
-        (await context.DocumentLines.CountAsync(item => item.DocumentId == document.Id)).ShouldBe(2);
-        (await context.AdjustmentLines.CountAsync(item => item.AdjustmentId == document.Id)).ShouldBe(2);
-        (await context.DocumentLineAssetSelections.CountAsync(item => item.DocumentId == document.Id)).ShouldBe(2);
+        (await context.DocumentLines.CountAsync(item => item.DocumentId == document.Id)).ShouldBe(1);
+        (await context.AdjustmentLines.CountAsync(item => item.AdjustmentId == document.Id)).ShouldBe(1);
+        (await context.DocumentLineAssetSelections.CountAsync(item => item.DocumentId == document.Id)).ShouldBe(1);
         (await context.AdjustmentLines.SingleAsync(item => item.Difference == -1m)).ShouldNotBeNull();
-        (await context.AdjustmentLines.SingleAsync(item => item.Difference == 0m)).ShouldNotBeNull();
         await assetLock.Received(1).AcquireAsync(
             Arg.Is<IEnumerable<Guid>>(ids => ids.SequenceEqual(ids.OrderBy(id => id))),
             Arg.Any<CancellationToken>());

@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Web.Api.Infrastructure;
 
+using Web.Api.Filters;
+
 namespace Web.Api;
 
 public static class DependencyInjection
@@ -34,7 +36,11 @@ public static class DependencyInjection
 
         services
             .AddControllers(options =>
-                options.Conventions.Insert(0, new ApiVersionRouteConvention("api/v1")))
+            {
+                options.Conventions.Insert(0, new ApiVersionRouteConvention("api/v1"));
+                // The count request bodies are closed contracts: an unknown key is a 400 (X3).
+                options.Filters.Add<StrictCountRequestBodyFilter>();
+            })
             .AddJsonOptions(options =>
             {
                 options.JsonSerializerOptions.Converters.Add(

@@ -296,6 +296,10 @@ Tests currently mentioning or exercising material classification/tracking are:
 - `tests/Application.UnitTests/M1/MaterialCatalogHandlerTests.cs`
 - `tests/Application.UnitTests/M1/MaterialCatalogRulesTests.cs`
 - `tests/Application.UnitTests/M4/AssetRulesTests.cs`
+- `tests/Application.UnitTests/M6/TransferAssetLineRefusalTests.cs` — seeds a
+  classified material to assert that a Transfer refuses an Asset line.
+- `tests/Application.UnitTests/M7/DisposalSingleAssetRuleTests.cs` — seeds a
+  classified material to assert the single-asset disposal rule.
 - `tests/Application.UnitTests/M7/InventoryAdjustmentMutationTests.cs`
 - `tests/Application.UnitTests/M7/InventoryAdjustmentSubmissionValidatorTests.cs` —
   seeds material classification fixtures to exercise the adjustment submission
@@ -309,7 +313,15 @@ Tests currently mentioning or exercising material classification/tracking are:
 - `tests/IntegrationTests/M5/M5TransferPostingTests.cs`
 - `tests/IntegrationTests/M6/M6AssetLifecyclePostingTests.cs`
 - `tests/IntegrationTests/M6/M6DatabaseAndApiTests.cs`
+- `tests/IntegrationTests/M6/CustodyTransferScopeMaskingApiTests.cs` — seeds a
+  classified material for the custody transfer scope-masking contract.
 - `tests/IntegrationTests/M7/M7AdjustmentAndFreezeTests.cs`
+- `tests/IntegrationTests/M7/AdjustmentReversalDetailsApiTests.cs` — seeds a
+  classified material for the adjustment reversal details contract.
+- `tests/IntegrationTests/M7/InventoryCountContractApiTests.cs` — seeds a
+  classified material for the inventory count contract.
+- `tests/IntegrationTests/M7/PlanFreezePolicyValidationApiTests.cs` — seeds a
+  classified material for the count freeze policy contract.
 - `tests/IntegrationTests/M7/InventoryCountLifecycleApiTests.cs` — seeds a
   classified material and exercises current-state membership materialization.
 - `tests/IntegrationTests/Performance/LedgerSetBasedIntegrationTests.cs`

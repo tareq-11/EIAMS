@@ -44,7 +44,9 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         {
             InventoryCountStatus.InProgress => PermissionCodes.InventoryCounts.Plan,
             InventoryCountStatus.Completed => PermissionCodes.InventoryCounts.Complete,
-            InventoryCountStatus.Closed or InventoryCountStatus.Aborted => PermissionCodes.InventoryCounts.Close,
+            InventoryCountStatus.Closed => PermissionCodes.InventoryCounts.Close,
+            // A4 (RESOLUTION-011): aborting is its own permission, separate from close.
+            InventoryCountStatus.Aborted => PermissionCodes.InventoryCounts.Abort,
             _ => PermissionCodes.InventoryCounts.Complete
         };
 
@@ -86,12 +88,15 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
             return Result.Failure(InventoryCountErrors.ActualsIncomplete(count.Id));
         }
 
-        if (command.TargetStatus == InventoryCountStatus.Closed &&
-            await context.InventoryCountLines.AnyAsync(item => item.CountId == count.Id &&
-                item.Difference != 0 && item.VarianceReason == null, cancellationToken))
-        {
-            return Result.Failure(InventoryCountErrors.VarianceReasonsRequired(count.Id));
-        }
+        // Every variance line must carry its reason before the count is COMPLETED (the
+        // lifecycle table in docs/inventory-count/requirement-and-mechanism.md) and again
+        // before it is CLOSED: a reason may still be cleared while the count is Completed,
+        // so Close keeps the same gate as a safety net. The gate is enforced by the DOMAIN -
+        // the handler only reads the fact from the database and hands it over - and it
+        // applies to a transition that can actually happen, so a wrong transition keeps
+        // reporting the transition error.
+        bool varianceReasonsSatisfied = await VarianceReasonsSatisfiedAsync(
+            count, command.TargetStatus, cancellationToken);
 
         if (command.TargetStatus == InventoryCountStatus.InProgress)
         {
@@ -128,9 +133,9 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         Result result = command.TargetStatus switch
         {
             InventoryCountStatus.InProgress => count.Start(dateTimeProvider.UtcNow),
-            InventoryCountStatus.Completed => count.Complete(dateTimeProvider.UtcNow),
-            InventoryCountStatus.Closed => count.Close(dateTimeProvider.UtcNow),
-            InventoryCountStatus.Aborted => count.Abort(dateTimeProvider.UtcNow),
+            InventoryCountStatus.Completed => count.Complete(dateTimeProvider.UtcNow, varianceReasonsSatisfied),
+            InventoryCountStatus.Closed => count.Close(dateTimeProvider.UtcNow, varianceReasonsSatisfied),
+            InventoryCountStatus.Aborted => count.Abort(dateTimeProvider.UtcNow, command.Reason!),
             _ => Result.Failure(InventoryCountErrors.InvalidTransition(count.Id, count.Status, command.TargetStatus))
         };
 
@@ -159,12 +164,33 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         return Result.Success();
     }
 
+    private async Task<bool> VarianceReasonsSatisfiedAsync(
+        InventoryCount count,
+        InventoryCountStatus targetStatus,
+        CancellationToken cancellationToken)
+    {
+        bool gateApplies =
+            targetStatus == InventoryCountStatus.Completed && count.Status == InventoryCountStatus.InProgress ||
+            targetStatus == InventoryCountStatus.Closed && count.Status == InventoryCountStatus.Completed;
+
+        if (!gateApplies)
+        {
+            return true;
+        }
+
+        return !await context.InventoryCountLines.AnyAsync(item => item.CountId == count.Id &&
+            item.Difference != 0 && item.VarianceReason == null, cancellationToken);
+    }
+
     private async Task<Result<IReadOnlyCollection<InventoryCountLine>>> BuildMembershipAsync(
         InventoryCount count,
         CancellationToken cancellationToken)
     {
+        // A5 (B1): the membership set is every material with a balance row for this warehouse -
+        // any quantity, including a cached 0 balance (countable with snapshot 0) - unioned with
+        // every material that has an InStock asset here.
         Guid[] heldMaterialIds = (await context.InventoryBalances.AsNoTracking()
-                .Where(item => item.WarehouseId == count.WarehouseId && item.Quantity > 0)
+                .Where(item => item.WarehouseId == count.WarehouseId)
                 .Select(item => item.MaterialId)
                 .ToListAsync(cancellationToken))
             .Concat(await context.AssetCurrentStatuses.AsNoTracking()

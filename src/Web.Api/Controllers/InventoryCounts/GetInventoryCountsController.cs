@@ -19,7 +19,7 @@ public sealed class GetInventoryCountsController(
     [ProducesResponseType<ApiResponse<IReadOnlyList<InventoryCountResponse>>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.InventoryCounts.View)]
     public async Task<IResult> Handle(
-        [FromQuery] Guid warehouseId,
+        [FromQuery] Guid? warehouseId,
         [FromQuery] InventoryCountStatus? status,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)

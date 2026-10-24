@@ -26,7 +26,7 @@ public static class PermissionVocabulary
         "admin.role.view", "admin.role.manage", "catalog.manage", "catalog.view", "warehouse.manage",
         "warehouse.view", "inventory.view", "document.view", "document.create", "document.update",
         "document.submit", "document.cancel", "document.post", "document.reject", "document.reverse",
-        "count.view", "count.plan", "count.enter", "count.complete", "count.close",
+        "count.view", "count.plan", "count.enter", "count.complete", "count.close", "count.abort",
         "admin.user.view", "admin.user.manage", "document.revise", "report.view"
     ];
 }

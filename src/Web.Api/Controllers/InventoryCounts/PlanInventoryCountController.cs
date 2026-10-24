@@ -19,7 +19,8 @@ public sealed class PlanInventoryCountController(ICommandHandler<PlanInventoryCo
         [property: JsonRequired] InventoryCountScopeType ScopeType,
         Guid? MaterialDomainId,
         [property: JsonRequired] IReadOnlyCollection<Guid> MaterialIds,
-        [property: JsonRequired] FreezePolicy FreezePolicy);
+        [property: JsonRequired] FreezePolicy FreezePolicy,
+        string? FreezePolicyReason);
 
     [HttpPost]
     [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status201Created)]
@@ -27,7 +28,8 @@ public sealed class PlanInventoryCountController(ICommandHandler<PlanInventoryCo
     public async Task<IResult> Handle(RequestBody request, CancellationToken cancellationToken)
     {
         var command = new PlanInventoryCountCommand(request.WarehouseId, request.CountType,
-            request.ScopeType, request.MaterialDomainId, request.MaterialIds, request.FreezePolicy);
+            request.ScopeType, request.MaterialDomainId, request.MaterialIds, request.FreezePolicy,
+            request.FreezePolicyReason);
         Result<Guid> result = await handler.Handle(command, cancellationToken);
         return result.ToCreatedApiResponse(HttpContext, id => $"/api/v1/inventory-counts/{id}");
     }

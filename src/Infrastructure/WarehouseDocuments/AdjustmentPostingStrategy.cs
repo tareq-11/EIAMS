@@ -9,6 +9,7 @@ using Domain.Common;
 using Domain.Custodies;
 using Domain.CustodyHistories;
 using Domain.DocumentLineAssetSelections;
+using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -139,6 +140,15 @@ internal sealed class AdjustmentPostingStrategy(
         DocumentPostingContext context,
         CancellationToken cancellationToken)
     {
+        // D-ADJ-01 (rule R8): a Disposal adjustment carries exactly one asset-backed line. The same
+        // rule the create command applies, repeated here so a line added after creation is refused
+        // before anything is posted.
+        int assetLineCount = context.Lines.Count(line => line.LineType == DocumentLineType.Asset);
+        if (assetLineCount != 1)
+        {
+            return Result.Failure<PostingPlan>(DisposalErrors.SingleAssetRequired(assetLineCount));
+        }
+
         List<DocumentLineAssetSelection> selections = await dbContext.DocumentLineAssetSelections.AsNoTracking()
             .Where(item => item.DocumentId == context.Document.Id).ToListAsync(cancellationToken);
         if (selections.Count != context.Lines.Count || selections.Count == 0)

@@ -3721,6 +3721,66 @@
         }
       }
     },
+    "/api/v1/inventory-counts/{countId}/freeze-policy": {
+      "put": {
+        "tags": [
+          "Inventory Counts"
+        ],
+        "operationId": "InventoryCounts_UpdateFreezePolicy_PUT_api_v1_inventory_counts_countId_freeze_policy",
+        "parameters": [
+          {
+            "name": "countId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.InventoryCounts.UpdateFreezePolicyController-RequestBody"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.InventoryCounts.UpdateFreezePolicyController-RequestBody"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.InventoryCounts.UpdateFreezePolicyController-RequestBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inventory-counts/{countId}/adjustment": {
       "post": {
         "tags": [
@@ -6189,6 +6249,13 @@
             "in": "query",
             "schema": {
               "$ref": "#/components/schemas/Domain.Materials.MaterialStatus"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -18919,6 +18986,14 @@
         },
         "additionalProperties": false
       },
+      "Application.InventoryCounts.GetById.CountSettlementStatus": {
+        "enum": [
+          "NotRequired",
+          "Pending",
+          "Settled"
+        ],
+        "type": "string"
+      },
       "Application.InventoryCounts.GetById.InventoryCountDetailsResponse": {
         "required": [
           "countType",
@@ -18927,6 +19002,7 @@
           "plannedAtUtc",
           "rowVersion",
           "scopeType",
+          "settlement",
           "status",
           "summary",
           "warehouseId"
@@ -18988,6 +19064,29 @@
           },
           "summary": {
             "$ref": "#/components/schemas/Application.InventoryCounts.GetById.InventoryCountSummaryResponse"
+          },
+          "settlement": {
+            "$ref": "#/components/schemas/Application.InventoryCounts.GetById.InventoryCountSettlementResponse"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryCounts.GetById.InventoryCountSettlementResponse": {
+        "required": [
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/Application.InventoryCounts.GetById.CountSettlementStatus"
+          },
+          "adjustmentId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "adjustmentStatus": {
+            "$ref": "#/components/schemas/Domain.Common.InventoryAdjustmentStatus"
           }
         },
         "additionalProperties": false
@@ -19700,21 +19799,12 @@
       },
       "Application.ReceivingInfos.SupplierSuggestionResponse": {
         "required": [
-          "id",
-          "nameAr"
+          "name"
         ],
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "nameAr": {
+          "name": {
             "type": "string"
-          },
-          "code": {
-            "type": "string",
-            "nullable": true
           }
         },
         "additionalProperties": false
@@ -20909,13 +20999,12 @@
       },
       "Application.WarehouseDocuments.CompleteDraft.ReceivingDraftDetails": {
         "required": [
-          "supplierPartyId"
+          "supplierRef"
         ],
         "type": "object",
         "properties": {
-          "supplierPartyId": {
-            "type": "string",
-            "format": "uuid"
+          "supplierRef": {
+            "type": "string"
           },
           "supplierInvoiceRef": {
             "type": "string",
@@ -22663,13 +22752,17 @@
       },
       "Web.Api.Controllers.InventoryCounts.CancelInventoryCountController-RequestBody": {
         "required": [
-          "expectedRowVersion"
+          "expectedRowVersion",
+          "reason"
         ],
         "type": "object",
         "properties": {
           "expectedRowVersion": {
             "type": "integer",
             "format": "int32"
+          },
+          "reason": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -22687,6 +22780,10 @@
           "expectedRowVersion": {
             "type": "integer",
             "format": "int32"
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -22751,6 +22848,10 @@
           },
           "freezePolicy": {
             "$ref": "#/components/schemas/Domain.Common.FreezePolicy"
+          },
+          "freezePolicyReason": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -22834,6 +22935,27 @@
         ],
         "type": "object",
         "properties": {
+          "expectedRowVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Controllers.InventoryCounts.UpdateFreezePolicyController-RequestBody": {
+        "required": [
+          "expectedRowVersion",
+          "freezePolicy"
+        ],
+        "type": "object",
+        "properties": {
+          "freezePolicy": {
+            "$ref": "#/components/schemas/Domain.Common.FreezePolicy"
+          },
+          "freezePolicyReason": {
+            "type": "string",
+            "nullable": true
+          },
           "expectedRowVersion": {
             "type": "integer",
             "format": "int32"
@@ -23256,13 +23378,12 @@
         "required": [
           "expectedRowVersion",
           "receivingType",
-          "supplierPartyId"
+          "supplierRef"
         ],
         "type": "object",
         "properties": {
-          "supplierPartyId": {
-            "type": "string",
-            "format": "uuid"
+          "supplierRef": {
+            "type": "string"
           },
           "supplierInvoiceRef": {
             "type": "string",

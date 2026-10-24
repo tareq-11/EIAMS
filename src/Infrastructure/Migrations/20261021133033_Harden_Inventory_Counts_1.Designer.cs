@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20261024121100_MapTransferredAssetToInStock")]
-    partial class MapTransferredAssetToInStock
+    [Migration("20261021133033_Harden_Inventory_Counts_1")]
+    partial class Harden_Inventory_Counts_1
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1714,6 +1714,11 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AbortReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("abort_reason");
+
                     b.Property<DateTime?>("AbortedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("aborted_at_utc");
@@ -1749,6 +1754,11 @@ namespace Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("freeze_policy");
+
+                    b.Property<string>("FreezePolicyReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("freeze_policy_reason");
 
                     b.Property<DateTime>("PlannedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -1810,7 +1820,11 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("inventory_counts", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_inventory_counts_abort_reason", "(status = 'Aborted' AND abort_reason IS NOT NULL AND abort_reason <> '' AND char_length(abort_reason) <= 500) OR (status <> 'Aborted' AND abort_reason IS NULL)");
+
                             t.HasCheckConstraint("ck_inventory_counts_aborted_timestamp", "(status = 'Aborted' AND aborted_at_utc IS NOT NULL AND aborted_at_utc >= COALESCE(started_at_utc, planned_at_utc)) OR (status <> 'Aborted' AND aborted_at_utc IS NULL)");
+
+                            t.HasCheckConstraint("ck_inventory_counts_freeze_policy_reason", "(freeze_policy = 'SoftFreeze' AND freeze_policy_reason IS NULL) OR (freeze_policy <> 'SoftFreeze' AND freeze_policy_reason IS NOT NULL AND freeze_policy_reason <> '' AND char_length(freeze_policy_reason) <= 500)");
 
                             t.HasCheckConstraint("ck_inventory_counts_freeze_valid", "freeze_policy IN ('HardFreeze', 'SoftFreeze', 'NoFreeze')");
 
@@ -2774,6 +2788,14 @@ namespace Infrastructure.Migrations
                         },
                         new
                         {
+                            Id = new Guid("00000000-0000-0000-0000-000000000230"),
+                            Code = "count.abort",
+                            Description = "Abort in-progress inventory counts.",
+                            DescriptionAr = "إلغاء جلسة جرد جارية مع تسجيل سبب الإلغاء.",
+                            NameAr = "إلغاء الجرد"
+                        },
+                        new
+                        {
                             Id = new Guid("00000000-0000-0000-0000-000000000226"),
                             Code = "admin.user.view",
                             Description = "View users.",
@@ -3368,6 +3390,11 @@ namespace Infrastructure.Migrations
                         new
                         {
                             PermissionId = new Guid("00000000-0000-0000-0000-000000000225"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000230"),
                             ScopeType = "Warehouse"
                         });
                 });
@@ -4579,12 +4606,22 @@ namespace Infrastructure.Migrations
                         new
                         {
                             RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000223")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
                             PermissionId = new Guid("00000000-0000-0000-0000-000000000224")
                         },
                         new
                         {
                             RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
                             PermissionId = new Guid("00000000-0000-0000-0000-000000000225")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000230")
                         },
                         new
                         {

@@ -243,6 +243,14 @@ internal sealed class PermissionConfiguration : IEntityTypeConfiguration<Permiss
             },
             new
             {
+                Id = WellKnownDottedPermissions.CountAbortId,
+                Code = "count.abort",
+                NameAr = "إلغاء الجرد",
+                DescriptionAr = "إلغاء جلسة جرد جارية مع تسجيل سبب الإلغاء.",
+                Description = (string?)"Abort in-progress inventory counts."
+            },
+            new
+            {
                 Id = WellKnownDottedPermissions.AdminUserViewId,
                 Code = "admin.user.view",
                 NameAr = "عرض المستخدمين",

@@ -5,9 +5,10 @@ using FluentValidation.TestHelper;
 namespace Application.UnitTests.M4;
 
 /// <summary>
-/// G-2: the complete-draft validator must accept <c>AssetIds</c> on a Transfer line (a Transfer
-/// selects EXISTING assets) while continuing to reject them on Receiving and Opening (which capture
-/// new identities instead).
+/// The complete-draft validator accepts <c>AssetIds</c> on a Transfer line (it is a shape validator)
+/// and keeps rejecting them on Receiving and Opening (which capture new identities instead). R11
+/// (decision D-RAE-01) defers individual asset transfer to v2: the asset selection itself is refused
+/// by the add-selection handler, not here.
 /// </summary>
 public sealed class CompleteWarehouseDocumentDraftAssetSelectionTests
 {
@@ -65,7 +66,7 @@ public sealed class CompleteWarehouseDocumentDraftAssetSelectionTests
             documentType,
             [line],
             ReceivingInfo: documentType == DocumentType.Receiving
-                ? new ReceivingDraftDetails(Guid.NewGuid(), null)
+                ? new ReceivingDraftDetails("Supplier A", null)
                 : null,
             IssueTo: documentType == DocumentType.Issue
                 ? new IssueDraftDetails(PartyType.Employee, Guid.NewGuid(), "Reason")

@@ -188,7 +188,8 @@ public sealed class PermissionMappingPhase1IntegrationTests(IntegrationTestWebAp
             ["admin.user.view"] = WellKnownDottedPermissions.AdminUserViewId,
             ["admin.user.manage"] = WellKnownDottedPermissions.AdminUserManageId,
             ["document.revise"] = WellKnownDottedPermissions.DocumentReviseId,
-            ["report.view"] = WellKnownDottedPermissions.ReportViewId
+            ["report.view"] = WellKnownDottedPermissions.ReportViewId,
+            ["count.abort"] = WellKnownDottedPermissions.CountAbortId
         };
 
         Dictionary<string, Guid> actual = await context.Permissions
@@ -229,8 +230,9 @@ public sealed class PermissionMappingPhase1IntegrationTests(IntegrationTestWebAp
                 WellKnownDottedPermissions.DocumentSubmitId, WellKnownDottedPermissions.DocumentReviseId,
                 WellKnownDottedPermissions.DocumentPostId, WellKnownDottedPermissions.DocumentRejectId,
                 WellKnownDottedPermissions.DocumentCancelId, WellKnownDottedPermissions.DocumentReverseId,
-                WellKnownDottedPermissions.CountPlanId, WellKnownDottedPermissions.CountCompleteId,
-                WellKnownDottedPermissions.CountCloseId
+                WellKnownDottedPermissions.CountPlanId, WellKnownDottedPermissions.CountEnterId,
+                WellKnownDottedPermissions.CountCompleteId, WellKnownDottedPermissions.CountCloseId,
+                WellKnownDottedPermissions.CountAbortId
             ],
             [WellKnownRoles.WarehouseKeeperId] =
             [

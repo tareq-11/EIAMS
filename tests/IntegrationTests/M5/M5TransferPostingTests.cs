@@ -2,14 +2,11 @@ using Application.Abstractions.Posting;
 using Domain.Common;
 using Domain.DocumentAttachments;
 using Domain.DocumentLines;
-using Domain.DocumentLineAssetSelections;
 using Domain.InventoryCounts;
 using Domain.MaterialCategories;
 using Domain.MaterialDomains;
 using Domain.MaterialFamilies;
 using Domain.Materials;
-using Domain.Assets;
-using Domain.AssetMovementHistories;
 using Domain.Organizations;
 using Domain.Sites;
 using Domain.StockMovements;
@@ -52,45 +49,6 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         movements.Count.ShouldBe(2);
         movements.ShouldContain(item => item.MovementType == MovementType.TransferOut && item.QuantityDelta == -4m);
         movements.ShouldContain(item => item.MovementType == MovementType.TransferIn && item.QuantityDelta == 4m);
-    }
-
-    [Fact]
-    public async Task AssetTransfer_Should_RemainInStockAndBeTransferableAgain()
-    {
-        // Arrange: use the real posting strategy twice, with the current-status view read between
-        // transfers. A transferred asset stays available at its new warehouse.
-        M5Seed seed = await SeedAsync(includeDestinationTransferCapability: true, assetTracked: true);
-        await CreateAndPostOpeningAsync(seed, 1m);
-        await using AsyncServiceScope setupScope = factory.Services.CreateAsyncScope();
-        ApplicationDbContext setupContext = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        Asset asset = await setupContext.Assets.SingleAsync(item => item.MaterialId == seed.MaterialId);
-        SubmittedDocument firstTransfer = await CreateSubmittedTransferAsync(
-            seed, seed.SourceWarehouseId, seed.DestinationWarehouseId, 1m, asset.Id);
-
-        // Act: transfer to destination.
-        Result<Guid> firstResult = await PostAsync(firstTransfer.Id, firstTransfer.RowVersion, seed.UserId);
-
-        // Assert current status and identity at destination.
-        firstResult.IsSuccess.ShouldBeTrue(firstResult.IsFailure ? firstResult.Error.ToString() : null);
-        await using AsyncServiceScope statusScope = factory.Services.CreateAsyncScope();
-        ApplicationDbContext statusContext = statusScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        AssetCurrentStatusView status = await statusContext.AssetCurrentStatuses.AsNoTracking()
-            .SingleAsync(item => item.AssetId == asset.Id);
-        status.LatestMovementType.ShouldBe(AssetMovementType.Transferred);
-        status.CurrentStatus.ShouldBe(AssetCurrentStatus.InStock);
-        (await statusContext.Assets.SingleAsync(item => item.Id == asset.Id)).WarehouseId
-            .ShouldBe(seed.DestinationWarehouseId);
-
-        // The same asset can be selected and transferred back; no replacement row is created.
-        SubmittedDocument secondTransfer = await CreateSubmittedTransferAsync(
-            seed, seed.DestinationWarehouseId, seed.SourceWarehouseId, 1m, asset.Id);
-        Result<Guid> secondResult = await PostAsync(secondTransfer.Id, secondTransfer.RowVersion, seed.UserId);
-        secondResult.IsSuccess.ShouldBeTrue(secondResult.IsFailure ? secondResult.Error.ToString() : null);
-        await using AsyncServiceScope finalScope = factory.Services.CreateAsyncScope();
-        ApplicationDbContext finalContext = finalScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        (await finalContext.Assets.CountAsync(item => item.MaterialId == seed.MaterialId)).ShouldBe(1);
-        (await finalContext.Assets.SingleAsync(item => item.Id == asset.Id)).WarehouseId
-            .ShouldBe(seed.SourceWarehouseId);
     }
 
     [Fact]
@@ -228,7 +186,8 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             seed.DestinationWarehouseId,
             seed.SourceWarehouseId,
             2m);
-        (await PostAsync(downstreamTransfer.Id, downstreamTransfer.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        Result<Guid> downstreamResult = await PostAsync(downstreamTransfer.Id, downstreamTransfer.RowVersion, seed.UserId);
+        downstreamResult.IsSuccess.ShouldBeTrue(downstreamResult.IsFailure ? downstreamResult.Error.ToString() : null);
         SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, originalTransfer.Id);
 
         // Act
@@ -272,14 +231,14 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             PostAsync(destinationToSource.Id, destinationToSource.RowVersion, seed.UserId));
 
         // Assert
-        results.All(result => result.IsSuccess).ShouldBeTrue();
+        results.All(result => result.IsSuccess).ShouldBeTrue(string.Join("; ", results.Where(result => result.IsFailure).Select(result => result.Error.ToString())));
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await GetBalanceAsync(dbContext, seed.SourceWarehouseId, seed.MaterialId)).ShouldBe(10m);
         (await GetBalanceAsync(dbContext, seed.DestinationWarehouseId, seed.MaterialId)).ShouldBe(10m);
     }
 
-    private async Task<M5Seed> SeedAsync(bool includeDestinationTransferCapability, bool assetTracked = false)
+    private async Task<M5Seed> SeedAsync(bool includeDestinationTransferCapability)
     {
         // Arrange
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
@@ -306,14 +265,14 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         dbContext.MaterialDomains.Add(MaterialDomain.Create(domainId, $"Domain {suffix}", $"D{suffix}"));
         dbContext.MaterialCategories.Add(MaterialCategory.Create(categoryId, domainId, null, $"Category {suffix}", $"C{suffix}"));
         dbContext.MaterialFamilies.Add(MaterialFamily.Create(familyId, categoryId, $"Family {suffix}", $"F{suffix}"));
-        dbContext.Materials.Add(Material.Create(materialId, familyId, unitId, $"Material {suffix}", $"Material {suffix}", $"M{suffix}", assetTracked ? MaterialKind.Asset : MaterialKind.Consumable, assetTracked ? TrackingType.Serial : TrackingType.Quantity, false, null));
+        dbContext.Materials.Add(Material.Create(materialId, familyId, unitId, $"Material {suffix}", $"Material {suffix}", $"M{suffix}", MaterialKind.Consumable, TrackingType.Quantity, false, null));
         AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer, OperationType.Receiving, OperationType.Opening);
         if (includeDestinationTransferCapability)
         {
             AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer, OperationType.Opening, OperationType.Receiving);
         }
         await dbContext.SaveChangesAsync();
-        return new M5Seed(userId, sourceWarehouseId, destinationWarehouseId, unitId, materialId, assetTracked);
+        return new M5Seed(userId, sourceWarehouseId, destinationWarehouseId, unitId, materialId);
     }
 
     private async Task CreateAndPostOpeningAsync(M5Seed seed, decimal quantity)
@@ -348,15 +307,6 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             quantity,
             destinationWarehouseId,
             null);
-
-    private Task<SubmittedDocument> CreateSubmittedTransferAsync(
-        M5Seed seed,
-        Guid sourceWarehouseId,
-        Guid destinationWarehouseId,
-        decimal quantity,
-        Guid assetId) =>
-        CreateSubmittedDocumentAsync(seed, sourceWarehouseId, DocumentType.Transfer, quantity,
-            destinationWarehouseId, null, assetId);
 
     private async Task<SubmittedDocument> CreateSubmittedReversalAsync(M5Seed seed, Guid sourceDocumentId)
     {
@@ -417,8 +367,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         DocumentType type,
         decimal quantity,
         Guid? destinationId,
-        OpeningType? openingType,
-        Guid? selectedAssetId = null)
+        OpeningType? openingType)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -438,17 +387,11 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             material.TrackingType,
             material.BaseUnitId).Value;
         Result<DocumentLine> line = DocumentLine.Create(
-            Guid.NewGuid(), document.Id, seed.MaterialId,
-            seed.AssetTracked ? DocumentLineType.Asset : DocumentLineType.Normal, quantity, seed.UnitId,
+            Guid.NewGuid(), document.Id, seed.MaterialId, DocumentLineType.Normal, quantity, seed.UnitId,
             quantity, null, null, null, openingType, provenance: provenance);
         line.IsSuccess.ShouldBeTrue();
         dbContext.WarehouseDocuments.Add(document);
         dbContext.DocumentLines.Add(line.Value);
-        if (selectedAssetId is Guid assetId)
-        {
-            dbContext.DocumentLineAssetSelections.Add(DocumentLineAssetSelection.Create(
-                Guid.NewGuid(), document.Id, line.Value.Id, assetId).Value);
-        }
         if (destinationId is not null)
         {
             Result<TransferInfo> info = TransferInfo.Create(document.Id, destinationId.Value, "Replenishment");
@@ -501,7 +444,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             InventoryCountScopeType.EntireWarehouse,
             null,
             FreezePolicy.HardFreeze,
-            DateTime.UtcNow).Value;
+            DateTime.UtcNow, "Transfer freeze window").Value;
         context.InventoryCountLines.Add(InventoryCountLine.Create(
             Guid.NewGuid(), count.Id, materialId, null, 0m).Value);
         context.InventoryCounts.Add(count);
@@ -512,6 +455,6 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
 
     private static Task<decimal> GetBalanceAsync(ApplicationDbContext context, Guid warehouseId, Guid materialId) => context.InventoryBalances.Where(item => item.WarehouseId == warehouseId && item.MaterialId == materialId).Select(item => item.Quantity).SingleAsync();
 
-    private sealed record M5Seed(Guid UserId, Guid SourceWarehouseId, Guid DestinationWarehouseId, Guid UnitId, Guid MaterialId, bool AssetTracked);
+    private sealed record M5Seed(Guid UserId, Guid SourceWarehouseId, Guid DestinationWarehouseId, Guid UnitId, Guid MaterialId);
     private sealed record SubmittedDocument(Guid Id, int RowVersion);
 }

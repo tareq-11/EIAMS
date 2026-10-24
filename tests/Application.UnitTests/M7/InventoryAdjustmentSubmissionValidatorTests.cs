@@ -188,12 +188,12 @@ public sealed class InventoryAdjustmentSubmissionValidatorTests : BaseHandlerTes
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(),
             InventoryCountType.Scheduled, InventoryCountScopeType.EntireWarehouse, null,
-            FreezePolicy.NoFreeze, PlannedAtUtc).Value;
+            FreezePolicy.NoFreeze, PlannedAtUtc, "Unplanned audit sweep").Value;
         count.Start(PlannedAtUtc.AddMinutes(5)).IsSuccess.ShouldBeTrue();
         if (closed)
         {
-            count.Complete(PlannedAtUtc.AddMinutes(10)).IsSuccess.ShouldBeTrue();
-            count.Close(PlannedAtUtc.AddMinutes(15)).IsSuccess.ShouldBeTrue();
+            count.Complete(PlannedAtUtc.AddMinutes(10), true).IsSuccess.ShouldBeTrue();
+            count.Close(PlannedAtUtc.AddMinutes(15), true).IsSuccess.ShouldBeTrue();
         }
 
         context.InventoryCounts.Add(count);

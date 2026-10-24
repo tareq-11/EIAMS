@@ -32,6 +32,7 @@ public static class WellKnownDottedPermissions
     public static readonly Guid CountEnterId = Guid.Parse("00000000-0000-0000-0000-000000000223");
     public static readonly Guid CountCompleteId = Guid.Parse("00000000-0000-0000-0000-000000000224");
     public static readonly Guid CountCloseId = Guid.Parse("00000000-0000-0000-0000-000000000225");
+    public static readonly Guid CountAbortId = Guid.Parse("00000000-0000-0000-0000-000000000230");
     public static readonly Guid AdminUserViewId = Guid.Parse("00000000-0000-0000-0000-000000000226");
     public static readonly Guid AdminUserManageId = Guid.Parse("00000000-0000-0000-0000-000000000227");
     public static readonly Guid DocumentReviseId = Guid.Parse("00000000-0000-0000-0000-000000000228");

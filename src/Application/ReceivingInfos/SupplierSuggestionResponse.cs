@@ -1,4 +1,4 @@
 namespace Application.ReceivingInfos;
 
-/// <summary>Minimal data needed to select an active external supplier.</summary>
-public sealed record SupplierSuggestionResponse(Guid Id, string NameAr, string? Code);
+/// <summary>A distinct supplier name already used on a receiving document.</summary>
+public sealed record SupplierSuggestionResponse(string Name);

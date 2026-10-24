@@ -135,20 +135,24 @@ public sealed class DraftCreationAtomicityTests : BaseIntegrationTest
         DateTime now = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), warehouse.Id, userId, InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now, "Atomicity fixture").Value;
         InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, material.Id, null, 1m).Value;
         line.RecordActual(2m);
-        // Deliberately no variance reason. This is invalid for adjustment detail creation, while
-        // the count itself can be seeded closed to exercise the handler's post-allocation failure.
+        line.SetVarianceReason("Temporary valid variance reason").IsSuccess.ShouldBeTrue();
 
         context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material, count, line);
         await context.SaveChangesAsync();
 
         count.Start(now).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
-        count.Complete(now).IsSuccess.ShouldBeTrue();
+        count.Complete(now, true).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
-        count.Close(now).IsSuccess.ShouldBeTrue();
+        // Simulate stale close validation after a completed count's variance reason is cleared.
+        // This malformed closed snapshot forces adjustment-line validation to fail after draft
+        // allocation, preserving the rollback regression without closing an ordinary invalid count.
+        line.SetVarianceReason(null).IsSuccess.ShouldBeTrue();
+        await context.SaveChangesAsync();
+        count.Close(now, true).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
         return count.Id;
     }

@@ -21,14 +21,14 @@ public sealed class SetInventoryCountVarianceReasonCommandHandlerTests : BaseHan
         DateTime nowUtc = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), Guid.NewGuid(), userId, InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, nowUtc).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, nowUtc, "Unplanned audit sweep").Value;
         count.Start(nowUtc.AddSeconds(1));
         InventoryCountLine line = InventoryCountLine.Create(
             Guid.NewGuid(), count.Id, Guid.NewGuid(), null, 2m).Value;
         line.RecordActual(1m);
         if (status == InventoryCountStatus.Completed)
         {
-            count.Complete(nowUtc.AddSeconds(2));
+            count.Complete(nowUtc.AddSeconds(2), true);
         }
         context.InventoryCounts.Add(count);
         context.InventoryCountLines.Add(line);
@@ -37,7 +37,7 @@ public sealed class SetInventoryCountVarianceReasonCommandHandlerTests : BaseHan
         userContext.UserId.Returns(userId);
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
         authorization.HasPermissionInScopeAsync(
-                userId, PermissionCodes.InventoryCounts.Complete, ScopeType.Warehouse,
+                userId, PermissionCodes.InventoryCounts.EnterActual, ScopeType.Warehouse,
                 count.WarehouseId, Arg.Any<CancellationToken>())
             .Returns(true);
         var handler = new SetInventoryCountVarianceReasonCommandHandler(context, userContext, authorization);

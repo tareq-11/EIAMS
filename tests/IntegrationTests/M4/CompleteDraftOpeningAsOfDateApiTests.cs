@@ -2,7 +2,6 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Domain.Common;
-using Domain.ExternalParties;
 using Domain.MaterialCategories;
 using Domain.MaterialDomains;
 using Domain.MaterialFamilies;
@@ -129,7 +128,7 @@ public sealed class CompleteDraftOpeningAsOfDateApiTests : BaseIntegrationTest
             {
                 new { materialId = seed.MaterialId, quantity = 5m, unitId = seed.UnitId }
             },
-            receivingInfo = new { supplierPartyId = seed.SupplierId, supplierInvoiceRef = (string?)null }
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
         });
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
@@ -161,16 +160,15 @@ public sealed class CompleteDraftOpeningAsOfDateApiTests : BaseIntegrationTest
         var material = Material.Create(
             Guid.NewGuid(), family.Id, unit.Id, $"Opening material {suffix}", null, $"OM{suffix}",
             MaterialKind.Consumable, TrackingType.Quantity, false, null);
-        var supplier = ExternalParty.Create(
-            Guid.NewGuid(), $"Opening supplier {suffix}", $"OSUP{suffix}", null, null);
+        string supplierName = $"Opening supplier {suffix}";
         var capability = WarehouseCapability.Create(Guid.NewGuid(), warehouse.Id, materialDomain.Id);
-        context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material, supplier, capability);
+        context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material, capability);
         context.WarehouseCapabilityOperations.Add(
             WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Opening));
         context.WarehouseCapabilityOperations.Add(
             WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Receiving));
         await context.SaveChangesAsync();
-        return new OpeningDraftSeed(warehouse.Id, material.Id, unit.Id, supplier.Id);
+        return new OpeningDraftSeed(warehouse.Id, material.Id, unit.Id, supplierName);
     }
 
     private async Task GrantDocumentPermissionsAsync(Guid userId, Guid warehouseId)
@@ -197,5 +195,5 @@ public sealed class CompleteDraftOpeningAsOfDateApiTests : BaseIntegrationTest
         Guid WarehouseId,
         Guid MaterialId,
         Guid UnitId,
-        Guid SupplierId);
+        string SupplierName);
 }

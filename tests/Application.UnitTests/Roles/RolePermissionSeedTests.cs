@@ -26,7 +26,9 @@ public sealed class RolePermissionSeedTests
         "count.view", "asset.view", "report.view",
         "document.create", "document.update", "document.submit", "document.revise",
         "document.post", "document.reject", "document.cancel", "document.reverse",
-        "count.plan", "count.complete", "count.close"
+        // count.enter joins the WH_MGR grant set (B13, matrix seed correction) and count.abort is
+        // A4/RESOLUTION-011: the manager owns the full count lifecycle including aborts.
+        "count.plan", "count.enter", "count.complete", "count.close", "count.abort"
     };
 
     [Fact]
