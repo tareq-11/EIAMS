@@ -61,15 +61,21 @@ public sealed class UserAdministrationIntegrationTests : BaseIntegrationTest
         await GrantEnterpriseAdministratorAsync(managedUserId);
         AccessTokens managedTokens = await LoginAsync(UsernameFor(email));
 
-        // Act: suspend the managed account through the safe update operation.
+        // Update profile metadata through its own versioned operation, then suspend through
+        // the separate status transition. The status endpoint deliberately cannot rename.
         Authenticate(administratorTokens.AccessToken);
-        HttpResponseMessage updateResponse = await HttpClient.PutAsJsonAsync($"admin/users/{managedUserId}", new
+        HttpResponseMessage profileResponse = await HttpClient.PutAsJsonAsync($"admin/users/{managedUserId}", new
         {
             email,
-            username = UsernameFor(email),
             firstName = "Updated",
             lastName = "Account",
-            status = "Suspended"
+            expectedRowVersion = await GetUserRowVersionAsync(managedUserId)
+        });
+        profileResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        HttpResponseMessage updateResponse = await HttpClient.PutAsJsonAsync($"admin/users/{managedUserId}/status", new
+        {
+            status = "Suspended",
+            expectedRowVersion = await GetUserRowVersionAsync(managedUserId)
         });
 
         // Assert: update succeeds and every authentication path is closed.
@@ -119,13 +125,10 @@ public sealed class UserAdministrationIntegrationTests : BaseIntegrationTest
         Authenticate(tokens.AccessToken);
 
         // Act
-        HttpResponseMessage response = await HttpClient.PutAsJsonAsync($"admin/users/{administratorId}", new
+        HttpResponseMessage response = await HttpClient.PutAsJsonAsync($"admin/users/{administratorId}/status", new
         {
-            email = $"self-{Guid.NewGuid():N}@example.com",
-            username = $"self-{Guid.NewGuid():N}",
-            firstName = "System",
-            lastName = "Administrator",
-            status = "Suspended"
+            status = "Suspended",
+            expectedRowVersion = await GetUserRowVersionAsync(administratorId)
         });
 
         // Assert
@@ -143,13 +146,10 @@ public sealed class UserAdministrationIntegrationTests : BaseIntegrationTest
         await AuthenticateAsAdministratorAsync();
 
 #pragma warning disable CA2025 // Both client-bound tasks are awaited before the shared client is disposed.
-        Task<HttpResponseMessage> suspensionRequest = HttpClient.PutAsJsonAsync($"admin/users/{userId}", new
+        Task<HttpResponseMessage> suspensionRequest = HttpClient.PutAsJsonAsync($"admin/users/{userId}/status", new
         {
-            email,
-            username = UsernameFor(email),
-            firstName = "Concurrent",
-            lastName = "Suspension",
-            status = "Suspended"
+            status = "Suspended",
+            expectedRowVersion = await GetUserRowVersionAsync(userId)
         });
         Task<HttpResponseMessage> refreshRequest = HttpClient.PostAsync("auth/refresh", null);
 #pragma warning restore CA2025
@@ -193,4 +193,12 @@ public sealed class UserAdministrationIntegrationTests : BaseIntegrationTest
     }
 
     private sealed record IdentifierResponse(Guid Id);
+
+    private async Task<int> GetUserRowVersionAsync(Guid userId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await context.Users.Where(user => user.Id == userId)
+            .Select(user => user.RowVersion).SingleAsync();
+    }
 }

@@ -163,7 +163,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         CompleteDraftSeed seed = await SeedDependenciesAsync();
-        await GrantDocumentPermissionsAsync(userId, seed.WarehouseId, includeEditAndView: true);
+        await GrantDocumentPermissionsAsync(userId, seed.WarehouseId, includeEditAndView: true, includeAdjustmentPost: true);
         Authenticate(tokens.AccessToken);
 
         HttpResponseMessage response = await HttpClient.PostAsJsonAsync("warehouse-documents/complete-draft", new
@@ -299,7 +299,11 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
         return new CompleteDraftSeed(warehouse.Id, material.Id, unit.Id, supplier.Id);
     }
 
-    private async Task GrantDocumentPermissionsAsync(Guid userId, Guid warehouseId, bool includeEditAndView)
+    private async Task GrantDocumentPermissionsAsync(
+        Guid userId,
+        Guid warehouseId,
+        bool includeEditAndView,
+        bool includeAdjustmentPost = false)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -312,6 +316,11 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
             context.RolePermissions.AddRange(
                 RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentUpdateId),
                 RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentViewId));
+        }
+        if (includeAdjustmentPost)
+        {
+            // Adjustment writes are manager-owned: the handler also requires document.post.
+            context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentPostId));
         }
         context.UserRoleScopes.RemoveRange(context.UserRoleScopes.Where(item => item.UserId == userId));
         context.UserRoleScopes.Add(UserRoleScope.Create(

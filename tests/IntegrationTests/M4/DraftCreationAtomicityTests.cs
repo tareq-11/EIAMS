@@ -109,7 +109,9 @@ public sealed class DraftCreationAtomicityTests : BaseIntegrationTest
         var roleId = Guid.NewGuid();
         context.Roles.Add(Role.Create(roleId, $"Draft atomicity role {roleId:N}", "دور اختباري", null));
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
-        context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId));
+        context.RolePermissions.AddRange(
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentPostId));
         context.UserRoleScopes.RemoveRange(context.UserRoleScopes.Where(item => item.UserId == userId));
         context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
         await context.SaveChangesAsync();

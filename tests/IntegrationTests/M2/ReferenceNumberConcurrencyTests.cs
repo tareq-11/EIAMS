@@ -57,6 +57,10 @@ public sealed class ReferenceNumberConcurrencyTests(IntegrationTestWebAppFactory
 
         Result<WarehouseDocument> result = await draftFactory.CreateAsync(warehouseId, type, CancellationToken.None);
         result.IsSuccess.ShouldBeTrue(result.IsFailure ? result.Error.ToString() : string.Empty);
+        if (type == DocumentType.Opening)
+        {
+            result.Value.SetOpeningAsOfDate(new DateOnly(DateTime.UtcNow.Year, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
         return result.Value;
     }
 

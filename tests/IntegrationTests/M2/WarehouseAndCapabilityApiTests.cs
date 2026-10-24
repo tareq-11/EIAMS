@@ -289,12 +289,11 @@ public sealed class WarehouseAndCapabilityApiTests : BaseIntegrationTest
         body.RootElement.GetProperty("data").GetArrayLength().ShouldBe(1);
         body.RootElement.GetProperty("pagination").GetProperty("total_count").GetInt32().ShouldBe(1);
 
-        // Every OperationType, in declaration order - Adjustment included, since it is a
-        // real granted value and a projection that filtered or alphabetised would drop it.
+        // Every OperationType, in declaration order, including the subsequently added Opening.
         body.RootElement.GetProperty("data")[0].GetProperty("operations")
             .EnumerateArray()
             .Select(value => value.GetString())
-            .ShouldBe(["Receiving", "Issue", "Transfer", "Count", "Return", "Adjustment"]);
+            .ShouldBe(Enum.GetNames<OperationType>());
     }
 
     [Fact]
