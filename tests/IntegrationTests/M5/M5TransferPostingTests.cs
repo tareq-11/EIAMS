@@ -186,7 +186,8 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             seed.DestinationWarehouseId,
             seed.SourceWarehouseId,
             2m);
-        (await PostAsync(downstreamTransfer.Id, downstreamTransfer.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        Result<Guid> downstreamResult = await PostAsync(downstreamTransfer.Id, downstreamTransfer.RowVersion, seed.UserId);
+        downstreamResult.IsSuccess.ShouldBeTrue(downstreamResult.IsFailure ? downstreamResult.Error.ToString() : null);
         SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, originalTransfer.Id);
 
         // Act
@@ -230,7 +231,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             PostAsync(destinationToSource.Id, destinationToSource.RowVersion, seed.UserId));
 
         // Assert
-        results.All(result => result.IsSuccess).ShouldBeTrue();
+        results.All(result => result.IsSuccess).ShouldBeTrue(string.Join("; ", results.Where(result => result.IsFailure).Select(result => result.Error.ToString())));
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await GetBalanceAsync(dbContext, seed.SourceWarehouseId, seed.MaterialId)).ShouldBe(10m);
@@ -268,7 +269,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer, OperationType.Receiving, OperationType.Opening);
         if (includeDestinationTransferCapability)
         {
-            AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer, OperationType.Opening);
+            AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer, OperationType.Opening, OperationType.Receiving);
         }
         await dbContext.SaveChangesAsync();
         return new M5Seed(userId, sourceWarehouseId, destinationWarehouseId, unitId, materialId);

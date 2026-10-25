@@ -251,14 +251,11 @@ public sealed class UsersTests : BaseIntegrationTest
             Task<HttpResponseMessage> refreshTask = SendRefreshWithCookieAsync(tokenClient, tokens.RefreshToken);
             await barrier.WaitUntilContendedAsync();
             suspendTask = HttpClient.PutAsJsonAsync(
-                $"admin/users/{userId}",
+                $"admin/users/{userId}/status",
                 new
                 {
-                    email,
-                    username = UsernameFor(email),
-                    firstName = "Test",
-                    lastName = "User",
-                    status = "Suspended"
+                    status = "Suspended",
+                    expectedRowVersion = await GetUserRowVersionAsync(userId)
                 });
             await barrier.ReleaseAsync();
             refreshResponse = await refreshTask;
@@ -291,14 +288,11 @@ public sealed class UsersTests : BaseIntegrationTest
                      await factory.HoldApplicationLockAsync($"security:user-session:{userId:D}"))
         {
             suspendRequest = HttpClient.PutAsJsonAsync(
-                $"admin/users/{userId}",
+                $"admin/users/{userId}/status",
                 new
                 {
-                    email,
-                    username = UsernameFor(email),
-                    firstName = "Test",
-                    lastName = "User",
-                    status = "Suspended"
+                    status = "Suspended",
+                    expectedRowVersion = await GetUserRowVersionAsync(userId)
                 });
             await barrier.WaitUntilContendedAsync();
 #pragma warning disable CA2025 // loginRequest is awaited before anonymousClient leaves this method.
@@ -340,6 +334,14 @@ public sealed class UsersTests : BaseIntegrationTest
         logout.StatusCode.ShouldBe(HttpStatusCode.OK);
         refreshAfterLogout.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
         otherDeviceRefresh.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    private async Task<int> GetUserRowVersionAsync(Guid userId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await context.Users.Where(user => user.Id == userId)
+            .Select(user => user.RowVersion).SingleAsync();
     }
 
     private HttpClient CreateCookieOnlyClient()

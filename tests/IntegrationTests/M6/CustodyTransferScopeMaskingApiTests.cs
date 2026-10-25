@@ -10,6 +10,7 @@ using Domain.MaterialDomains;
 using Domain.MaterialFamilies;
 using Domain.Materials;
 using Domain.Organizations;
+using Domain.OrganizationalUnits;
 using Domain.Permissions;
 using Domain.Roles;
 using Domain.Sites;
@@ -63,7 +64,7 @@ public sealed class CustodyTransferScopeMaskingApiTests : BaseIntegrationTest
         // Assert
         string content = await response.Content.ReadAsStringAsync();
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound, content);
-        ReadErrorCode(content).ShouldBe("Custodies.NotFound");
+        ReadErrorCode(content).ShouldBe("CUSTODIES_NOT_FOUND");
     }
 
     [Fact]
@@ -156,6 +157,8 @@ public sealed class CustodyTransferScopeMaskingApiTests : BaseIntegrationTest
         string suffix = Guid.NewGuid().ToString("N")[..10];
         var organization = Organization.Create(Guid.NewGuid(), $"Organization {suffix}", $"O{suffix}");
         var site = Site.Create(Guid.NewGuid(), organization.Id, $"Site {suffix}", $"S{suffix}", null);
+        var organizationalUnit = OrganizationalUnit.Create(
+            Guid.NewGuid(), site.Id, null, $"Operations {suffix}", "Department");
         var inScopeWarehouse = Warehouse.Create(
             Guid.NewGuid(), site.Id, $"Warehouse {suffix}", $"W{suffix}", "Main", true);
         var custodyWarehouse = Warehouse.Create(
@@ -179,11 +182,13 @@ public sealed class CustodyTransferScopeMaskingApiTests : BaseIntegrationTest
         var issue = WarehouseDocument.CreateDraft(
             Guid.NewGuid(), custodyWarehouse.Id, DocumentType.Issue, $"IS-{suffix}");
         Result<Custody> custody = Custody.Open(
-            Guid.NewGuid(), asset.Id, PartyType.OrganizationalUnit, Guid.NewGuid(), CustodyKind.Operational,
+            Guid.NewGuid(), asset.Id, PartyType.OrganizationalUnit, organizationalUnit.Id, CustodyKind.Operational,
             issue.Id, DateTime.UtcNow.AddMinutes(-5));
         custody.IsSuccess.ShouldBeTrue();
+        dbContext.AddRange(organization, site, organizationalUnit);
+        await dbContext.SaveChangesAsync();
         dbContext.AddRange(
-            organization, site, inScopeWarehouse, custodyWarehouse, unit, domain, category, family, material,
+            inScopeWarehouse, custodyWarehouse, unit, domain, category, family, material,
             receiving, line.Value, asset, issue, custody.Value);
         await dbContext.SaveChangesAsync();
 

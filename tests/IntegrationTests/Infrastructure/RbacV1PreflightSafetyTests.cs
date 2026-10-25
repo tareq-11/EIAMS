@@ -110,7 +110,9 @@ public sealed class RbacV1PreflightSafetyTests
         await using var connection = new Npgsql.NpgsqlConnection(factory.DatabaseConnectionString);
         await connection.OpenAsync();
         Dictionary<string, string> statuses = await ReadPreflightStatusesAsync(connection);
-        statuses.Values.ShouldAllBe(status => status == "PASS");
+        statuses.Where(pair => pair.Value != "PASS")
+            .Select(pair => $"{pair.Key}={pair.Value}")
+            .ShouldBeEmpty();
     }
 
     private async Task<Dictionary<string, string>> ReadPreflightStatusesAsync(Npgsql.NpgsqlConnection connection)

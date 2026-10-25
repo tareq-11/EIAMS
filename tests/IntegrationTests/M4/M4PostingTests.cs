@@ -193,7 +193,10 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
 
         results.Count(result => result.IsSuccess).ShouldBe(1);
         Result<Guid> failure = results.Single(result => result.IsFailure);
-        failure.Error.Code.ShouldBe("OpeningDocuments.AlreadyInitialized");
+        // Initial Opening is a one-time warehouse transition, so concurrent losers are
+        // rejected by the warehouse-level initialization invariant before the legacy
+        // per-material ledger guard.
+        failure.Error.Code.ShouldBe("OpeningDocuments.WarehouseAlreadyInitialized");
 
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

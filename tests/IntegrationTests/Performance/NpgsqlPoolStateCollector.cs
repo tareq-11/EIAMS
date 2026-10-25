@@ -13,6 +13,7 @@ internal sealed class NpgsqlPoolStateCollector : IDisposable
     internal const string ConnectionMaxInstrument = "db.client.connection.max";
     internal const string ConnectionTimeoutsInstrument = "db.client.connection.npgsql.timeouts";
 
+    private readonly string meterName;
     private readonly MeterListener listener = new();
     private readonly object gaugeCycleLock = new();
     private long idleConnections;
@@ -25,11 +26,12 @@ internal sealed class NpgsqlPoolStateCollector : IDisposable
     private int timeoutsAvailable;
     private int disposed;
 
-    public NpgsqlPoolStateCollector()
+    public NpgsqlPoolStateCollector(string meterName = MeterName)
     {
+        this.meterName = meterName;
         listener.InstrumentPublished = (instrument, meterListener) =>
         {
-            if (instrument.Meter.Name != MeterName || !IsSupportedInstrument(instrument.Name))
+            if (instrument.Meter.Name != this.meterName || !IsSupportedInstrument(instrument.Name))
             {
                 return;
             }

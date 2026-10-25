@@ -36,11 +36,11 @@ public sealed class AuthResponseContractTests
     }
 
     [Theory]
-    [InlineData("LoginController-RequestBody")]
-    [InlineData("CreateUserController-RequestBody")]
-    [InlineData("UpdateUserController-RequestBody")]
-    [InlineData("RecoverAdministratorController-RequestBody")]
-    public async Task GeneratedSwagger_ShouldMarkUsernameRequired(string requestSchemaSuffix)
+    [InlineData("LoginController-RequestBody", "username")]
+    [InlineData("CreateUserController-RequestBody", "username")]
+    [InlineData("RecoverAdministratorController-RequestBody", "username")]
+    [InlineData("UpdateUserController-RequestBody", "email")]
+    public async Task GeneratedSwagger_ShouldMarkRequiredLoginOrProfileFields(string requestSchemaSuffix, string requiredProperty)
     {
         using HttpClient client = factory.WithWebHostBuilder(builder => builder.UseEnvironment("Development")).CreateClient();
         using var document = JsonDocument.Parse(await client.GetStringAsync("/swagger/v1/swagger.json"));
@@ -49,7 +49,12 @@ public sealed class AuthResponseContractTests
         JsonElement request = FindSchema(schemas, requestSchemaSuffix);
         JsonElement authResponse = FindSchema(schemas, "AuthenticationTokensResponse");
         request.GetProperty("required").EnumerateArray().Select(item => item.GetString())
-            .ShouldContain("username");
+            .ShouldContain(requiredProperty);
+        if (requestSchemaSuffix.EndsWith("UpdateUserController-RequestBody", StringComparison.Ordinal))
+        {
+            request.GetProperty("required").EnumerateArray().Select(item => item.GetString())
+                .ShouldContain("expectedRowVersion");
+        }
         authResponse.GetProperty("required").EnumerateArray().Select(item => item.GetString())
             .ShouldContain("session");
         authResponse.GetProperty("required").EnumerateArray().Select(item => item.GetString())

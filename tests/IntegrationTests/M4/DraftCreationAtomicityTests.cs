@@ -109,7 +109,9 @@ public sealed class DraftCreationAtomicityTests : BaseIntegrationTest
         var roleId = Guid.NewGuid();
         context.Roles.Add(Role.Create(roleId, $"Draft atomicity role {roleId:N}", "دور اختباري", null));
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
-        context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId));
+        context.RolePermissions.AddRange(
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentPostId));
         context.UserRoleScopes.RemoveRange(context.UserRoleScopes.Where(item => item.UserId == userId));
         context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
         await context.SaveChangesAsync();
@@ -133,11 +135,10 @@ public sealed class DraftCreationAtomicityTests : BaseIntegrationTest
         DateTime now = DateTime.UtcNow;
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), warehouse.Id, userId, InventoryCountType.Scheduled,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, now, "Atomicity fixture").Value;
         InventoryCountLine line = InventoryCountLine.Create(Guid.NewGuid(), count.Id, material.Id, null, 1m).Value;
         line.RecordActual(2m);
-        // Deliberately no variance reason. This is invalid for adjustment detail creation, while
-        // the count itself can be seeded closed to exercise the handler's post-allocation failure.
+        line.SetVarianceReason("Temporary valid variance reason").IsSuccess.ShouldBeTrue();
 
         context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material, count, line);
         await context.SaveChangesAsync();
@@ -145,6 +146,11 @@ public sealed class DraftCreationAtomicityTests : BaseIntegrationTest
         count.Start(now).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
         count.Complete(now, true).IsSuccess.ShouldBeTrue();
+        await context.SaveChangesAsync();
+        // Simulate stale close validation after a completed count's variance reason is cleared.
+        // This malformed closed snapshot forces adjustment-line validation to fail after draft
+        // allocation, preserving the rollback regression without closing an ordinary invalid count.
+        line.SetVarianceReason(null).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
         count.Close(now, true).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
