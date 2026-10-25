@@ -5,11 +5,13 @@ namespace IntegrationTests.Performance;
 
 public sealed class NpgsqlPoolStateCollectorTests
 {
+    private const string TestMeterName = "Npgsql.PoolStateCollectorTests";
+
     [Fact]
     public void Snapshot_SubscribesToOfficialLowCardinalityPoolInstrumentsAndDropsProviderTags()
     {
-        using var collector = new NpgsqlPoolStateCollector();
-        using var meter = new Meter(NpgsqlPoolStateCollector.MeterName, "test");
+        using var collector = new NpgsqlPoolStateCollector(TestMeterName);
+        using var meter = new Meter(TestMeterName, "test");
         Counter<long> timeouts = meter.CreateCounter<long>(NpgsqlPoolStateCollector.ConnectionTimeoutsInstrument);
         _ = meter.CreateObservableGauge(
             NpgsqlPoolStateCollector.ConnectionCountInstrument,
@@ -40,8 +42,8 @@ public sealed class NpgsqlPoolStateCollectorTests
     [Fact]
     public void ResetAndConcurrentRecording_ArePhaseBoundedAndThreadSafe()
     {
-        using var collector = new NpgsqlPoolStateCollector();
-        using var meter = new Meter(NpgsqlPoolStateCollector.MeterName, "test");
+        using var collector = new NpgsqlPoolStateCollector(TestMeterName);
+        using var meter = new Meter(TestMeterName, "test");
         Counter<long> timeouts = meter.CreateCounter<long>(NpgsqlPoolStateCollector.ConnectionTimeoutsInstrument);
 
         Parallel.For(0, 512, _ => timeouts.Add(1));
@@ -54,8 +56,8 @@ public sealed class NpgsqlPoolStateCollectorTests
     [Fact]
     public void PublishedTimeoutCounterWithoutMeasurements_IsAvailableAtZeroAndSurvivesReset()
     {
-        using var collector = new NpgsqlPoolStateCollector();
-        using var meter = new Meter(NpgsqlPoolStateCollector.MeterName, "test");
+        using var collector = new NpgsqlPoolStateCollector(TestMeterName);
+        using var meter = new Meter(TestMeterName, "test");
         _ = meter.CreateCounter<long>(NpgsqlPoolStateCollector.ConnectionTimeoutsInstrument);
 
         NpgsqlPoolStateSnapshot beforeReset = collector.Snapshot();
@@ -71,8 +73,8 @@ public sealed class NpgsqlPoolStateCollectorTests
     [Fact]
     public void Dispose_UnsubscribesAndPreventsFurtherSnapshots()
     {
-        var collector = new NpgsqlPoolStateCollector();
-        using var meter = new Meter(NpgsqlPoolStateCollector.MeterName, "test");
+        var collector = new NpgsqlPoolStateCollector(TestMeterName);
+        using var meter = new Meter(TestMeterName, "test");
         Counter<long> timeouts = meter.CreateCounter<long>(NpgsqlPoolStateCollector.ConnectionTimeoutsInstrument);
 
         collector.Dispose();
