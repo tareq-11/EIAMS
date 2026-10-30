@@ -23,6 +23,12 @@ internal sealed class PostDocumentCommandHandler(
         PostDocumentCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Post, cancellationToken))
+        {
+            return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments
             .AsNoTracking()
             .SingleOrDefaultAsync(d => d.Id == command.DocumentId, cancellationToken);
@@ -38,14 +44,8 @@ internal sealed class PostDocumentCommandHandler(
             return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
-        bool hasReview = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Post,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
-
-        if (!hasReview)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
@@ -61,14 +61,8 @@ internal sealed class PostDocumentCommandHandler(
 
         foreach (Guid warehouseId in scopeResult.Value.Where(id => id != document.WarehouseId))
         {
-            bool canReviewDestination = await scopeAuthorizationService.HasPermissionInScopeAsync(
-                userContext.UserId,
-                PermissionCodes.WarehouseDocuments.Post,
-                ScopeType.Warehouse,
-                warehouseId,
-                cancellationToken);
-
-            if (!canReviewDestination)
+            if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                    userContext.UserId, warehouseId, cancellationToken))
             {
                 return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
             }
@@ -78,16 +72,16 @@ internal sealed class PostDocumentCommandHandler(
         // authorization to negate already-posted movements) - M3-PLAN.md §4.6.
         if (document.ReversalOfDocumentId is not null)
         {
+            if (!await scopeAuthorizationService.HasPermissionAsync(
+                    userContext.UserId, PermissionCodes.WarehouseDocuments.Reverse, cancellationToken))
+            {
+                return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.Forbidden);
+            }
+
             foreach (Guid warehouseId in scopeResult.Value)
             {
-                bool hasReverse = await scopeAuthorizationService.HasPermissionInScopeAsync(
-                    userContext.UserId,
-                    PermissionCodes.WarehouseDocuments.Reverse,
-                    ScopeType.Warehouse,
-                    warehouseId,
-                    cancellationToken);
-
-                if (!hasReverse)
+                if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                        userContext.UserId, warehouseId, cancellationToken))
                 {
                     return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
                 }

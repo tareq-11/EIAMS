@@ -1,0 +1,63 @@
+Frontend coordination handoff — backend resolutions 066/071/072/073
+===================================================================
+
+This is a contract/deployment handoff only. No frontend source was changed.
+Backend required modes remain off by default; do not infer deployment readiness
+or enable them solely because the backend supports them.
+
+Decision 071 nullable response fields
+-------------------------------------
+
+Treat these response fields as nullable and render missing values without a
+link or invented label:
+
+* Asset movement: `documentId`, `documentReferenceNumber`, `documentType`.
+* Asset custody timeline: `holderId`, `issueDocumentId`, `returnDocumentId`.
+* Receipt document asset projection: `warehouseId`.
+
+Historical event summaries and chronology may remain visible when details are
+redacted. A document reference is present only when the caller has
+`document.view` and can access that document's warehouse. Holder IDs require
+`organization.view` and the holder's own party scope. Current asset scope or
+`audit.view` alone does not reveal those fields. Do not suppress the entire
+event just because a detail field is null.
+
+Decision 066 compatibility field
+--------------------------------
+
+Warehouse create/update still accepts `canHoldStock` during this coordinated
+release for wire compatibility. Do not present it as a substitute for operation
+capabilities. Capability-based backend eligibility is gated by
+`WarehouseCapabilityMigration:UseOperationCapabilities` (default false) and
+must not be enabled until backend query 3a's active-false/active-grant rows are
+reviewed. Removing the property from API payloads is a later coordinated
+contract change; this release does not require it.
+
+Decision 072 governorate entry
+-----------------------------
+
+Existing `POST /api/v1/sites` and `PUT /api/v1/sites/{siteId}` accept
+`governorateCode` for users/clients with `sites.manage`. Send only an
+authoritative real code supplied by the data owner or employee; placeholders
+in the backend example are not values. No code list, seed, or backfill was
+created in this release.
+
+Decision 073 idempotency rollout gate
+------------------------------------
+
+Before backend required mode is enabled, every caller of generic
+`POST /api/v1/warehouse-documents` must:
+
+1. Generate a GUID `Idempotency-Key` once for each logical creation.
+2. Persist and reuse that exact key and request body after timeout/unknown
+   response; matching retries return the stored result within the 24-hour
+   retention window.
+3. Use a fresh key for a distinct logical create. Never reuse a key with a
+   different body; the backend returns a conflict.
+4. Send a non-empty GUID; malformed headers are rejected by request binding,
+   and empty GUIDs by validation.
+
+Backend option `WarehouseDocuments:Idempotency:RequireKey` defaults false for
+compatibility and only enforces the missing-key check when explicitly enabled.
+The backend team must confirm all consumers have shipped this behavior before
+turning it on; this note is not evidence that they have.

@@ -181,6 +181,9 @@ public sealed class TransferAssetLineRefusalTests : BaseHandlerTest
         transferPolicyService.EnsureTransferAllowedAsync(
                 Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
             .Returns(Result.Success());
-        return new TransferSubmissionValidator(context, transferPolicyService);
+        return new TransferSubmissionValidator(
+            context,
+            transferPolicyService,
+            Microsoft.Extensions.Options.Options.Create(new Application.Warehouses.WarehouseCapabilityMigrationOptions()));
     }
 }

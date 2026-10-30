@@ -20,6 +20,12 @@ internal sealed class GetInventoryCountLinesQueryHandler(
         GetInventoryCountLinesQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<InventoryCountLineResponse>>(InventoryCountErrors.Forbidden);
+        }
+
         InventoryCount? count = await context.InventoryCounts.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == query.CountId, cancellationToken);
         if (count is null || !await scopeAuthorizationService.HasPermissionInScopeAsync(

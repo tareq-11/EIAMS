@@ -40,7 +40,7 @@ internal sealed class GetWarehouseCapabilityOperationsQueryHandler(
         if (!authorized)
         {
             return Result.Failure<PagedResult<WarehouseCapabilityOperationResponse>>(
-                WarehouseCapabilityErrors.Forbidden);
+                WarehouseCapabilityErrors.NotFound(query.CapabilityId));
         }
 
         PagedResult<WarehouseCapabilityOperationResponse> operations = await context.WarehouseCapabilityOperations

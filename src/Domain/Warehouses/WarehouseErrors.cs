@@ -49,6 +49,11 @@ public static class WarehouseErrors
         $"The warehouse with the Id = '{warehouseId}' cannot hold stock.",
         new { warehouse_id = warehouseId });
 
+    public static Error CapabilityReviewRequired(Guid warehouseId) => Error.Conflict(
+        "Warehouses.CapabilityReviewRequired",
+        "The warehouse cannot be activated in capability mode until its existing stock-operation grants are reviewed.",
+        new { warehouse_id = warehouseId });
+
     public static Error RowVersionMismatch(Guid warehouseId, int expectedRowVersion, int? currentRowVersion) => Error.Conflict(
         "Warehouses.RowVersionMismatch",
         "The warehouse was modified by another request; reload and try again.",

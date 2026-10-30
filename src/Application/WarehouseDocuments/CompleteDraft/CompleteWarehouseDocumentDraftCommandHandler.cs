@@ -6,6 +6,7 @@ using Application.Abstractions.Messaging;
 using Application.Abstractions.WarehouseDocuments;
 using Application.DocumentLines.Add;
 using Application.DocumentLineAssetSelections.Add;
+using Application.InventoryAdjustments;
 using Application.InventoryAdjustments.AddLine;
 using Application.IssueTos.Upsert;
 using Application.ReceivingInfos.Upsert;
@@ -17,6 +18,7 @@ using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.Materials;
 using Domain.WarehouseDocuments;
+using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using System.Text.Json;
@@ -44,32 +46,24 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
         CompleteWarehouseDocumentDraftCommand command,
         CancellationToken cancellationToken)
     {
-        bool canCreate = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Create,
-            ScopeType.Warehouse,
-            command.WarehouseId,
-            cancellationToken);
-        if (!canCreate)
+        bool hasCreate = command.DocumentType == DocumentType.Adjustment
+            ? await AdjustmentWriteAuthorization.HasCreateAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken)
+            : await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Create, cancellationToken);
+        bool hasEdit = await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.WarehouseDocuments.Edit, cancellationToken);
+        bool hasView = await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken);
+        if (!hasCreate || !hasEdit || !hasView)
         {
             return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.Forbidden);
         }
 
-        bool canEdit = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Edit,
-            ScopeType.Warehouse,
-            command.WarehouseId,
-            cancellationToken);
-        bool canView = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            ScopeType.Warehouse,
-            command.WarehouseId,
-            cancellationToken);
-        if (!canEdit || !canView)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, command.WarehouseId, cancellationToken))
         {
-            return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.Forbidden);
+            return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseErrors.NotFound(command.WarehouseId));
         }
 
         Result detailsValidation = ValidateDetails(command);

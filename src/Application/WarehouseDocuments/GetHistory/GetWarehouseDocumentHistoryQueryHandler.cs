@@ -19,6 +19,12 @@ internal sealed class GetWarehouseDocumentHistoryQueryHandler(
         GetWarehouseDocumentHistoryQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        {
+            return Result.Failure<WarehouseDocumentHistoryResponse>(WarehouseDocumentErrors.Forbidden);
+        }
+
         var document = await context.WarehouseDocuments
             .AsNoTracking()
             .Where(item => item.Id == query.DocumentId)
@@ -30,14 +36,8 @@ internal sealed class GetWarehouseDocumentHistoryQueryHandler(
             return Result.Failure<WarehouseDocumentHistoryResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure<WarehouseDocumentHistoryResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }

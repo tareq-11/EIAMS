@@ -73,6 +73,8 @@ internal sealed class AuditEntityRegistry
                 "Dedicated immutable document lifecycle ledger; field-audit capture would duplicate the same evidence.",
             [typeof(RefreshToken)] =
                 "Holds bearer token secrets; login/refresh are captured as synthetic User-root Authenticate/TokenRefresh headers instead.",
+            [typeof(LoginFailureCounter)] =
+                "Technical anti-abuse state keyed by a pseudonymous username/IP digest; not business data and excluded to avoid audit-linkability of authentication attempts.",
             [typeof(IdempotencyRecord)] =
                 "Technical replay cache; the protected business command and its effects are audited instead, and response payloads must not be duplicated into audit entries.",
             [typeof(PendingFileDeletion)] =

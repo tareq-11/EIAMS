@@ -44,9 +44,14 @@ internal sealed class GetAssetCustodyTimelineQueryHandler(
                 AssetErrors.NotFound(query.AssetId));
         }
 
-        var page = await context.Custodies.AsNoTracking()
-            .Where(item => item.AssetId == query.AssetId)
-            .Select(item => new
+        var page = await (
+                from item in context.Custodies.AsNoTracking()
+                join issue in context.WarehouseDocuments.AsNoTracking() on item.IssueDocumentId equals issue.Id
+                join returnedDocument in context.WarehouseDocuments.AsNoTracking()
+                    on item.ReturnDocumentId equals returnedDocument.Id into returnDocuments
+                from returnedDocument in returnDocuments.DefaultIfEmpty()
+                where item.AssetId == query.AssetId
+                select new
             {
                 item.Id,
                 item.AssetId,
@@ -55,6 +60,8 @@ internal sealed class GetAssetCustodyTimelineQueryHandler(
                 item.CustodyKind,
                 item.IssueDocumentId,
                 item.ReturnDocumentId,
+                IssueWarehouseId = issue.WarehouseId,
+                ReturnWarehouseId = returnedDocument == null ? (Guid?)null : returnedDocument.WarehouseId,
                 item.Status,
                 item.FromUtc,
                 item.ToUtc,
@@ -64,15 +71,53 @@ internal sealed class GetAssetCustodyTimelineQueryHandler(
             .ThenBy(item => item.Id)
             .ToPagedResultAsync(query.Page, query.PageSize, cancellationToken);
 
+        var accessibleWarehouses = new HashSet<Guid>();
+        bool canReadDocuments = await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken);
+        if (canReadDocuments)
+        {
+            foreach (Guid historicalWarehouseId in page.Items
+                         .SelectMany(item => new Guid?[] { item.IssueWarehouseId, item.ReturnWarehouseId })
+                         .Where(id => id.HasValue)
+                         .Select(id => id!.Value)
+                         .Distinct())
+            {
+                if (await scopeAuthorizationService.CanAccessWarehouseAsync(
+                        userContext.UserId, historicalWarehouseId, cancellationToken))
+                {
+                    accessibleWarehouses.Add(historicalWarehouseId);
+                }
+            }
+        }
+
+        var accessibleHolders = new HashSet<(PartyType Type, Guid Id)>();
+        bool canReadPartyIdentities = await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.Employees.View, cancellationToken);
+        if (canReadPartyIdentities)
+        {
+            foreach ((PartyType holderType, Guid holderId) in page.Items
+                         .Select(item => (item.HolderType, item.HolderId))
+                         .Distinct())
+            {
+                if (await scopeAuthorizationService.CanAccessPartyAsync(
+                        userContext.UserId, holderType, holderId, cancellationToken))
+                {
+                    accessibleHolders.Add((holderType, holderId));
+                }
+            }
+        }
+
         var items = page.Items
             .Select(item => new AssetCustodyTimelineResponse(
                 item.Id,
                 item.AssetId,
                 item.HolderType.ToString(),
-                item.HolderId,
+                accessibleHolders.Contains((item.HolderType, item.HolderId)) ? item.HolderId : null,
                 item.CustodyKind.ToString(),
-                item.IssueDocumentId,
-                item.ReturnDocumentId,
+                accessibleWarehouses.Contains(item.IssueWarehouseId) ? item.IssueDocumentId : null,
+                item.ReturnWarehouseId.HasValue && accessibleWarehouses.Contains(item.ReturnWarehouseId.Value)
+                    ? item.ReturnDocumentId
+                    : null,
                 item.Status.ToString(),
                 item.FromUtc,
                 item.ToUtc,

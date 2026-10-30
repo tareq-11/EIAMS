@@ -18,20 +18,36 @@ internal sealed class GetAssetsReportQueryHandler(
         GetAssetsReportQuery query,
         CancellationToken cancellationToken)
     {
-        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+        bool canView = await scopeAuthorizationService.HasPermissionAsync(
             userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
+        if (!canView)
         {
             return Result.Failure<PagedResult<AssetsReportRow>>(ReportErrors.Forbidden);
         }
 
-        Guid[] warehouseIds = access.WarehouseIds.ToArray();
-        IQueryable<AssetsReportRow> source =
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
+
+        IQueryable<AssetsReportRow> source = BuildSource(context, query, access.HasEnterpriseAccess, access.WarehouseIds.ToArray());
+
+        int totalItems = await source.CountAsync(cancellationToken);
+        int offset = checked((query.Page - 1) * query.PageSize);
+        List<AssetsReportRow> items = await source.Skip(offset).Take(query.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<AssetsReportRow>(items, query.Page, query.PageSize, totalItems);
+    }
+
+    internal static IQueryable<AssetsReportRow> BuildSource(
+        IApplicationDbContext context,
+        GetAssetsReportQuery query,
+        bool hasEnterpriseAccess,
+        Guid[] warehouseIds)
+    {
+        return
             from asset in context.Assets.AsNoTracking()
             join current in context.AssetCurrentStatuses.AsNoTracking() on asset.Id equals current.AssetId
             join warehouse in context.Warehouses.AsNoTracking() on asset.WarehouseId equals warehouse.Id
             where asset.WarehouseId != null
-            where access.HasEnterpriseAccess || warehouseIds.Contains(warehouse.Id)
+            where hasEnterpriseAccess || warehouseIds.Contains(warehouse.Id)
             where query.WarehouseId == null || asset.WarehouseId == query.WarehouseId
             where query.Status == null || current.CurrentStatus == query.Status
             group asset by new { warehouse.Id, warehouse.Code, warehouse.Name, current.CurrentStatus } into grouped
@@ -42,10 +58,5 @@ internal sealed class GetAssetsReportQueryHandler(
                 grouped.Key.Name,
                 grouped.Key.CurrentStatus.ToString(),
                 grouped.Count());
-
-        int totalItems = await source.CountAsync(cancellationToken);
-        int offset = checked((query.Page - 1) * query.PageSize);
-        List<AssetsReportRow> items = await source.Skip(offset).Take(query.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<AssetsReportRow>(items, query.Page, query.PageSize, totalItems);
     }
 }

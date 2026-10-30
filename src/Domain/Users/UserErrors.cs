@@ -12,6 +12,10 @@ public static class UserErrors
         "Users.NotFound",
         "The user with the specified username was not found");
 
+    public static readonly Error LoginProtectionUnavailable = Error.Unavailable(
+        "Users.LoginUnavailable",
+        "Authentication is temporarily unavailable.");
+
     public static Error Unauthorized() => Error.Forbidden(
         "Users.Unauthorized",
         "You are not authorized to perform this action.");

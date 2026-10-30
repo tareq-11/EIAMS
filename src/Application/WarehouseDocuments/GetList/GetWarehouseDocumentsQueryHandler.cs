@@ -20,6 +20,12 @@ internal sealed class GetWarehouseDocumentsQueryHandler(
         GetWarehouseDocumentsQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<WarehouseDocumentResponse>>(WarehouseDocumentErrors.Forbidden);
+        }
+
         // The scope the user holds must narrow the result, never be inferred from the query. A
         // Warehouse-scoped keeper sending no filter previously landed in the Enterprise branch and
         // received 403, which made the whole document surface unreachable to the only role that
@@ -29,22 +35,10 @@ internal sealed class GetWarehouseDocumentsQueryHandler(
             PermissionCodes.WarehouseDocuments.View,
             cancellationToken);
 
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
-        {
-            return Result.Failure<PagedResult<WarehouseDocumentResponse>>(WarehouseDocumentErrors.Forbidden);
-        }
-
         Guid[] allowedWarehouseIds = access.WarehouseIds.ToArray();
 
         // An explicitly requested warehouse is honoured only when it is inside the effective scope,
         // so a keeper cannot widen the read by naming another warehouse.
-        if (query.WarehouseId is not null &&
-            !access.HasEnterpriseAccess &&
-            !allowedWarehouseIds.Contains(query.WarehouseId.Value))
-        {
-            return Result.Failure<PagedResult<WarehouseDocumentResponse>>(WarehouseDocumentErrors.Forbidden);
-        }
-
         PagedResult<WarehouseDocumentResponse> documents = await (
                 from document in context.WarehouseDocuments
                 join warehouse in context.Warehouses on document.WarehouseId equals warehouse.Id

@@ -2,12 +2,16 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
+using Application.WarehouseDocuments;
+using Application.Warehouses;
 using Application.DocumentLines;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryAdjustments.AddLine;
@@ -15,11 +19,19 @@ namespace Application.InventoryAdjustments.AddLine;
 internal sealed class AddAdjustmentLineCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<AddAdjustmentLineCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(AddAdjustmentLineCommand command, CancellationToken cancellationToken)
     {
+        if (!await AdjustmentWriteAuthorization.HasEditAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments.SingleOrDefaultAsync(
             item => item.Id == command.DocumentId, cancellationToken);
         if (document is null)
@@ -28,10 +40,10 @@ internal sealed class AddAdjustmentLineCommandHandler(
         }
 
         // Same manager-only gate as the create/update-draft paths (D-ADJ-01).
-        if (!await AdjustmentWriteAuthorization.CanEditAsync(
-            scopeAuthorizationService, userContext.UserId, document.WarehouseId, cancellationToken))
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
-            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+            return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
         Result guard = await AdjustmentLineMutationGuard.ValidateAsync(
@@ -57,6 +69,12 @@ internal sealed class AddAdjustmentLineCommandHandler(
         }
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return Result.Failure<Guid>(capabilityResult.Error);
+        }
         if (catalog.Material.IsAssetTracked)
         {
             return Result.Failure<Guid>(AdjustmentLineErrors.AssetQuantityAdjustmentNotSupported);

@@ -163,7 +163,8 @@ public sealed class TransferInfoHandlerTests : BaseHandlerTest
             userContext,
             authorization,
             transferPolicy,
-            Substitute.For<IDatabaseExceptionClassifier>());
+            Substitute.For<IDatabaseExceptionClassifier>(),
+            Microsoft.Extensions.Options.Options.Create(new Application.Warehouses.WarehouseCapabilityMigrationOptions()));
     }
 
     private static async Task<(WarehouseDocument Document, Warehouse Destination)> SeedTransferAsync(

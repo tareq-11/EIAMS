@@ -29,6 +29,12 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
         CreateAdjustmentFromCountCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await AdjustmentWriteAuthorization.HasCreateAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         InventoryCount? count = await context.InventoryCounts.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == command.CountId, cancellationToken);
         if (count is null)
@@ -36,9 +42,13 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
         }
 
-        bool authorized = await AdjustmentWriteAuthorization.CanCreateAsync(
-            scopeAuthorizationService, userContext.UserId, count.WarehouseId, cancellationToken);
-        if (count.Status != InventoryCountStatus.Closed || !authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, count.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
+        }
+
+        if (count.Status != InventoryCountStatus.Closed)
         {
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
         }

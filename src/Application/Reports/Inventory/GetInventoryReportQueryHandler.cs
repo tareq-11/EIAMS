@@ -19,19 +19,35 @@ internal sealed class GetInventoryReportQueryHandler(
         GetInventoryReportQuery query,
         CancellationToken cancellationToken)
     {
-        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+        bool canView = await scopeAuthorizationService.HasPermissionAsync(
             userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
+        if (!canView)
         {
             return Result.Failure<PagedResult<InventoryReportRow>>(ReportErrors.Forbidden);
         }
 
-        Guid[] warehouseIds = access.WarehouseIds.ToArray();
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
+
+        IQueryable<InventoryReportRow> source = BuildSource(context, query, access.HasEnterpriseAccess, access.WarehouseIds.ToArray());
+
+        int totalItems = await source.CountAsync(cancellationToken);
+        int offset = checked((query.Page - 1) * query.PageSize);
+        List<InventoryReportRow> items = await source.Skip(offset).Take(query.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<InventoryReportRow>(items, query.Page, query.PageSize, totalItems);
+    }
+
+    internal static IQueryable<InventoryReportRow> BuildSource(
+        IApplicationDbContext context,
+        GetInventoryReportQuery query,
+        bool hasEnterpriseAccess,
+        Guid[] warehouseIds)
+    {
         string? search = SqlLikePattern.CreateContains(query.Search, normalizeToUpper: true);
-        IQueryable<InventoryReportRow> source =
+        return
             from balance in context.InventoryBalances.AsNoTracking()
             join material in context.Materials.AsNoTracking() on balance.MaterialId equals material.Id
-            where access.HasEnterpriseAccess || warehouseIds.Contains(balance.WarehouseId)
+            where hasEnterpriseAccess || warehouseIds.Contains(balance.WarehouseId)
             where query.WarehouseId == null || balance.WarehouseId == query.WarehouseId
             where query.MaterialId == null || balance.MaterialId == query.MaterialId
 #pragma warning disable CA1304, CA1311 // Translated by EF Core into SQL UPPER.
@@ -47,10 +63,5 @@ internal sealed class GetInventoryReportQueryHandler(
                 grouped.Sum(balance => balance.Quantity),
                 grouped.Select(balance => balance.WarehouseId).Distinct().Count(),
                 grouped.Max(balance => balance.LastUpdatedUtc));
-
-        int totalItems = await source.CountAsync(cancellationToken);
-        int offset = checked((query.Page - 1) * query.PageSize);
-        List<InventoryReportRow> items = await source.Skip(offset).Take(query.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<InventoryReportRow>(items, query.Page, query.PageSize, totalItems);
     }
 }

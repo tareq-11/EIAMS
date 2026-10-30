@@ -31,6 +31,8 @@ public sealed class GetInventoryFreezeStatusQueryHandlerTests : BaseHandlerTest
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(userId);
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(userId, PermissionCodes.InventoryCounts.View, Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 userId,
                 PermissionCodes.InventoryCounts.View,
@@ -82,6 +84,8 @@ public sealed class GetInventoryFreezeStatusQueryHandlerTests : BaseHandlerTest
         await context.SaveChangesAsync();
         IUserContext userContext = Substitute.For<IUserContext>();
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(Arg.Any<Guid>(), PermissionCodes.InventoryCounts.View, Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 Arg.Any<Guid>(),
                 Arg.Any<string>(),

@@ -106,7 +106,7 @@ public sealed class DocumentLineSelectedAssetResponse
 public sealed class DocumentLineAssetResponse
 {
     public Guid Id { get; init; }
-    public Guid? WarehouseId { get; init; }
+    public Guid? WarehouseId { get; set; }
     public string AssetNumber { get; init; }
     public string? SerialNumber { get; init; }
     public DateOnly AcquisitionDate { get; init; }

@@ -4,6 +4,7 @@ using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Domain.Common;
 using Domain.WarehouseDocuments;
+using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -46,9 +47,16 @@ internal sealed class ZeroStockInitializeWarehouseCommandHandler(
         ZeroStockInitializeWarehouseCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Create, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         // D-RBAC-02: document.create is allowed only at Warehouse scope (per the seeded
         // permission_allowed_scope_types row), so this check fails closed for any
-        // Site/Enterprise-scoped Manager.
+        // Site/Enterprise-scoped Manager. The global check above distinguishes a missing
+        // operation permission from a missing or inaccessible warehouse.
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
             PermissionCodes.WarehouseDocuments.Create,
@@ -58,7 +66,7 @@ internal sealed class ZeroStockInitializeWarehouseCommandHandler(
 
         if (!authorized)
         {
-            return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.WarehouseId));
+            return Result.Failure<Guid>(WarehouseErrors.NotFound(command.WarehouseId));
         }
 
         return await transaction.ExecuteAsync(

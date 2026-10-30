@@ -3,6 +3,9 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
+using Application.WarehouseDocuments;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
@@ -20,7 +23,9 @@ internal sealed class UpdateDocumentLineCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IOptions<AssetCreationOptions> assetCreationOptions)
+    IOptions<AssetCreationOptions> assetCreationOptions,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<UpdateDocumentLineCommand>
 {
     public async Task<Result> Handle(UpdateDocumentLineCommand command, CancellationToken cancellationToken)
@@ -91,6 +96,13 @@ internal sealed class UpdateDocumentLineCommandHandler(
         }
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
+
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return capabilityResult;
+        }
 
         Result openingTypeResult = OpeningLineRules.Validate(
             document.DocumentType,

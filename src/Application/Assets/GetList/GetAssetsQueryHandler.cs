@@ -20,13 +20,15 @@ internal sealed class GetAssetsQueryHandler(
         GetAssetsQuery query,
         CancellationToken cancellationToken)
     {
-        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
-            userContext.UserId, PermissionCodes.Assets.View, cancellationToken);
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.Assets.View, cancellationToken))
         {
             return Result.Failure<PagedResult<AssetResponse>>(Error.Forbidden(
                 "Assets.Forbidden", "The current user cannot view assets in any warehouse."));
         }
+
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId, PermissionCodes.Assets.View, cancellationToken);
 
         Guid[] warehouseIds = access.WarehouseIds.ToArray();
         string? search = SqlLikePattern.CreateContains(query.Search, normalizeToUpper: true);

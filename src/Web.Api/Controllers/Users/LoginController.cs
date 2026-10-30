@@ -40,7 +40,10 @@ public sealed class LoginController(
                 origin.ErrorMessage!);
         }
 
-        var command = new LoginUserCommand(request.Username, request.Password);
+        var command = new LoginUserCommand(
+            request.Username,
+            request.Password,
+            HttpContext.Connection.RemoteIpAddress?.ToString());
 
         Result<AccessTokensResponse> result = await handler.Handle(command, cancellationToken);
 

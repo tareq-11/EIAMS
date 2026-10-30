@@ -8,6 +8,8 @@ using Application.Users.GetSession;
 using Application.Users.Login;
 using Domain.Users;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.UnitTests.Users;
@@ -32,7 +34,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
             Substitute.For<ITokenProvider>(),
             Substitute.For<IDateTimeProvider>(),
             Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
-            CreateSessionHandler());
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
 
         // Act
         Result<AccessTokensResponse> result = await handler.Handle(
@@ -43,6 +47,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(UserErrors.NotFoundByUsername);
         passwordHasher.Received(1).Verify(Password, Arg.Any<string>());
+        LoginFailureCounter counter = await context.LoginFailureCounters.SingleAsync();
+        counter.PairKey.ShouldBe(LoginFailurePairKey.Create(Username, null));
+        counter.FailedCount.ShouldBe(1);
     }
 
     [Fact]
@@ -63,7 +70,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
             Substitute.For<ITokenProvider>(),
             Substitute.For<IDateTimeProvider>(),
             Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
-            CreateSessionHandler());
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
 
         // Act
         Result<AccessTokensResponse> result = await handler.Handle(
@@ -73,6 +82,95 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
         // Assert
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(UserErrors.NotFoundByUsername);
+        (await context.LoginFailureCounters.SingleAsync()).FailedCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handle_ShouldFailClosed_WhenPersistentFailureProtectionIsUnavailable()
+    {
+        await using TestDbContext context = CreateDbContext();
+        IApplicationTransaction transaction = Substitute.For<IApplicationTransaction>();
+        transaction.ExecuteAsync<Result<AccessTokensResponse>>(
+                Arg.Any<Func<CancellationToken, Task<Result<Result<AccessTokensResponse>>>>>(),
+                Arg.Any<CancellationToken>())
+            .Returns(_ => Task.FromException<Result<Result<AccessTokensResponse>>>(
+                new DbUpdateException("database unavailable")));
+        IPasswordHasher passwordHasher = Substitute.For<IPasswordHasher>();
+        LoginUserCommandHandler handler = new(
+            context, transaction, CreateLock(), passwordHasher, Substitute.For<ITokenProvider>(),
+            Substitute.For<IDateTimeProvider>(),
+            Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
+            CreateSessionHandler(), Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
+
+        Result<AccessTokensResponse> result = await handler.Handle(
+            new LoginUserCommand(Username, Password), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(UserErrors.LoginProtectionUnavailable);
+        passwordHasher.Received(1).Verify(Password, Arg.Any<string>());
+    }
+
+    [Fact]
+    public async Task Handle_ShouldPersistFixedFailuresBlockSixthAndResetOnlyThatPairAfterExpiryOrSuccess()
+    {
+        await using TestDbContext context = CreateDbContext();
+        await SeedUserAsync(context);
+        DateTime now = new(2026, 10, 28, 8, 0, 0, DateTimeKind.Utc);
+        IDateTimeProvider clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(_ => now);
+        IPasswordHasher passwordHasher = Substitute.For<IPasswordHasher>();
+        passwordHasher.Verify(Arg.Any<string>(), Arg.Any<string>())
+            .Returns(call => call.ArgAt<string>(0) == "CorrectPassword");
+        ITokenProvider tokenProvider = Substitute.For<ITokenProvider>();
+        tokenProvider.Create(Arg.Any<User>()).Returns("access-token");
+        tokenProvider.GenerateRefreshToken().Returns(_ => Guid.NewGuid().ToString("N"));
+        tokenProvider.HashRefreshToken(Arg.Any<string>()).Returns(call => $"hash:{call.ArgAt<string>(0)}");
+        LoginUserCommandHandler handler = new(
+            context, CreateTransaction(), CreateLock(), passwordHasher, tokenProvider, clock,
+            Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(), CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()), NullLogger<LoginUserCommandHandler>.Instance);
+
+        for (int attempt = 0; attempt < 4; attempt++)
+        {
+            Result<AccessTokensResponse> failure = await handler.Handle(
+                new LoginUserCommand(Username, "WrongPassword", "192.0.2.10"), CancellationToken.None);
+            failure.Error.ShouldBe(UserErrors.NotFoundByUsername);
+        }
+
+        Result<AccessTokensResponse> resetBySuccess = await handler.Handle(
+            new LoginUserCommand(Username, "CorrectPassword", "192.0.2.10"), CancellationToken.None);
+        resetBySuccess.IsSuccess.ShouldBeTrue();
+        context.LoginFailureCounters.ShouldBeEmpty();
+
+        for (int attempt = 0; attempt < 5; attempt++)
+        {
+            Result<AccessTokensResponse> failure = await handler.Handle(
+                new LoginUserCommand(Username, "WrongPassword", "192.0.2.10"), CancellationToken.None);
+            failure.Error.ShouldBe(UserErrors.NotFoundByUsername);
+        }
+
+        LoginFailureCounter counter = await context.LoginFailureCounters.SingleAsync();
+        counter.FailedCount.ShouldBe(5);
+        DateTime windowStart = counter.WindowStartedAtUtc;
+        counter.ExpiresAtUtc.ShouldBe(windowStart.AddMinutes(15));
+
+        Result<AccessTokensResponse> sixthCorrectAttempt = await handler.Handle(
+            new LoginUserCommand(Username, "CorrectPassword", "192.0.2.10"), CancellationToken.None);
+        sixthCorrectAttempt.Error.ShouldBe(UserErrors.NotFoundByUsername);
+        (await context.LoginFailureCounters.SingleAsync()).FailedCount.ShouldBe(5);
+
+        Result<AccessTokensResponse> otherIp = await handler.Handle(
+            new LoginUserCommand(Username, "CorrectPassword", "192.0.2.11"), CancellationToken.None);
+        otherIp.IsSuccess.ShouldBeTrue();
+        (await context.LoginFailureCounters.SingleAsync()).FailedCount.ShouldBe(5);
+
+        now = windowStart.AddMinutes(15);
+        Result<AccessTokensResponse> afterExpiry = await handler.Handle(
+            new LoginUserCommand(Username, "CorrectPassword", "192.0.2.10"), CancellationToken.None);
+        afterExpiry.IsSuccess.ShouldBeTrue();
+        context.LoginFailureCounters.ShouldBeEmpty();
+        tokenProvider.Received(3).GenerateRefreshToken();
     }
 
     [Fact]
@@ -101,7 +199,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
             tokenProvider,
             dateTimeProvider,
             Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
-            CreateSessionHandler());
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
 
         // Act
         Result<AccessTokensResponse> result = await handler.Handle(
@@ -135,7 +235,8 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
         IDateTimeProvider clock = Substitute.For<IDateTimeProvider>();
         clock.UtcNow.Returns(DateTime.UtcNow);
         LoginUserCommandHandler handler = new(context, CreateTransaction(), CreateLock(), passwordHasher,
-            tokenProvider, clock, Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(), CreateSessionHandler());
+            tokenProvider, clock, Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(), CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()), NullLogger<LoginUserCommandHandler>.Instance);
 
         Result<AccessTokensResponse> result = await handler.Handle(new LoginUserCommand(credential, Password), CancellationToken.None);
 
@@ -152,7 +253,8 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
         passwordHasher.Verify(Password, Arg.Any<string>()).Returns(false);
         LoginUserCommandHandler handler = new(context, CreateTransaction(), CreateLock(), passwordHasher,
             Substitute.For<ITokenProvider>(), Substitute.For<IDateTimeProvider>(),
-            Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(), CreateSessionHandler());
+            Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(), CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()), NullLogger<LoginUserCommandHandler>.Instance);
 
         Result<AccessTokensResponse> result = await handler.Handle(
             new LoginUserCommand(Email, Password), CancellationToken.None);
@@ -176,7 +278,8 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
 
         LoginUserCommandHandler handler = new(context, CreateTransaction(), CreateLock(), passwordHasher,
             tokenProvider, Substitute.For<IDateTimeProvider>(),
-            Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(), sessionHandler);
+            Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(), sessionHandler,
+            Options.Create(new LoginFailureProtectionOptions()), NullLogger<LoginUserCommandHandler>.Instance);
 
         Result<AccessTokensResponse> result = await handler.Handle(new LoginUserCommand(Username, Password), CancellationToken.None);
 
@@ -209,7 +312,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
             tokenProvider,
             dateTimeProvider,
             Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
-            CreateSessionHandler());
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
 
         Result<AccessTokensResponse> result = await handler.Handle(
             new LoginUserCommand(Username, Password),
@@ -232,6 +337,11 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
         applicationLock.AcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(async call =>
             {
+                if (call.ArgAt<string>(0) != UserSessionLock.ForUser(user.Id))
+                {
+                    return;
+                }
+
                 // Simulate the user being deleted between the credential snapshot and the session
                 // lock acquisition: detach and remove so the second lookup returns null.
                 context.Users.Remove(user);
@@ -245,7 +355,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
             Substitute.For<ITokenProvider>(),
             Substitute.For<IDateTimeProvider>(),
             Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
-            CreateSessionHandler());
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
 
         Result<AccessTokensResponse> result = await handler.Handle(
             new LoginUserCommand(Username, Password),
@@ -280,7 +392,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
             Substitute.For<ITokenProvider>(),
             Substitute.For<IDateTimeProvider>(),
             Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
-            CreateSessionHandler());
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
 
         Result<AccessTokensResponse> result = await handler.Handle(
             new LoginUserCommand(Username, Password),
@@ -333,7 +447,9 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
             Substitute.For<ITokenProvider>(),
             Substitute.For<IDateTimeProvider>(),
             Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
-            CreateSessionHandler());
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
 
         await handler.Handle(new LoginUserCommand(Username, Password), CancellationToken.None);
 
@@ -358,10 +474,10 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
     private static IApplicationTransaction CreateTransaction()
     {
         IApplicationTransaction transaction = Substitute.For<IApplicationTransaction>();
-        transaction.ExecuteAsync(
-                Arg.Any<Func<CancellationToken, Task<Result<AccessTokensResponse>>>>(),
+        transaction.ExecuteAsync<Result<AccessTokensResponse>>(
+                Arg.Any<Func<CancellationToken, Task<Result<Result<AccessTokensResponse>>>>>(),
                 Arg.Any<CancellationToken>())
-            .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result<AccessTokensResponse>>>>(0)(
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result<Result<AccessTokensResponse>>>>>(0)(
                 call.ArgAt<CancellationToken>(1)));
         return transaction;
     }

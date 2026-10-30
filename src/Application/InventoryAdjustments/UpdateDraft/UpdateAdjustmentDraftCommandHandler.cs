@@ -2,13 +2,17 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
 using Application.Abstractions.WarehouseDocuments;
 using Application.DocumentLines;
+using Application.WarehouseDocuments;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryAdjustments.UpdateDraft;
@@ -23,7 +27,9 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IApplicationTransaction transaction)
+    IApplicationTransaction transaction,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<UpdateAdjustmentDraftCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(UpdateAdjustmentDraftCommand command, CancellationToken cancellationToken)
@@ -33,6 +39,12 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
         UpdateAdjustmentDraftCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await AdjustmentWriteAuthorization.HasEditAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments.SingleOrDefaultAsync(
             item => item.Id == command.AdjustmentId, cancellationToken);
         if (document is null)
@@ -40,11 +52,10 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
             return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.AdjustmentId));
         }
 
-        bool authorized = await AdjustmentWriteAuthorization.CanEditAsync(
-            scopeAuthorizationService, userContext.UserId, document.WarehouseId, cancellationToken);
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
-            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+            return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.AdjustmentId));
         }
 
         if (document.DocumentStatus != DocumentStatus.Draft || document.ReversalOfDocumentId is not null)
@@ -127,7 +138,7 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
 
         foreach (UpdateRequest update in updates)
         {
-            Result updateResult = await UpdateLineAsync(update, cancellationToken);
+            Result updateResult = await UpdateLineAsync(document, update, cancellationToken);
             if (updateResult.IsFailure)
             {
                 return Result.Failure<Guid>(updateResult.Error);
@@ -204,6 +215,7 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
     }
 
     private async Task<Result> UpdateLineAsync(
+        WarehouseDocument document,
         UpdateRequest update,
         CancellationToken cancellationToken)
     {
@@ -217,6 +229,13 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
         }
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document,
+            catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return capabilityResult;
+        }
         Result<DocumentLineProvenance> provenance = catalog.CaptureProvenance();
         if (provenance.IsFailure)
         {
@@ -251,6 +270,12 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
         }
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return capabilityResult;
+        }
         if (catalog.Material.IsAssetTracked)
         {
             return Result.Failure(AdjustmentLineErrors.AssetQuantityAdjustmentNotSupported);

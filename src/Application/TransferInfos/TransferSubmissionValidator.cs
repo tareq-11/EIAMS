@@ -7,13 +7,16 @@ using Domain.TransferInfos;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.TransferInfos;
 
 internal sealed class TransferSubmissionValidator(
     IApplicationDbContext context,
-    ITransferPolicyService transferPolicyService) : IDocumentSubmissionValidator
+    ITransferPolicyService transferPolicyService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : IDocumentSubmissionValidator
 {
     public DocumentType DocumentType => DocumentType.Transfer;
 
@@ -66,7 +69,7 @@ internal sealed class TransferSubmissionValidator(
         return Result.Success();
     }
 
-    internal static async Task<Result> ValidateDestinationAsync(
+    internal async Task<Result> ValidateDestinationAsync(
         IApplicationDbContext context,
         WarehouseDocument document,
         TransferInfo transferInfo,
@@ -91,7 +94,7 @@ internal sealed class TransferSubmissionValidator(
             return Result.Failure(WarehouseErrors.Inactive(destination.Id));
         }
 
-        return destination.CanHoldStock
+        return migrationOptions.Value.UseOperationCapabilities || destination.CanHoldStock
             ? Result.Success()
             : Result.Failure(WarehouseErrors.CannotHoldStock(destination.Id));
     }

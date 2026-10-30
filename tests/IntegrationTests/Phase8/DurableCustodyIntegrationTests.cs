@@ -204,7 +204,9 @@ public sealed class DurableCustodyIntegrationTests : BaseIntegrationTest
         envelope.Data.ShouldNotBeNull();
         envelope.Data.ShouldContain(c => c.MaterialId == materialId && c.IssuedQuantity == 5m);
         // The dotted policy performs one additional warehouse-scope authorization read.
-        commandCounter.CommandCount.ShouldBeLessThanOrEqualTo(11);
+        // Includes a separate global permission query so missing permission remains
+        // distinguishable from an inaccessible original-issue warehouse.
+        commandCounter.CommandCount.ShouldBeLessThanOrEqualTo(12);
     }
 
     [Fact]
@@ -431,13 +433,70 @@ public sealed class DurableCustodyIntegrationTests : BaseIntegrationTest
             data[i].GetProperty("availableQuantity").GetDecimal().ShouldBe(expectedQuantities[i]);
         }
 
-        commandCounter.CommandCount.ShouldBeLessThanOrEqualTo(11);
+        // Includes separate global permission and warehouse-scope authorization reads.
+        commandCounter.CommandCount.ShouldBeLessThanOrEqualTo(12);
 
         ApiResponse<IReadOnlyList<ReturnEligibleItemResponse>>? envelope =
             await response.Content.ReadFromJsonAsync<ApiResponse<IReadOnlyList<ReturnEligibleItemResponse>>>();
         envelope.ShouldNotBeNull();
         envelope.Data.ShouldNotBeNull();
         envelope.Data.Count.ShouldBe(10);
+    }
+
+    [Fact]
+    public async Task GetReturnEligibleItems_ShouldConcealUnknownAndOutOfScopeParentsBeforeBusinessErrors()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        Guid siteId = await SeedSiteAsync();
+        Guid allowedWarehouseId = await SeedWarehouseAsync(siteId);
+        Guid outsideWarehouseId = await SeedWarehouseAsync(siteId);
+        await GrantEnterpriseAdministratorAsync(userId, allowedWarehouseId);
+
+        var outsideDraftReceiving = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(), outsideWarehouseId, DocumentType.Receiving, $"OUTSIDE-{Guid.NewGuid():N}"[..20]);
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            context.WarehouseDocuments.Add(outsideDraftReceiving);
+            await context.SaveChangesAsync();
+        }
+
+        Authenticate(tokens.AccessToken);
+        var unknownId = Guid.NewGuid();
+        HttpResponseMessage unknown = await HttpClient.GetAsync(
+            $"returns/eligible-items?originalIssueDocumentId={unknownId}&page=1&pageSize=10");
+        HttpResponseMessage outside = await HttpClient.GetAsync(
+            $"returns/eligible-items?originalIssueDocumentId={outsideDraftReceiving.Id}&page=1&pageSize=10");
+        string unknownContent = await unknown.Content.ReadAsStringAsync();
+        string outsideContent = await outside.Content.ReadAsStringAsync();
+        unknown.StatusCode.ShouldBe(HttpStatusCode.NotFound, unknownContent);
+        outside.StatusCode.ShouldBe(HttpStatusCode.NotFound, outsideContent);
+        using var unknownBody = JsonDocument.Parse(unknownContent);
+        using var outsideBody = JsonDocument.Parse(outsideContent);
+        unknownBody.RootElement.GetProperty("error").GetProperty("code").GetString()
+            .ShouldBe(outsideBody.RootElement.GetProperty("error").GetProperty("code").GetString());
+        unknownBody.RootElement.GetProperty("error").GetProperty("code").GetString()
+            .ShouldBe("WAREHOUSE_DOCUMENTS_NOT_FOUND");
+
+        // A principal without document.view gets 403 before either unknown or out-of-scope lookup.
+        var assetOnlyRoleId = Guid.NewGuid();
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            context.Roles.Add(Role.Create(assetOnlyRoleId, $"Asset-only {assetOnlyRoleId:N}", "دور اختباري", null));
+            context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(assetOnlyRoleId, ScopeType.Warehouse));
+            context.RolePermissions.Add(RolePermission.Create(assetOnlyRoleId, WellKnownDottedPermissions.AssetViewId));
+            UserRoleScope assignment = await context.UserRoleScopes.SingleAsync(item => item.UserId == userId);
+            assignment.ReplaceAssignment(assetOnlyRoleId, ScopeType.Warehouse, allowedWarehouseId);
+            await context.SaveChangesAsync();
+        }
+
+        HttpResponseMessage denied = await HttpClient.GetAsync(
+            $"returns/eligible-items?originalIssueDocumentId={unknownId}&page=1&pageSize=10");
+        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await denied.Content.ReadAsStringAsync());
+        HttpResponseMessage deniedOutside = await HttpClient.GetAsync(
+            $"returns/eligible-items?originalIssueDocumentId={outsideDraftReceiving.Id}&page=1&pageSize=10");
+        deniedOutside.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await deniedOutside.Content.ReadAsStringAsync());
     }
 
     private async Task GrantEnterpriseAdministratorAsync(Guid userId, Guid warehouseId)

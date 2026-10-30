@@ -179,6 +179,7 @@ All current `MaterialFamily.Create(..., baseUnitId)` fixtures must be updated in
 - `tests/IntegrationTests/Performance/SyntheticDatasetSeeder.cs`
 - `tests/IntegrationTests/Performance/TrigramSearchIndexTests.cs`
 - `tests/IntegrationTests/Regression/RegressionTestHelper.cs`
+- `tests/IntegrationTests/Regression/ReceivingRegressionTests.cs` — receiving lifecycle fixture exercises classified material inventory and document-line provenance.
 - `tests/IntegrationTests/Infrastructure/MaterialFamilyBaseUnitMigrationTests.cs` (3C migration gate fixture seeds a material classification)
 
 ## 3A gate

@@ -5,6 +5,7 @@ using Application.Abstractions.Messaging;
 using Domain.Common;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.Warehouses.SetStatus;
@@ -12,7 +13,8 @@ namespace Application.Warehouses.SetStatus;
 internal sealed class SetWarehouseStatusCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<SetWarehouseStatusCommand>
 {
     public async Task<Result> Handle(SetWarehouseStatusCommand command, CancellationToken cancellationToken)
@@ -43,6 +45,21 @@ internal sealed class SetWarehouseStatusCommandHandler(
                 command.WarehouseId,
                 command.ExpectedRowVersion,
                 warehouse.RowVersion));
+        }
+
+        if (warehouse.Status != command.Status &&
+            command.Status == Status.Active &&
+            migrationOptions.Value.UseOperationCapabilities &&
+            !warehouse.CanHoldStock &&
+            await (
+                from capability in context.WarehouseCapabilities.AsNoTracking()
+                join operation in context.WarehouseCapabilityOperations.AsNoTracking()
+                    on capability.Id equals operation.CapabilityId
+                where capability.WarehouseId == warehouse.Id && capability.Status == Status.Active
+                select operation.Id)
+                .AnyAsync(cancellationToken))
+        {
+            return Result.Failure(WarehouseErrors.CapabilityReviewRequired(warehouse.Id));
         }
 
         warehouse.SetStatus(command.Status);

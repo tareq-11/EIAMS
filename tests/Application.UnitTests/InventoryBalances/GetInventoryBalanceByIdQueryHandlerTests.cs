@@ -38,17 +38,18 @@ public sealed class GetInventoryBalanceByIdQueryHandlerTests : BaseHandlerTest
     }
 
     [Fact]
-    public async Task Handle_ShouldFailForbiddenWhenUserHasNoEffectiveScope()
+    public async Task Handle_ShouldReturnNotFoundWhenUserHasNoEffectiveWarehouseScope()
     {
         await using TestDbContext context = CreateDbContext();
         GetInventoryBalanceByIdQueryHandler handler = CreateHandler(
             context, new WarehousePermissionScope(false, new HashSet<Guid>()));
+        var missingBalanceId = Guid.NewGuid();
 
         Result<InventoryBalanceResponse> result = await handler.Handle(
-            new GetInventoryBalanceByIdQuery(Guid.NewGuid()), CancellationToken.None);
+            new GetInventoryBalanceByIdQuery(missingBalanceId), CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
-        result.Error.ShouldBe(InventoryBalanceErrors.Forbidden);
+        result.Error.ShouldBe(InventoryBalanceErrors.NotFound(missingBalanceId));
     }
 
     [Fact]
@@ -136,6 +137,8 @@ public sealed class GetInventoryBalanceByIdQueryHandlerTests : BaseHandlerTest
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(Guid.NewGuid());
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.GetWarehousePermissionScopeAsync(
                 Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(scope);

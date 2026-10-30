@@ -269,7 +269,7 @@ public sealed class GetInventoryBalancesQueryHandlerTests : BaseHandlerTest
     }
 
     [Fact]
-    public async Task Handle_ShouldFailWhenUserHasNoWarehouseScope()
+    public async Task Handle_ShouldReturnEmptyPageWhenPermissionExistsButUserHasNoWarehouseScope()
     {
         await using TestDbContext context = CreateDbContext();
         GetInventoryBalancesQueryHandler handler = CreateHandler(
@@ -278,8 +278,9 @@ public sealed class GetInventoryBalancesQueryHandlerTests : BaseHandlerTest
         Result<PagedResult<InventoryBalanceResponse>> result = await handler.Handle(
             new GetInventoryBalancesQuery(null, null, null, 1, 20, null, null, null), CancellationToken.None);
 
-        result.IsFailure.ShouldBeTrue();
-        result.Error.ShouldBe(InventoryBalanceErrors.Forbidden);
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Items.ShouldBeEmpty();
+        result.Value.TotalItems.ShouldBe(0);
     }
 
     private static Warehouse AddWarehouse(TestDbContext context, string suffix)
@@ -331,6 +332,8 @@ public sealed class GetInventoryBalancesQueryHandlerTests : BaseHandlerTest
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(Guid.NewGuid());
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.GetWarehousePermissionScopeAsync(
                 Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<CancellationToken>())
             .Returns(scope);

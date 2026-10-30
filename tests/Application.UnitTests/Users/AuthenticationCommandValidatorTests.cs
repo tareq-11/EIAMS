@@ -61,4 +61,18 @@ public sealed class AuthenticationCommandValidatorTests
         (await validator.ValidateAsync(new LoginUserCommand("مستخدم", "Password1!")))
             .IsValid.ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task LoginUsername_Should_RejectNfkcExpansionBeyondNormalizedMaximum()
+    {
+        var validator = new LoginUserCommandValidator();
+        string expanded = new('\uFB03', 34); // Each ligature normalizes to three ASCII characters.
+
+        expanded.Length.ShouldBeLessThanOrEqualTo(LoginFailurePairKey.MaximumUsernameLength);
+        User.NormalizeUsername(expanded).Length.ShouldBeGreaterThan(LoginFailurePairKey.MaximumUsernameLength);
+        (await validator.ValidateAsync(new LoginUserCommand(expanded, "Password1!")))
+            .IsValid.ShouldBeFalse();
+        (await validator.ValidateAsync(new LoginUserCommand("  ＡdMin_01  ", "Password1!")))
+            .IsValid.ShouldBeTrue();
+    }
 }

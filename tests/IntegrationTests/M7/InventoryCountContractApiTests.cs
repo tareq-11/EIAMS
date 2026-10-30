@@ -24,8 +24,13 @@ using Domain.WarehouseCapabilityOperations;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Infrastructure.Database;
+using Infrastructure.Warehouses;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using SharedKernel;
 
 namespace IntegrationTests.M7;
@@ -45,6 +50,114 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
     public InventoryCountContractApiTests(IntegrationTestWebAppFactory factory) : base(factory)
     {
         this.factory = factory;
+    }
+
+    [Fact]
+    public async Task MaterialDomainCountStart_ShouldRecheckGrantAndActiveWarehouse_WhenInventoryIsEmptyInCapabilityMode()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        ContractSeed seed = await SeedCountableWarehouseAsync(userId, balanceQuantity: 0m);
+        await RemoveInventoryBalanceAsync(seed.WarehouseId, seed.MaterialId);
+        await GrantCountPermissionsAsync(userId, seed.WarehouseId,
+            WellKnownDottedPermissions.CountViewId,
+            WellKnownDottedPermissions.CountPlanId,
+            WellKnownDottedPermissions.CountEnterId);
+        Guid materialDomainId = await GetMaterialDomainIdAsync(seed.MaterialId);
+        await SetWarehouseCanHoldStockAsync(seed.WarehouseId, false);
+
+        await using WebApplicationFactory<Program> capabilityFactory = factory.WithWebHostBuilder(builder =>
+        {
+            builder.UseSetting("WarehouseCapabilityMigration:UseOperationCapabilities", "true");
+            builder.ConfigureTestServices(services =>
+            {
+                ServiceDescriptor? preflight = services.FirstOrDefault(descriptor =>
+                    descriptor.ServiceType == typeof(IHostedService) &&
+                    descriptor.ImplementationType == typeof(WarehouseCapabilityMigrationPreflight));
+                if (preflight is not null)
+                {
+                    services.Remove(preflight);
+                }
+            });
+        });
+        using HttpClient capabilityClient = capabilityFactory.CreateClient();
+        capabilityClient.BaseAddress = new Uri("http://localhost/api/v1/");
+        capabilityClient.DefaultRequestHeaders.Authorization =
+            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", tokens.AccessToken);
+
+        HttpResponseMessage plan = await capabilityClient.PostAsJsonAsync("inventory-counts", new
+        {
+            warehouseId = seed.WarehouseId,
+            countType = "Scheduled",
+            scopeType = "MaterialDomain",
+            materialDomainId,
+            materialIds = Array.Empty<Guid>(),
+            freezePolicy = "SoftFreeze",
+            freezePolicyReason = (string?)null
+        });
+        plan.StatusCode.ShouldBe(HttpStatusCode.Created, await plan.Content.ReadAsStringAsync());
+        using JsonDocument planBody = await ParseAsync(plan);
+        Guid countId = planBody.RootElement.GetProperty("data").GetProperty("id").GetGuid();
+
+        await SetCountCapabilityAsync(seed.WarehouseId, materialDomainId, enabled: false);
+        HttpResponseMessage revokedStart = await capabilityClient.PostAsJsonAsync(
+            $"{CountRoute(countId)}/start", new { expectedRowVersion = 1 });
+        revokedStart.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GetErrorCodeAsync(revokedStart)).ShouldBe("WAREHOUSE_CAPABILITY_OPERATIONS_OPERATION_NOT_GRANTED");
+        (await ReadCountStatusAsync(countId)).ShouldBe(InventoryCountStatus.Planned);
+
+        await SetCountCapabilityAsync(seed.WarehouseId, materialDomainId, enabled: true);
+        await SetWarehouseStatusAsync(seed.WarehouseId, Status.Inactive);
+        HttpResponseMessage inactiveStart = await capabilityClient.PostAsJsonAsync(
+            $"{CountRoute(countId)}/start", new { expectedRowVersion = 1 });
+        inactiveStart.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await GetErrorCodeAsync(inactiveStart)).ShouldBe("WAREHOUSES_INACTIVE");
+        (await ReadCountStatusAsync(countId)).ShouldBe(InventoryCountStatus.Planned);
+
+        await SetWarehouseStatusAsync(seed.WarehouseId, Status.Active);
+        HttpResponseMessage allowedStart = await capabilityClient.PostAsJsonAsync(
+            $"{CountRoute(countId)}/start", new { expectedRowVersion = 1 });
+        allowedStart.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await allowedStart.Content.ReadAsStringAsync());
+        (await GetErrorCodeAsync(allowedStart)).ShouldBe("INVENTORY_COUNTS_SNAPSHOT_EMPTY");
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.InventoryCountLines.CountAsync(item => item.CountId == countId)).ShouldBe(0);
+        (await ReadCountStatusAsync(countId)).ShouldBe(InventoryCountStatus.Planned);
+    }
+
+    [Fact]
+    public async Task MaterialDomainCountStart_ShouldPreserveCompatibilityMode_WhenCountOperationIsNotGranted()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        ContractSeed seed = await SeedCountableWarehouseAsync(userId, balanceQuantity: 0m);
+        await GrantCountPermissionsAsync(userId, seed.WarehouseId,
+            WellKnownDottedPermissions.CountViewId,
+            WellKnownDottedPermissions.CountPlanId,
+            WellKnownDottedPermissions.CountEnterId);
+        Guid materialDomainId = await GetMaterialDomainIdAsync(seed.MaterialId);
+        await RemoveInventoryBalanceAsync(seed.WarehouseId, seed.MaterialId);
+        await SetCountCapabilityAsync(seed.WarehouseId, materialDomainId, enabled: false);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage plan = await HttpClient.PostAsJsonAsync("inventory-counts", new
+        {
+            warehouseId = seed.WarehouseId,
+            countType = "Scheduled",
+            scopeType = "MaterialDomain",
+            materialDomainId,
+            materialIds = Array.Empty<Guid>(),
+            freezePolicy = "SoftFreeze",
+            freezePolicyReason = (string?)null
+        });
+        plan.StatusCode.ShouldBe(HttpStatusCode.Created, await plan.Content.ReadAsStringAsync());
+        using JsonDocument planBody = await ParseAsync(plan);
+        Guid countId = planBody.RootElement.GetProperty("data").GetProperty("id").GetGuid();
+
+        HttpResponseMessage start = await HttpClient.PostAsJsonAsync(
+            $"{CountRoute(countId)}/start", new { expectedRowVersion = 1 });
+
+        start.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await start.Content.ReadAsStringAsync());
+        (await GetErrorCodeAsync(start)).ShouldBe("INVENTORY_COUNTS_SNAPSHOT_EMPTY");
+        (await ReadCountStatusAsync(countId)).ShouldBe(InventoryCountStatus.Planned);
     }
 
     [Fact]
@@ -344,11 +457,13 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
     }
 
     [Fact]
-    public async Task Listing_ShouldKeepWarehouseScopedBehaviour_WhenWarehouseIdPresent()
+    public async Task Listing_ShouldFilterInaccessibleAndUnknownWarehouseIds_ToEmptyResults()
     {
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         ContractSeed seed = await SeedCountableWarehouseAsync(userId);
         Guid countId = await SeedPlannedCountAsync(seed, userId);
+        ContractSeed other = await SeedCountableWarehouseAsync(userId);
+        await SeedPlannedCountAsync(other, userId);
 
         await GrantCountPermissionsAsync(userId, seed.WarehouseId, WellKnownDottedPermissions.CountViewId);
         Authenticate(tokens.AccessToken);
@@ -360,6 +475,13 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
             .EnumerateArray().Select(item => item.GetProperty("id").GetGuid())
             .ShouldContain(countId);
 
+        HttpResponseMessage outside = await HttpClient.GetAsync(
+            $"inventory-counts?warehouseId={other.WarehouseId}");
+        outside.StatusCode.ShouldBe(HttpStatusCode.OK, await outside.Content.ReadAsStringAsync());
+        using JsonDocument outsideBody = await ParseAsync(outside);
+        outsideBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
+        outsideBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(0);
+
         // With a status filter too (the list query is translated by the real EF/Postgres provider).
         HttpResponseMessage filtered = await HttpClient.GetAsync(
             $"inventory-counts?warehouseId={seed.WarehouseId}&status=Planned");
@@ -370,7 +492,57 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
             .ShouldContain(countId);
 
         HttpResponseMessage missing = await HttpClient.GetAsync($"inventory-counts?warehouseId={Guid.NewGuid()}");
-        missing.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        missing.StatusCode.ShouldBe(HttpStatusCode.OK, await missing.Content.ReadAsStringAsync());
+        using JsonDocument missingBody = await ParseAsync(missing);
+        missingBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task CountResourceAuthorization_ShouldSeparateOperationPermissionFromWarehouseScope()
+    {
+        (Guid creatorId, _) = await RegisterAndLoginAsync();
+        ContractSeed inScope = await SeedCountableWarehouseAsync(creatorId);
+        ContractSeed outOfScope = await SeedCountableWarehouseAsync(creatorId);
+        Guid inScopeCountId = await SeedPlannedCountAsync(inScope, creatorId);
+        Guid outOfScopeCountId = await SeedPlannedCountAsync(outOfScope, creatorId);
+
+        (Guid viewerId, AccessTokens viewerTokens) = await RegisterAndLoginAsync();
+        await GrantCountPermissionsAsync(viewerId, outOfScope.WarehouseId, WellKnownDottedPermissions.CountViewId);
+        Authenticate(viewerTokens.AccessToken);
+
+        HttpResponseMessage existingOutOfScope = await HttpClient.GetAsync(CountRoute(inScopeCountId));
+        HttpResponseMessage unknown = await HttpClient.GetAsync(CountRoute(Guid.NewGuid()));
+        existingOutOfScope.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        unknown.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        using JsonDocument outsideErrorBody = await ParseAsync(existingOutOfScope);
+        using JsonDocument unknownErrorBody = await ParseAsync(unknown);
+        JsonElement outsideError = outsideErrorBody.RootElement.GetProperty("error");
+        JsonElement unknownError = unknownErrorBody.RootElement.GetProperty("error");
+        outsideError.GetProperty("code").GetString().ShouldBe("INVENTORY_COUNTS_NOT_FOUND");
+        outsideError.GetProperty("code").GetString().ShouldBe(unknownError.GetProperty("code").GetString());
+        outsideError.GetProperty("message").GetString().ShouldBe(unknownError.GetProperty("message").GetString());
+        outsideError.GetProperty("details").EnumerateObject().Select(item => item.Name).Order().ToArray()
+            .ShouldBe(unknownError.GetProperty("details").EnumerateObject().Select(item => item.Name).Order().ToArray());
+
+        HttpResponseMessage filtered = await HttpClient.GetAsync($"inventory-counts?warehouseId={inScope.WarehouseId}");
+        filtered.StatusCode.ShouldBe(HttpStatusCode.OK, await filtered.Content.ReadAsStringAsync());
+        using JsonDocument filteredBody = await ParseAsync(filtered);
+        filteredBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
+        filteredBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(0);
+
+        (Guid noCompleteId, AccessTokens noCompleteTokens) = await RegisterAndLoginAsync();
+        await GrantCountPermissionsAsync(noCompleteId, outOfScope.WarehouseId, WellKnownDottedPermissions.CountViewId);
+        Authenticate(noCompleteTokens.AccessToken);
+        HttpResponseMessage deniedMutation = await HttpClient.PostAsJsonAsync(
+            $"{CountRoute(outOfScopeCountId)}/complete", new { expectedRowVersion = 1 });
+        deniedMutation.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await deniedMutation.Content.ReadAsStringAsync());
+        (await ReadCountStatusAsync(outOfScopeCountId)).ShouldBe(InventoryCountStatus.Planned);
+
+        (Guid noViewId, AccessTokens noViewTokens) = await RegisterAndLoginAsync();
+        await GrantCountPermissionsAsync(noViewId, outOfScope.WarehouseId, WellKnownDottedPermissions.CountEnterId);
+        Authenticate(noViewTokens.AccessToken);
+        HttpResponseMessage deniedRead = await HttpClient.GetAsync(CountRoute(Guid.NewGuid()));
+        deniedRead.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await deniedRead.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -569,6 +741,66 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
 
     private static string CountRoute(Guid countId) => $"inventory-counts/{countId}";
 
+    private async Task<Guid> GetMaterialDomainIdAsync(Guid materialId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await (
+            from material in context.Materials.AsNoTracking()
+            join family in context.MaterialFamilies.AsNoTracking() on material.FamilyId equals family.Id
+            join category in context.MaterialCategories.AsNoTracking() on family.CategoryId equals category.Id
+            where material.Id == materialId
+            select category.MaterialDomainId).SingleAsync();
+    }
+
+    private async Task RemoveInventoryBalanceAsync(Guid warehouseId, Guid materialId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        InventoryBalance balance = await context.InventoryBalances.SingleAsync(item =>
+            item.WarehouseId == warehouseId && item.MaterialId == materialId);
+        context.InventoryBalances.Remove(balance);
+        await context.SaveChangesAsync();
+    }
+
+    private async Task SetWarehouseCanHoldStockAsync(Guid warehouseId, bool canHoldStock)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Warehouse warehouse = await context.Warehouses.SingleAsync(item => item.Id == warehouseId);
+        warehouse.UpdateDetails(warehouse.Name, warehouse.WarehouseType, canHoldStock);
+        await context.SaveChangesAsync();
+    }
+
+    private async Task SetWarehouseStatusAsync(Guid warehouseId, Status status)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Warehouse warehouse = await context.Warehouses.SingleAsync(item => item.Id == warehouseId);
+        warehouse.SetStatus(status);
+        await context.SaveChangesAsync();
+    }
+
+    private async Task SetCountCapabilityAsync(Guid warehouseId, Guid materialDomainId, bool enabled)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        WarehouseCapability capability = await context.WarehouseCapabilities.SingleAsync(item =>
+            item.WarehouseId == warehouseId && item.MaterialDomainId == materialDomainId);
+        WarehouseCapabilityOperation? countOperation = await context.WarehouseCapabilityOperations.SingleOrDefaultAsync(
+            item => item.CapabilityId == capability.Id && item.OperationType == OperationType.Count);
+        if (enabled && countOperation is null)
+        {
+            context.WarehouseCapabilityOperations.Add(
+                WarehouseCapabilityOperation.Create(Guid.NewGuid(), capability.Id, OperationType.Count));
+        }
+        else if (!enabled && countOperation is not null)
+        {
+            context.WarehouseCapabilityOperations.Remove(countOperation);
+        }
+        await context.SaveChangesAsync();
+    }
+
     private async Task<Guid> PlanCountAsync(
         ContractSeed seed,
         string freezePolicy,
@@ -599,6 +831,16 @@ public sealed class InventoryCountContractApiTests : BaseIntegrationTest
         return await context.InventoryCountLines.AsNoTracking()
             .Where(item => item.CountId == countId)
             .Select(item => item.Id)
+            .SingleAsync();
+    }
+
+    private async Task<InventoryCountStatus> ReadCountStatusAsync(Guid countId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await context.InventoryCounts.AsNoTracking()
+            .Where(item => item.Id == countId)
+            .Select(item => item.Status)
             .SingleAsync();
     }
 

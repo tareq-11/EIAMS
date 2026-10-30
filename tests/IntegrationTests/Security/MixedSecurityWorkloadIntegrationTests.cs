@@ -249,8 +249,8 @@ public sealed class MixedSecurityWorkloadIntegrationTests : BaseIntegrationTest
         for (int iteration = 0; iteration < IterationsPerHostPerPhase; iteration++)
         {
             await AssertReadStatusAsync(client, oldWarehouseId, HttpStatusCode.OK);
-            await AssertReadStatusAsync(client, replacementWarehouseId, HttpStatusCode.Forbidden);
-            await AssertReadStatusAsync(client, permanentlyOutsideWarehouseId, HttpStatusCode.Forbidden);
+            await AssertReadStatusAsync(client, replacementWarehouseId, HttpStatusCode.NotFound);
+            await AssertReadStatusAsync(client, permanentlyOutsideWarehouseId, HttpStatusCode.NotFound);
         }
 
         arriveAtBarrier();
@@ -258,9 +258,9 @@ public sealed class MixedSecurityWorkloadIntegrationTests : BaseIntegrationTest
 
         for (int iteration = 0; iteration < IterationsPerHostPerPhase; iteration++)
         {
-            await AssertReadStatusAsync(client, oldWarehouseId, HttpStatusCode.Forbidden);
+            await AssertReadStatusAsync(client, oldWarehouseId, HttpStatusCode.NotFound);
             await AssertReadStatusAsync(client, replacementWarehouseId, HttpStatusCode.OK);
-            await AssertReadStatusAsync(client, permanentlyOutsideWarehouseId, HttpStatusCode.Forbidden);
+            await AssertReadStatusAsync(client, permanentlyOutsideWarehouseId, HttpStatusCode.NotFound);
         }
 
         foreach (WarehouseWrite write in postReplacementWrites)

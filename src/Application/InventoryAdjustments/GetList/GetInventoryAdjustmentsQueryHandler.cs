@@ -21,15 +21,16 @@ internal sealed class GetInventoryAdjustmentsQueryHandler(
         GetInventoryAdjustmentsQuery query,
         CancellationToken cancellationToken)
     {
-        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            cancellationToken);
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
         {
             return Result.Failure<PagedResult<InventoryAdjustmentResponse>>(WarehouseDocumentErrors.Forbidden);
         }
 
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId,
+            PermissionCodes.WarehouseDocuments.View,
+            cancellationToken);
         Guid[] warehouseIds = access.WarehouseIds.ToArray();
         string? search = SqlLikePattern.CreateContains(query.Search, normalizeToUpper: true);
         DateTime? fromDate = query.FromUtc?.UtcDateTime;

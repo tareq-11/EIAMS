@@ -1,0 +1,259 @@
+Decision 071 — backend read-policy matrix (phase 3 working record)
+==================================================================
+
+Status
+------
+This is an implementation policy for reads, not a grant of new permissions and
+not a change to write authorization. Endpoint authorization continues to use
+the existing global permission attributes. Scoped operational queries continue
+to use the existing hierarchy-aware scope services. Missing global permission
+is 403; inaccessible or nonexistent scoped detail is 404 after the permission
+gate; scoped lists return only accessible rows (including an empty result for
+an inaccessible explicit filter). No SiteId is added to shared catalog data.
+
+Resource classifications
+------------------------
+
+Shared catalog (each read still requires its existing global read permission):
+- Materials, material domains/types, categories, families, UOMs and material
+  unit conversions: shared reference data. Detail and list use the same global
+  permission, and neither may be filtered by the caller's site/warehouse role.
+- Warehouse capability/operation configuration is not catalog: it is tied to
+  a warehouse and remains warehouse-scoped.
+- Supplier suggestions/return-eligible items are operational lookups and
+  remain scoped to the referenced document/warehouse, not global catalog.
+
+Shared organization tree (each read still requires its existing global read
+permission): organizations, sites and organizational units. Responses remain
+limited to existing DTO fields; sharing the tree does not make employee,
+external-party, user, role, assignment, permission-administration or audit
+records shared.
+
+Explicitly governed identity/administration/audit (never inferred shared):
+- Employees and external parties: these have distinct current read behavior,
+  not an inferred blanket sharing rule. `GET /employees` and
+  `GET /employees/{id}` require `organization.view` (the current
+  `PermissionCodes.Employees.View` value); list filters by organizational-unit permission
+  scope before paging and detail conceals missing/out-of-scope targets as
+  not-found. `GET /external-parties` and `/external-parties/{id}` also require
+  `organization.view`, but their current handlers query globally without
+  organizational/warehouse narrowing. This pass preserves that explicit API
+  contract; whether external-party records need further narrowing is an owner
+  policy question, and they are not thereby classified as organization-tree
+  reference data.
+- Users, sessions, roles, role permissions, user-role assignments, and
+  permission catalog: retain their existing user/admin/enterprise policy.
+- Audit logs and entity/user/field audit lookups: retain explicit audit
+  permission and enterprise/sensitive-data rules.
+
+Operational and custody data (warehouse/site/organizational hierarchy scope):
+- Warehouse documents and their lines, history, policy, attachments/content,
+  receiving/transfer/return/adjustment subresources.
+- Inventory counts and count lines/freeze status; balances, low-stock data,
+  stock movements; inventory/asset/document/count reports.
+- Assets, asset status and movement histories; custody lists, pending work,
+  timelines and custody-linked history.
+- Warehouse material settings, capabilities and operations, and warehouse
+  initialization state.
+For all of the above, filter at the query source before Count, aggregate,
+ordering/pagination, and projection. A known but out-of-scope identifier must
+not expose existence. Child/history/attachment endpoints must authorize via
+the parent resource's warehouse scope; do not authorize only by child ID.
+
+Per-family read contract
+-----------------------
+Family | Permission | Scope source | list/detail/children behavior
+Catalog | existing Materials/Materials.View, UnitsOfMeasure.View, or domain
+  family-specific read code | none beyond global permission | shared list and
+  detail, same status behavior; no SiteId scope key
+Organization tree | Organizations.View, Sites.View,
+  OrganizationalUnits.View | none beyond global permission | shared list and
+  detail; existing response DTO only
+Warehouse reference | Warehouses.View / WarehouseCapabilities.View | existing
+  warehouse permission scope | lists filtered; details concealed as 404
+Documents | WarehouseDocuments.View | document.WarehouseId | scoped list,
+  detail, policy, history and children concealed consistently
+Counts | InventoryCounts.View | count.WarehouseId | scoped lists/details/lines;
+  freeze status remains warehouse-scoped; business lifecycle errors unchanged
+Balances/movements/reports | Inventory.View or Report.View | warehouse ID(s)
+  from entity/filter | apply accessible warehouse IDs before totals and paging
+Assets/custody | existing Assets/Custodies permission | current asset warehouse
+  and custody's asset/warehouse relation | detail, timeline, movements and
+  histories cannot leak inaccessible related locations
+Identity/admin/audit | existing endpoint-specific permission | explicit current
+  enterprise/admin/audit rules | unchanged; not automatically shared
+
+Known decisions requiring cautious implementation (historical note)
+--------------------------------------------------------------------
+- At the start of this matrix, the historical-reference policy was unresolved.
+  The approved field-level rule is now specified below: retain authorized event
+  summaries and chronology while nulling inaccessible document references and
+  holder IDs. Current-location reads remain scoped by current asset warehouse.
+  The nullable DTO fields and regenerated OpenAPI snapshot are part of the
+  implemented contract; this supersedes the earlier expectation not to alter
+  response shape.
+- Global permissions are enforced by controllers. Application-level scope
+  guards are added only where existing direct-handler safety patterns require
+  them; do not duplicate every controller check in handlers.
+- This matrix does not authorize operational writes, widen roles, reveal
+  employee/user/audit records, or change business-state error distinctions.
+
+Implementation audit notes
+--------------------------
+Catalog audit: material, domain, category, family and material-conversion
+read handlers query global reference tables without user/site/warehouse
+filters. Their controllers have global catalog/material view attributes.
+UOM reads use the catalog permission mapping too. The material detail projection
+joins category/domain/family/base UOM; conversion detail is nested under the
+material id. No catalog writes or site keys were changed.
+
+Organization-tree implementation: organization handlers were already shared.
+Site and organizational-unit list handlers previously applied the caller's
+hierarchy permission scope, and their detail handlers hid out-of-scope IDs.
+Per decision, those four read handlers now return the shared reference tree
+after controller global permission gates; the response projections remain
+unchanged. Writes remain site/enterprise governed. This does not extend the
+same behavior to employees, users, roles or audit logs.
+
+Operational audit (read paths inspected):
+- Documents lists apply `WarehousePermissionScope` before paging; detail,
+  history and policy first test the global document-view permission and then
+  conceal inaccessible warehouse resources. Detail projections include lines,
+  attachments and operation-specific children only after parent access.
+- Counts list scopes before paging; details and lines require global view and
+  then warehouse access before querying child lines. Freeze status validates
+  view permission and warehouse scope before evaluating active counts.
+- Balances and movements use warehouse-filtered builders/scopes before count
+  and paging. Explicit warehouse endpoints check warehouse access and return
+  the warehouse not-found error on inaccessible IDs.
+- Assets list and asset movement reads derive warehouse scope before totals;
+  detail/current-status and timelines check warehouse access. Movement and
+  custody history is tied to the currently scoped asset; references to prior
+  documents/holders follow the approved nullable field rules below.
+- Custody lists construct warehouse-scoped queries for assets, tracked units
+  and allocations before combined counts. Pending custody and timelines verify
+  warehouse/asset scope. External party, counterpart, employee, user, role,
+  audit and report families remain governed by their separate endpoint
+  permissions and were not converted to shared reads.
+
+At the start of the closing pass, the less-common lookups and reports were
+identified as needing endpoint-level evidence. They are listed individually
+below with the concrete fixes/tests completed in this pass. Do not infer
+historical identity privacy policy from the current-location asset scope. At
+the time of this dated closing-pass note no schema had changed; the later
+historical-reference policy below intentionally makes selected response fields
+nullable and the checked-in OpenAPI snapshot is regenerated for that contract.
+
+Endpoint audit / phase-3 closing pass (2026-10-28)
+--------------------------------------------------
+The approved Decision 071 historical-projection policy is implemented and
+tested. The following additional read paths were inspected and corrected where
+the existing policy had a concrete mismatch; the table also records separate
+bounded audit/evidence follow-ups outside that approved field policy:
+
+| Endpoint family | Current controller permission | Scope/filter point | Evidence / status |
+|---|---|---|---|
+| `GET /api/v1/receiving-infos/suppliers` | `document.view` | Receiving-document warehouse is filtered in source before distinct/order/take; a user with no accessible warehouse receives an empty list after the controller permission gate. | `M4/ReceivingInfoApiTests.SupplierSuggestions_ShouldReturnDistinctScopedNamesAndIgnoreCase`; no mutation. |
+| `GET /api/v1/returns/eligible-items` | `document.view` | Parent issue is authorized before status/type business validation and before querying custody children; missing/out-of-scope parent uses `WarehouseDocuments.NotFound`, while an accessible non-posted/non-Issue document retains `ReturnInfoErrors.OriginalIssueInvalid`. | `Phase8/DurableCustodyIntegrationTests.GetReturnEligibleItems_ShouldConcealUnknownAndOutOfScopeParentsBeforeBusinessErrors` proves unknown/out-of-scope non-Issue parent gets the same family 404 and missing global permission gets 403; `GetReturnEligibleItems_Should_ReturnActiveAllocations_ForOriginalIssue` proves allowed paging/total. |
+| `GET /api/v1/adjustments/disposal-eligible-assets` | `asset.view` | Global permission is checked separately; accessible warehouse IDs/current asset warehouse/status are in source before count and paging. Empty accessible scope now yields an empty page, not 403; an explicit outside warehouse filter cannot expand access. | `Phase10/InventoryReadApiIntegrationTests.DisposalEligibleAssets_ShouldReturnEmptyForEmptyWarehouseScope_AndRequireGlobalPermission` proves global-permission/empty-scope => 200 empty and missing permission => 403; `UiReadSurfaces_Should_ReturnOnlyScopedAdjustmentsAssetsAndReports` checks allowed and outside-filter totals. |
+| `GET /api/v1/warehouse-documents/{id}/attachments` and `/attachments/{attachmentId}/content` | `document.view` | Parent document warehouse is authorized before child metadata/content lookup; content additionally requires both attachment ID and document ID. Replacement-link projection is now restricted to the same document, preventing a malformed cross-document replacement link from exposing a child ID. | `Phase10/InventoryReadApiIntegrationTests.GlobalInventoryReads_Should_RestrictEveryResultToAssignedWarehouse` covers inaccessible document, swapped attachment ID, cross-document replacement metadata, and scoped stock-movement children. |
+| Warehouse detail, initialization, capabilities, capability operations, material settings | `warehouse.view` | Warehouse/capability parent is checked against warehouse scope; unknown and out-of-scope identifiers return the corresponding family 404 after the controller permission gate. | `Authorization/ScopeEnforcementTests.WarehouseScopedReadPermissions_Should_AuthorizeMatchingReadEndpointsOnly` checks source access and out-of-scope warehouse/init/capabilities/operations/settings 404. |
+| `GET /api/v1/warehouse-documents/{id}/stock-movements` | `inventory.view` | Parent document must be in scope (404 otherwise); each movement child is separately filtered by its own WarehouseId before count/paging. This is necessary for transfer documents whose source and destination movements may cross scope. | Same Phase10 test seeds an out-of-scope movement under the allowed document and verifies it is absent and total is scoped. |
+| Asset detail/current-status/movement history and custody timeline/pending/list | `asset.view` (custody read intentionally maps to `asset.view`) | Current asset/warehouse scope is applied before child paging. Document IDs/references/type require both `document.view` and access to that document's warehouse. Custody holder ID separately requires `organization.view` and `CanAccessPartyAsync` for that holder. | `Phase10/InventoryReadApiIntegrationTests` and the focused history regression cover scope and redaction; fields are nullable per the matrix below. |
+| Scoped aggregate lists (warehouses, assets, custody, balances, low stock, stock movements) | Existing global read permission on each controller | A global permission check is separated from the allowed warehouse set. Empty set now flows through the source filters and returns an empty paged result; explicit warehouse filters cannot expand scope. Dashboard aggregate intentionally retains its existing no-scope behavior. | Balance/low-stock unit tests assert empty results for global permission with no warehouse IDs; Phase10 integration proves filtered totals/paging for inventory, reports, exports, and movements. Other listed families have code-level filter inspection but lack a dedicated no-warehouse PostgreSQL fixture. |
+| `GET /api/v1/warehouses/{id}/balances` and `/stock-movements` | `inventory.view` | Handlers call `HasPermissionInScopeAsync` for the route warehouse before querying; inaccessible and unknown warehouse IDs use `WarehouseErrors.NotFound`. Rows are constrained by the same warehouse ID before count/paging. | `Authorization/ScopeEnforcementTests.WarehouseScopedReadPermissions_Should_AuthorizeMatchingReadEndpointsOnly` proves accessible reads and inaccessible warehouse 404 for both routes. |
+
+Identity, external-party and audit endpoint inspection (2026-10-28)
+-------------------------------------------------------------------
+- Employees: `organization.view`; list scopes by organizational-unit IDs
+  before count/paging; detail checks permission and unit access and returns
+  `EmployeeErrors.NotFound` for missing/out-of-scope targets. The shared-tree
+  integration test includes an outside-unit employee and confirms it is absent.
+- External parties: `organization.view`; list and detail currently query
+  globally, with no organization/warehouse filter. Existing CRUD/read coverage
+  is `M5Remediation/ExternalPartyApiTests`. No additional narrowing is applied
+  until owner direction establishes the required privacy boundary.
+- Users: controller read gates use `admin.user.view`; application handlers
+  additionally require `admin.user.manage` and Enterprise assignment before
+  listing or fetching another account. The user list computes count after
+  authorization. Evidence includes `UsersTests`,
+  `Phase10/UserAssignmentLifecycleIntegrationTests`, and
+  `Authorization/ScopeEnforcementTests.EnterpriseRolesViewPermission_Should_ReadAnotherUsersRoleScopes`.
+  Separately, `GET /api/v1/auth/session` requires authentication and returns the
+  current caller's own session/user projection, not an administrative user
+  search.
+- Roles and permission catalog: `admin.role.view`; role, role-permission, and
+  permission-code reads are global administration reads. Mutations remain
+  governed by `admin.role.manage`; these are not warehouse data.
+- Audit logs: `audit.view`; list/detail/entity/user/field/cursor handlers use
+  `AuditLogQuerySupport.AuthorizeAndApplyScopeAsync`, requiring permission plus
+  assignment and applying Enterprise/Site/organizational-unit/Warehouse scope
+  before totals/paging. Evidence: `M8/AuditLogApiTests`,
+  `Phase9/Phase9AuditLogsIntegrationTests`, and
+  `Authorization/ScopeEnforcementTests.AuditEndpoint_Should_Return403_WhenUserLacksEnterpriseScope`.
+  No identity/admin/audit behavior was made shared.
+
+History boundary evidence and unresolved questions
+---------------------------------------------------
+`AssetMovementResponse` contains movement/document IDs, document reference and
+type, movement type and timestamp, but no prior/current warehouse field.
+`AssetCustodyTimelineResponse` contains holder type/id, issue/return document
+IDs, custody status and times, but no warehouse field. Current asset scope gates
+both reads. Historical references are now filtered by the warehouse of the
+referenced document. See the approved historical event projection contract
+below.
+
+The complete controller GET inventory is now in the machine-readable
+[`decision-071-get-route-inventory.tsv`](decision-071-get-route-inventory.tsv).
+It enumerates 84 controller GET routes, plus the three infrastructure health
+routes; includes canonical permission value, handler, scope source/finding and
+existing evidence/open item. Its nested-child note explicitly accounts for
+document lines/selections/operation info and confirms there is no GET route for
+DocumentLineAssetInputs. A source audit is not a substitute for a dedicated
+negative PostgreSQL test; the TSV distinguishes those by citing test evidence
+where available and source inspection otherwise.
+
+Separate policy/evidence follow-ups, not blockers to the approved historical
+projection contract: external-party reads remain global under
+`organization.view` without a narrower boundary; dashboard empty-scope
+semantics remain unchanged; and several aggregate families have source/unit
+evidence rather than a dedicated PostgreSQL no-warehouse fixture, as called
+out row-by-row in the TSV. These do not reopen the approved 071 field rules.
+
+Historical event projection contract (approved operational summary policy)
+--------------------------------------------------------------------------
+The scope is still established by the endpoint's own permission and the
+asset's current warehouse. `audit.view` is not an alternate authorization
+path and does not widen an operational endpoint. Once an authorized caller
+reads an asset's history, chronology is retained as an event summary even when
+the referenced document is outside the caller's warehouse scope:
+
+| Field | In-scope referenced document | Out-of-scope referenced document |
+|---|---|---|
+| Event identity, asset ID, event/movement kind, status, and event timestamps | Return | Return as summary |
+| Document ID and system reference | Return only with `document.view` and warehouse access | `null` |
+| Document type (movement history) | Return only with `document.view` and warehouse access | `null` |
+| Custody holder ID | Return only with `organization.view` and `CanAccessPartyAsync` for the holder; independent of document readability | `null`; holder type remains as event classification, no holder name/PII is added |
+| Issue-document ID | Return only with `document.view` and issue-document warehouse access | `null` |
+| Return-document ID | Return only with `document.view` and its own warehouse access | `null` |
+| Current warehouse | Subject to the endpoint's existing current-asset scope check | Never inferred from an old event |
+| Pagination total | Number of authorized event summaries (including redacted summaries) | Does not count hidden parent documents as separate resources |
+
+This policy intentionally allows an event summary and its timestamp to reveal
+that an event occurred; it does not disclose inaccessible document or holder
+identifiers. Lists remain constrained to assets in current scope, and detail
+misses retain existing concealment behavior. Receipts likewise keep their
+historical asset IDs/numbers/acquisition facts; only current asset
+`warehouseId` is nulled when the user cannot access that warehouse.
+
+Implementation status: receipt details and asset movement/custody timeline
+projections apply the nullable redaction rules. The isolated PostgreSQL
+`HistoricalReceiptRead_ShouldRedactCurrentWarehouseAfterTransfer_AndPreserveAssetFacts`
+regression verifies the receipt fact/current-location split, in-scope wider
+visibility, missing current warehouse, `asset.view + audit.view` without
+`document.view`/`organization.view` redacting history references/holder IDs,
+preserved chronology/total at `pageSize=1`, and positive readable references
+for a site-scoped caller with the relevant document/organization permissions.
+Its fixture posts an actual quantity Transfer and then models the moved asset
+state/history because individual asset-line transfers are intentionally
+rejected in the v1 submission validator.

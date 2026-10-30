@@ -30,12 +30,17 @@ public sealed class CreateReversalIdempotencyTests : BaseHandlerTest
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(actorUserId);
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(actorUserId, PermissionCodes.WarehouseDocuments.Reverse,
+                Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 actorUserId,
                 Arg.Any<string>(),
                 ScopeType.Warehouse,
                 source.WarehouseId,
                 Arg.Any<CancellationToken>())
+            .Returns(true);
+        authorization.CanAccessWarehouseAsync(actorUserId, source.WarehouseId, Arg.Any<CancellationToken>())
             .Returns(true);
         IApplicationTransaction transaction = Substitute.For<IApplicationTransaction>();
         transaction.ExecuteAsync(

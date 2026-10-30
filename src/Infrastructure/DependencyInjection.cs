@@ -16,6 +16,9 @@ using Application.Abstractions.Posting;
 using Application.Abstractions.Recipients;
 using Application.Abstractions.Storage;
 using Application.Abstractions.Warehouses;
+using Application.Users.Login;
+using Application.Warehouses;
+using Application.WarehouseDocuments.Create;
 using Infrastructure.Assets;
 using Infrastructure.AuditLogs;
 using Infrastructure.Authentication;
@@ -64,6 +67,12 @@ public static class DependencyInjection
 
     private static IServiceCollection AddServices(this IServiceCollection services, IConfiguration configuration)
     {
+        services.Configure<WarehouseCapabilityMigrationOptions>(
+            configuration.GetSection(WarehouseCapabilityMigrationOptions.SectionName));
+        services.Configure<WarehouseDocumentIdempotencyOptions>(
+            configuration.GetSection(WarehouseDocumentIdempotencyOptions.SectionName));
+        services.AddHostedService<WarehouseCapabilityMigrationPreflight>();
+
         services.AddSingleton<IDateTimeProvider, DateTimeProvider>();
 
         services.AddSingleton<IAdministratorRecoveryAuthorizer, AdministratorRecoveryAuthorizer>();
@@ -87,12 +96,30 @@ public static class DependencyInjection
         services.AddScoped<ICapabilityCheckService, CapabilityCheckService>();
 
         services.AddScoped<IApplicationTransaction, EfApplicationTransaction>();
+        services.AddScoped<IReadOnlySnapshotTransaction, EfReadOnlySnapshotTransaction>();
 
-        services.AddScoped<IApplicationLock, PostgresApplicationLock>();
+        services.AddScoped<PostgresApplicationLock>();
+        services.AddScoped<IApplicationLock>(serviceProvider =>
+            serviceProvider.GetRequiredService<PostgresApplicationLock>());
 
         services.AddScoped<IIdempotencyService, IdempotencyService>();
 
         services.AddHostedService<IdempotencyCleanupWorker>();
+
+        services.AddOptions<LoginFailureProtectionOptions>()
+            .Bind(configuration.GetSection(LoginFailureProtectionOptions.SectionName))
+            .Validate(options => options.MaximumFailures is > 0 and <= 100,
+                "Authentication:LoginFailureProtection:MaximumFailures must be between 1 and 100.")
+            .Validate(options => options.WindowMinutes is > 0 and <= 1440,
+                "Authentication:LoginFailureProtection:WindowMinutes must be between 1 and 1440.")
+            .Validate(options => options.CleanupInitialDelay > TimeSpan.Zero,
+                "Authentication:LoginFailureProtection:CleanupInitialDelay must be greater than zero.")
+            .Validate(options => options.CleanupInterval > TimeSpan.Zero,
+                "Authentication:LoginFailureProtection:CleanupInterval must be greater than zero.")
+            .Validate(options => options.CleanupBatchSize is > 0 and <= 10_000,
+                "Authentication:LoginFailureProtection:CleanupBatchSize must be between 1 and 10000.")
+            .ValidateOnStart();
+        services.AddHostedService<LoginFailureCleanupWorker>();
 
         services.AddScoped<IDocumentLock, ApplicationDocumentLock>();
 

@@ -20,15 +20,16 @@ internal sealed class GetStockMovementsQueryHandler(
         GetStockMovementsQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.Inventory.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<StockMovementResponse>>(StockMovementErrors.Forbidden);
+        }
+
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId,
             PermissionCodes.Inventory.View,
             cancellationToken);
-
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
-        {
-            return Result.Failure<PagedResult<StockMovementResponse>>(StockMovementErrors.Forbidden);
-        }
 
         IQueryable<StockMovementReadRow> source = StockMovementQuerySupport.Build(
             context,
