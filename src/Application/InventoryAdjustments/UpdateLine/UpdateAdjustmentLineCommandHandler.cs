@@ -2,12 +2,16 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
+using Application.WarehouseDocuments;
+using Application.Warehouses;
 using Application.DocumentLines;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryAdjustments.UpdateLine;
@@ -15,11 +19,19 @@ namespace Application.InventoryAdjustments.UpdateLine;
 internal sealed class UpdateAdjustmentLineCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<UpdateAdjustmentLineCommand>
 {
     public async Task<Result> Handle(UpdateAdjustmentLineCommand command, CancellationToken cancellationToken)
     {
+        if (!await AdjustmentWriteAuthorization.HasEditAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
+        {
+            return Result.Failure(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments.SingleOrDefaultAsync(
             item => item.Id == command.DocumentId, cancellationToken);
         if (document is null)
@@ -28,10 +40,10 @@ internal sealed class UpdateAdjustmentLineCommandHandler(
         }
 
         // Same manager-only gate as the create/update-draft paths (D-ADJ-01).
-        if (!await AdjustmentWriteAuthorization.CanEditAsync(
-            scopeAuthorizationService, userContext.UserId, document.WarehouseId, cancellationToken))
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
-            return Result.Failure(WarehouseDocumentErrors.Forbidden);
+            return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
         Result guard = await AdjustmentLineMutationGuard.ValidateAsync(
@@ -55,6 +67,13 @@ internal sealed class UpdateAdjustmentLineCommandHandler(
         if (catalogResult.IsFailure)
         {
             return Result.Failure(catalogResult.Error);
+        }
+
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalogResult.Value.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return capabilityResult;
         }
 
         Result<decimal> baseQuantity = BaseQuantityCalculator.Calculate(

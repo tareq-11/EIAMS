@@ -4,6 +4,7 @@ using Application.Abstractions.Data;
 using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
 using Domain.Common;
+using Domain.InventoryCounts;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -21,10 +22,13 @@ internal sealed class GetInventoryFreezeStatusQueryHandler(
         GetInventoryFreezeStatusQuery query,
         CancellationToken cancellationToken)
     {
-        bool warehouseExists = await context.Warehouses.AsNoTracking()
-            .AnyAsync(warehouse => warehouse.Id == query.WarehouseId, cancellationToken);
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.View, cancellationToken))
+        {
+            return Result.Failure<InventoryFreezeStatusResponse>(InventoryCountErrors.Forbidden);
+        }
 
-        if (!warehouseExists || !await scopeAuthorizationService.HasPermissionInScopeAsync(
+        if (!await scopeAuthorizationService.HasPermissionInScopeAsync(
                 userContext.UserId,
                 PermissionCodes.InventoryCounts.View,
                 ScopeType.Warehouse,
@@ -33,6 +37,13 @@ internal sealed class GetInventoryFreezeStatusQueryHandler(
         {
             return Result.Failure<InventoryFreezeStatusResponse>(
                 WarehouseErrors.NotFound(query.WarehouseId));
+        }
+
+        bool warehouseExists = await context.Warehouses.AsNoTracking()
+            .AnyAsync(warehouse => warehouse.Id == query.WarehouseId, cancellationToken);
+        if (!warehouseExists)
+        {
+            return Result.Failure<InventoryFreezeStatusResponse>(WarehouseErrors.NotFound(query.WarehouseId));
         }
 
         InventoryFreezeEvaluation evaluation = await freezePolicyService.EvaluateProvisionalAsync(

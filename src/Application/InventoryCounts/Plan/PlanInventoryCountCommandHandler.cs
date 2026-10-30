@@ -7,6 +7,8 @@ using Domain.Common;
 using Domain.InventoryCounts;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryCounts.Plan;
@@ -17,7 +19,8 @@ internal sealed class PlanInventoryCountCommandHandler(
     IScopeAuthorizationService scopeAuthorizationService,
     IApplicationTransaction transaction,
     IWarehouseOperationLock warehouseOperationLock,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<PlanInventoryCountCommand, Guid>
 {
     public Task<Result<Guid>> Handle(PlanInventoryCountCommand command, CancellationToken cancellationToken) =>
@@ -27,6 +30,12 @@ internal sealed class PlanInventoryCountCommandHandler(
         PlanInventoryCountCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.Plan, cancellationToken))
+        {
+            return Result.Failure<Guid>(InventoryCountErrors.Forbidden);
+        }
+
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
             PermissionCodes.InventoryCounts.Plan,
@@ -48,7 +57,8 @@ internal sealed class PlanInventoryCountCommandHandler(
             return Result.Failure<Guid>(WarehouseErrors.NotFound(command.WarehouseId));
         }
 
-        if (warehouse.Status != Status.Active || !warehouse.CanHoldStock)
+        if (warehouse.Status != Status.Active ||
+            !migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             return Result.Failure<Guid>(WarehouseErrors.CannotHoldStock(command.WarehouseId));
         }

@@ -3,7 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
-using Domain.Common;
+using Domain.StockMovements;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -20,6 +20,17 @@ internal sealed class GetStockMovementsByDocumentQueryHandler(
         GetStockMovementsByDocumentQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.Inventory.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<StockMovementResponse>>(StockMovementErrors.Forbidden);
+        }
+
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId,
+            PermissionCodes.Inventory.View,
+            cancellationToken);
+
         WarehouseDocument? document = await context.WarehouseDocuments
             .AsNoTracking()
             .SingleOrDefaultAsync(d => d.Id == query.DocumentId, cancellationToken);
@@ -29,14 +40,7 @@ internal sealed class GetStockMovementsByDocumentQueryHandler(
             return Result.Failure<PagedResult<StockMovementResponse>>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.Inventory.View,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!access.HasEnterpriseAccess && !access.WarehouseIds.Contains(document.WarehouseId))
         {
             return Result.Failure<PagedResult<StockMovementResponse>>(
                 WarehouseDocumentErrors.NotFound(query.DocumentId));
@@ -44,7 +48,8 @@ internal sealed class GetStockMovementsByDocumentQueryHandler(
 
         PagedResult<StockMovementResponse> movements = await context.StockMovements
             .AsNoTracking()
-            .Where(m => m.DocumentId == query.DocumentId)
+            .Where(m => m.DocumentId == query.DocumentId &&
+                        (access.HasEnterpriseAccess || access.WarehouseIds.Contains(m.WarehouseId)))
             .Select(m => new StockMovementResponse
             {
                 Id = m.Id,

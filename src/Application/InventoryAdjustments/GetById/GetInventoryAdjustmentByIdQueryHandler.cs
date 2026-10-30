@@ -4,6 +4,7 @@ using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Domain.Common;
 using Domain.InventoryAdjustments;
+using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -19,6 +20,13 @@ internal sealed class GetInventoryAdjustmentByIdQueryHandler(
         GetInventoryAdjustmentByIdQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        {
+            return Result.Failure<InventoryAdjustmentDetailsResponse>(
+                WarehouseDocumentErrors.Forbidden);
+        }
+
         var header = await (
                 from adjustment in context.InventoryAdjustments.AsNoTracking()
                 join document in context.WarehouseDocuments.AsNoTracking() on adjustment.Id equals document.Id
@@ -33,13 +41,8 @@ internal sealed class GetInventoryAdjustmentByIdQueryHandler(
             return await GetReversalAsync(query.AdjustmentId, cancellationToken);
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            ScopeType.Warehouse,
-            header.Document.WarehouseId,
-            cancellationToken);
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, header.Document.WarehouseId, cancellationToken))
         {
             return Result.Failure<InventoryAdjustmentDetailsResponse>(
                 InventoryAdjustmentErrors.NotFound(query.AdjustmentId));
@@ -116,13 +119,8 @@ internal sealed class GetInventoryAdjustmentByIdQueryHandler(
 
         // The scope check comes before the source lookup: an out-of-scope caller must not be
         // able to tell an existing reversal from a missing one.
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            ScopeType.Warehouse,
-            reversal.Document.WarehouseId,
-            cancellationToken);
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, reversal.Document.WarehouseId, cancellationToken))
         {
             return Result.Failure<InventoryAdjustmentDetailsResponse>(
                 InventoryAdjustmentErrors.NotFound(documentId));

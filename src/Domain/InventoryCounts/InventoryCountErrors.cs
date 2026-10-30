@@ -5,6 +5,7 @@ namespace Domain.InventoryCounts;
 public static class InventoryCountErrors
 {
     public static Error NotFound(Guid countId) => Error.NotFound("InventoryCounts.NotFound", "Inventory count was not found.", new { count_id = countId });
+    public static readonly Error Forbidden = Error.Forbidden("InventoryCounts.Forbidden", "The caller is not authorized to perform this inventory count operation.");
     public static readonly Error IdentityRequired = Error.Problem("InventoryCounts.IdentityRequired", "Inventory count identity values are required.");
     public static readonly Error InvalidType = Error.Problem("InventoryCounts.InvalidType", "Inventory count type is invalid.");
     public static readonly Error InvalidScope = Error.Problem("InventoryCounts.InvalidScope", "Inventory count scope is invalid.");

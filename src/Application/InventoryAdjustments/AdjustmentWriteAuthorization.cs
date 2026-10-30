@@ -11,27 +11,21 @@ namespace Application.InventoryAdjustments;
 /// </summary>
 internal static class AdjustmentWriteAuthorization
 {
-    public static async Task<bool> CanCreateAsync(
+    public static async Task<bool> HasCreateAndPostPermissionsAsync(
         IScopeAuthorizationService authorizationService,
         Guid userId,
-        Guid? warehouseId,
         CancellationToken cancellationToken)
-        => await authorizationService.HasPermissionInScopeAsync(
-               userId, PermissionCodes.WarehouseDocuments.Create,
-               ScopeType.Warehouse, warehouseId, cancellationToken)
-           && await authorizationService.HasPermissionInScopeAsync(
-               userId, PermissionCodes.WarehouseDocuments.Post,
-               ScopeType.Warehouse, warehouseId, cancellationToken);
+        => await authorizationService.HasPermissionAsync(
+               userId, PermissionCodes.WarehouseDocuments.Create, cancellationToken)
+           && await authorizationService.HasPermissionAsync(
+               userId, PermissionCodes.WarehouseDocuments.Post, cancellationToken);
 
-    public static async Task<bool> CanEditAsync(
+    public static async Task<bool> HasEditAndPostPermissionsAsync(
         IScopeAuthorizationService authorizationService,
         Guid userId,
-        Guid? warehouseId,
         CancellationToken cancellationToken)
-        => await authorizationService.HasPermissionInScopeAsync(
-               userId, PermissionCodes.WarehouseDocuments.Edit,
-               ScopeType.Warehouse, warehouseId, cancellationToken)
-           && await authorizationService.HasPermissionInScopeAsync(
-               userId, PermissionCodes.WarehouseDocuments.Post,
-               ScopeType.Warehouse, warehouseId, cancellationToken);
+        => await authorizationService.HasPermissionAsync(
+               userId, PermissionCodes.WarehouseDocuments.Edit, cancellationToken)
+           && await authorizationService.HasPermissionAsync(
+               userId, PermissionCodes.WarehouseDocuments.Post, cancellationToken);
 }

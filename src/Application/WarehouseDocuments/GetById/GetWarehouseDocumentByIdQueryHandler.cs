@@ -21,6 +21,12 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
         GetWarehouseDocumentByIdQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        {
+            return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocumentDetailsResponse? document = await (
             from d in context.WarehouseDocuments.AsNoTracking()
             join w in context.Warehouses.AsNoTracking() on d.WarehouseId equals w.Id
@@ -51,14 +57,8 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
             return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }
@@ -228,6 +228,22 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                 }
             })
             .ToListAsync(cancellationToken);
+
+        // Receipt lines are historical facts, so keep the linked asset's identity and
+        // acquisition details. Its current warehouse is a separate, scope-protected fact.
+        foreach (var warehouseAssets in assets
+                     .GroupBy(item => item.Asset.WarehouseId)
+                     .Where(group => group.Key.HasValue))
+        {
+            if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                    userContext.UserId, warehouseAssets.Key!.Value, cancellationToken))
+            {
+                foreach (DocumentLineAssetResponse asset in warehouseAssets.Select(item => item.Asset))
+                {
+                    asset.WarehouseId = null;
+                }
+            }
+        }
 
         var assetsByLineId = assets
             .GroupBy(item => item.LineId)

@@ -18,20 +18,36 @@ internal sealed class GetDocumentsReportQueryHandler(
         GetDocumentsReportQuery query,
         CancellationToken cancellationToken)
     {
-        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+        bool canView = await scopeAuthorizationService.HasPermissionAsync(
             userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
+        if (!canView)
         {
             return Result.Failure<PagedResult<DocumentsReportRow>>(ReportErrors.Forbidden);
         }
 
-        Guid[] warehouseIds = access.WarehouseIds.ToArray();
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
+
+        IQueryable<DocumentsReportRow> source = BuildSource(context, query, access.HasEnterpriseAccess, access.WarehouseIds.ToArray());
+
+        int totalItems = await source.CountAsync(cancellationToken);
+        int offset = checked((query.Page - 1) * query.PageSize);
+        List<DocumentsReportRow> items = await source.Skip(offset).Take(query.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<DocumentsReportRow>(items, query.Page, query.PageSize, totalItems);
+    }
+
+    internal static IQueryable<DocumentsReportRow> BuildSource(
+        IApplicationDbContext context,
+        GetDocumentsReportQuery query,
+        bool hasEnterpriseAccess,
+        Guid[] warehouseIds)
+    {
         DateTime? fromDate = query.FromUtc?.UtcDateTime;
         DateTime? toDate = query.ToUtc?.UtcDateTime;
-        IQueryable<DocumentsReportRow> source =
+        return
             from document in context.WarehouseDocuments.AsNoTracking()
             join warehouse in context.Warehouses.AsNoTracking() on document.WarehouseId equals warehouse.Id
-            where access.HasEnterpriseAccess || warehouseIds.Contains(document.WarehouseId)
+            where hasEnterpriseAccess || warehouseIds.Contains(document.WarehouseId)
             where query.WarehouseId == null || document.WarehouseId == query.WarehouseId
             where query.DocumentType == null || document.DocumentType == query.DocumentType
             where query.Status == null || document.DocumentStatus == query.Status
@@ -56,10 +72,5 @@ internal sealed class GetDocumentsReportQueryHandler(
                 grouped.Count(),
                 grouped.Max(document => (DateTime?)document.CreatedAtUtc),
                 grouped.Max(document => document.PostedAtUtc));
-
-        int totalItems = await source.CountAsync(cancellationToken);
-        int offset = checked((query.Page - 1) * query.PageSize);
-        List<DocumentsReportRow> items = await source.Skip(offset).Take(query.PageSize).ToListAsync(cancellationToken);
-        return new PagedResult<DocumentsReportRow>(items, query.Page, query.PageSize, totalItems);
     }
 }

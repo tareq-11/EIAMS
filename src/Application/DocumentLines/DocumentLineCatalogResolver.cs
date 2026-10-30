@@ -14,7 +14,8 @@ namespace Application.DocumentLines;
 internal sealed record DocumentLineCatalogContext(
     Material Material,
     MaterialFamily Family,
-    MaterialUnitConversion? Conversion)
+    MaterialUnitConversion? Conversion,
+    Guid MaterialDomainId)
 {
     /// <summary>
     /// The one base unit of the material (<c>Material.BaseUnitId</c>, decision 038). The family value
@@ -138,6 +139,7 @@ internal static class DocumentLineCatalogResolver
             }
         }
 
-        return new DocumentLineCatalogContext(row.Material, row.Family, conversion);
+        return new DocumentLineCatalogContext(
+            row.Material, row.Family, conversion, row.Category.MaterialDomainId);
     }
 }

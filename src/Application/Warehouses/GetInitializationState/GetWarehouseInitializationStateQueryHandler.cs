@@ -40,7 +40,7 @@ internal sealed class GetWarehouseInitializationStateQueryHandler(
         if (!authorized)
         {
             return Result.Failure<WarehouseInitializationStateResponse>(
-                WarehouseErrors.Forbidden);
+                WarehouseErrors.NotFound(query.WarehouseId));
         }
 
         // 3. Read the explicit state row. There is at most one per warehouse by the

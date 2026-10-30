@@ -7,4 +7,6 @@ namespace Application.Abstractions.Data;
 public interface IApplicationLock
 {
     Task AcquireAsync(string resourceKey, CancellationToken cancellationToken);
+
+    Task<bool> TryAcquireAsync(string resourceKey, CancellationToken cancellationToken);
 }

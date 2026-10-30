@@ -27,6 +27,12 @@ internal sealed class UpdateFreezePolicyCommandHandler(
         UpdateFreezePolicyCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.Plan, cancellationToken))
+        {
+            return Result.Failure(InventoryCountErrors.Forbidden);
+        }
+
         InventoryCount? count = await context.InventoryCounts.SingleOrDefaultAsync(
             item => item.Id == command.CountId, cancellationToken);
         if (count is null || !await scopeAuthorizationService.HasPermissionInScopeAsync(

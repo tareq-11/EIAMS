@@ -5223,6 +5223,46 @@ namespace Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Domain.Users.LoginFailureCounter", b =>
+                {
+                    b.Property<string>("PairKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("pair_key")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_count");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<DateTime>("WindowStartedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_started_at_utc");
+
+                    b.HasKey("PairKey")
+                        .HasName("pk_login_failure_counters");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("ix_login_failure_counters_expires_at_utc");
+
+                    b.ToTable("login_failure_counters", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_login_failure_counters_failed_count", "failed_count > 0");
+
+                            t.HasCheckConstraint("ck_login_failure_counters_pair_key_length", "length(pair_key) = 64");
+
+                            t.HasCheckConstraint("ck_login_failure_counters_window", "expires_at_utc > window_started_at_utc");
+                        });
+                });
+
             modelBuilder.Entity("Domain.Users.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")

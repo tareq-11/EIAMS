@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.OpenApi;
+using Web.Api.Infrastructure;
 
 namespace Web.Api.Extensions;
 
@@ -20,6 +21,7 @@ internal static class ServiceCollectionExtensions
             });
 
             o.CustomSchemaIds(id => id.FullName!.Replace('+', '-'));
+            o.OperationFilter<CsvExportOperationFilter>();
             o.CustomOperationIds(static apiDescription =>
             {
                 if (apiDescription.ActionDescriptor is not ControllerActionDescriptor actionDescriptor)

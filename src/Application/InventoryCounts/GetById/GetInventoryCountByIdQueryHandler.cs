@@ -17,6 +17,12 @@ internal sealed class GetInventoryCountByIdQueryHandler(
 {
     public async Task<Result<InventoryCountDetailsResponse>> Handle(GetInventoryCountByIdQuery query, CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.View, cancellationToken))
+        {
+            return Result.Failure<InventoryCountDetailsResponse>(InventoryCountErrors.Forbidden);
+        }
+
         InventoryCount? count = await context.InventoryCounts.AsNoTracking().SingleOrDefaultAsync(item => item.Id == query.CountId, cancellationToken);
         if (count is null || !await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId, PermissionCodes.InventoryCounts.View, ScopeType.Warehouse, count.WarehouseId, cancellationToken))

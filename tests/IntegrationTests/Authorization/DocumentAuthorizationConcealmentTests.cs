@@ -70,9 +70,8 @@ public sealed class DocumentAuthorizationConcealmentTests : BaseIntegrationTest
         (await ReadStatusAsync(document.Id)).ShouldBe(DocumentStatus.Draft);
     }
 
-    // F-03(c) + F-04(b): the new grants must not leak into Enterprise/Site assignments. A manager
-    // outside warehouse scope still receives no operational code and still gets 403 on a non-post
-    // write; only the posting action answers 404, and that is the concealment, not a scope change.
+    // F-03(c) + P1-01: the new grants must not leak into Enterprise/Site assignments. A manager
+    // outside warehouse scope has no global operation permission and receives 403 consistently.
     [Theory]
     [InlineData(ScopeType.Site)]
     [InlineData(ScopeType.Enterprise)]
@@ -103,14 +102,14 @@ public sealed class DocumentAuthorizationConcealmentTests : BaseIntegrationTest
 
         HttpResponseMessage post = await PostDocumentActionAsync(
             document.Id, "post", await ReadRowVersionAsync(document.Id));
-        post.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        post.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await ReadStatusAsync(document.Id)).ShouldBe(DocumentStatus.Draft);
     }
 
-    // F-04(a): a WH_KEEPER posting a document in their own warehouse is authenticated and in scope,
-    // but holds no document.post. The action must answer 404 (not 403) and must not post.
+    // P1-01: a WH_KEEPER posting a document in their own warehouse is authenticated and in scope,
+    // but lacks the global document.post permission. Permission denial is 403 before resource lookup.
     [Fact]
-    public async Task KeeperPostingOwnWarehouseDocument_Should_Return404_AndLeaveDocumentUnposted()
+    public async Task KeeperPostingOwnWarehouseDocument_Should_Return403_AndLeaveDocumentUnposted()
     {
         RegressionSeedData seed = await RegressionTestHelper.SeedAsync(factory.Services);
         await RegisterAndAssignAsync(WellKnownRoles.WarehouseKeeperId, ScopeType.Warehouse, seed.WarehouseId);
@@ -125,20 +124,22 @@ public sealed class DocumentAuthorizationConcealmentTests : BaseIntegrationTest
         HttpResponseMessage response = await PostDocumentActionAsync(
             document.Id, "post", await ReadRowVersionAsync(document.Id));
 
-        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
-        (await ReadErrorCodeAsync(response)).ShouldBe(WarehouseDocumentNotFoundCode);
+        response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ReadErrorCodeAsync(response)).ShouldBe("WAREHOUSE_DOCUMENTS_FORBIDDEN");
+        HttpResponseMessage missing = await PostDocumentActionAsync(Guid.NewGuid(), "post", 1);
+        missing.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await ReadErrorCodeAsync(missing)).ShouldBe("WAREHOUSE_DOCUMENTS_FORBIDDEN");
         (await ReadStatusAsync(document.Id)).ShouldBe(DocumentStatus.Submitted);
         (await CountStockMovementsAsync(document.Id)).ShouldBe(0);
     }
 
-    // F-04(d): the 404 must not distinguish "document exists but you may not post it" from "document
-    // does not exist". Same code, same message template, same body shape, and nothing about the
-    // document or its warehouse may appear in the payload.
+    // P1-01: with document.post globally but assigned to a different warehouse, existing and
+    // nonexistent document ids use the same document-family 404 without revealing warehouse data.
     [Fact]
     public async Task UnauthorizedPost_Should_BeIndistinguishableFromPostingAMissingDocument()
     {
         RegressionSeedData seed = await RegressionTestHelper.SeedAsync(factory.Services);
-        await RegisterAndAssignAsync(WellKnownRoles.WarehouseKeeperId, ScopeType.Warehouse, seed.WarehouseId);
+        await RegisterAndAssignAsync(WellKnownRoles.WarehouseManagerId, ScopeType.Warehouse, seed.DestinationWarehouseId);
 
         WarehouseDocument existing = await RegressionTestHelper.CreateAndSubmitDocumentAsync(
             factory.Services,

@@ -1,16 +1,20 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Warehouses;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.MaterialDomains;
 using Domain.WarehouseCapabilities;
 using Domain.WarehouseCapabilityOperations;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Infrastructure.Warehouses;
 
-internal sealed class CapabilityCheckService(IApplicationDbContext context) : ICapabilityCheckService
+internal sealed class CapabilityCheckService(
+    IApplicationDbContext context,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : ICapabilityCheckService
 {
     public async Task<Result> EnsureAllowedAsync(
         Guid warehouseId,
@@ -45,7 +49,7 @@ internal sealed class CapabilityCheckService(IApplicationDbContext context) : IC
             return Result.Failure(WarehouseErrors.Inactive(warehouseId));
         }
 
-        if (!warehouse.CanHoldStock)
+        if (!migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             return Result.Failure(WarehouseErrors.CannotHoldStock(warehouseId));
         }

@@ -1,0 +1,190 @@
+Phase 2 preparation — decisions 072 and 066A
+============================================
+
+Status: PREPARATION ONLY. No target database was connected or queried. No data,
+configuration, schema, migration, or application behavior was changed for these
+decisions. The companion SQL file is read-only and inventories the entire target
+dataset when an authorized operator chooses an appropriate database.
+
+Artifacts
+---------
+
+* scripts/phase2-governorate-and-stock-capability-audit.sql
+  Read-only, repeatable-read audit for all missing/blank site governorate codes,
+  count freeze/abort reasons, all warehouse status/CanHoldStock facts, and the
+  complete warehouse × material-domain × actual OperationType capability matrix.
+* This file: source-backed behavior inventory, behavior-equivalence analysis,
+  exact approvals still required, and a safe future input contract. It is .txt
+  because this repository ignores Markdown files globally; no ignore rule was
+  changed and no force-add is requested.
+
+The SQL was checked against the current EF model snapshot and configurations for
+public.sites, public.inventory_counts, public.warehouses, public.material_domains,
+public.warehouse_capabilities, and public.warehouse_capability_operations. The
+script runs inside `REPEATABLE READ READ ONLY`, sets local statement/lock timeouts,
+and contains no DDL or DML. It has intentionally not been run against a shared or
+live database. Row counts and actual operational values are therefore UNKNOWN.
+
+Decision 072 — governorate codes and historical reasons
+-------------------------------------------------------
+
+Source facts verified in this branch:
+
+* `Site.GovernorateCode` is nullable. `Site.Create` and `Site.UpdateDetails`
+  normalize to uppercase and accept null/blank; populated values must match
+  `[A-Z0-9_-]{1,20}`. The database check constraint allows NULL or that same
+  shape. This shape check does not prove that a code is an approved governorate.
+* `TransferPolicyService` returns success immediately when
+  `Policies:Transfers:BlockCrossGovernorate` is false. If it is true, a missing
+  source or destination code is rejected when
+  `RequireGovernorateCodeWhenEnabled` is true, otherwise the missing-code case
+  is allowed. With both codes present, differing values are rejected.
+* The checked-in base `src/Web.Api/appsettings.json` sets
+  `BlockCrossGovernorate=false` and `RequireGovernorateCodeWhenEnabled=true`.
+  This does NOT establish the effective value in any deployed environment;
+  environment variables, secrets, or deployment overlays may override it. No
+  deployed settings or shared database were queried.
+* `inventory_counts` persists `freeze_policy_reason` and `abort_reason`. Current
+  domain/model constraints require an abort reason only for Aborted counts and
+  forbid it otherwise; freeze-policy reason is absent for SoftFreeze and
+  nonblank/maximum 500 characters for other policies. These invariants do not
+  establish whether old reason text is historically accurate or should be
+  rewritten.
+
+Owner inputs still required (not supplied/approved here):
+
+1. An authoritative governorate code for every affected `SiteId`, not just
+   selected examples, with source/reference and approval identity/date.
+2. A decision for populated codes that conflict with the approved source:
+   preserve, correct, or escalate each explicitly. The eventual update must not
+   silently overwrite a non-null value.
+3. Confirmation of effective `BlockCrossGovernorate` and
+   `RequireGovernorateCodeWhenEnabled` values in each target environment and
+   the intended behavior for transfers if either code is missing.
+4. Review of existing count reasons from the restricted SQL output. Keep valid
+   text unchanged. Any replacement must be approved and must say that the
+   original reason was not recorded; it must not attribute a fabricated reason
+   to an employee or reconstruct one as fact.
+
+Future approved-input contract (no update script is provided until owners supply
+this data):
+
+| Field | Required meaning |
+|---|---|
+| `SiteId` | Explicit UUID target from the full audit; unique in the input. |
+| `SiteCode` | Exact current code, used as a stale-target guard. |
+| `ApprovedGovernorateCode` | Owner-approved value and valid current domain format. |
+| `SourceReference` | Stable document/reference/URL identifying the authoritative source. |
+| `ApprovedBy` / `ApprovedAtUtc` | Named approver and UTC approval timestamp. |
+| `ExpectedTargetCount` | Explicit count agreed before execution; not inferred at runtime. |
+
+Any future write must first preview exact target IDs/current values and affected
+row count; reject duplicate/missing IDs, invalid codes, stale site codes, and
+unapproved overwrites; require the preview count to equal the separately
+approved expected count; then update only explicit IDs in a transaction with
+post-update verification and an audit trail. A repository convention for a
+one-off approved-data correction was not found that would justify bypassing the
+Site application/audit path. Therefore this pass defers all writes and does not
+provide executable DML.
+
+Decision 066A — CanHoldStock behavior inventory
+----------------------------------------------
+
+The actual `Domain.Common.OperationType` enum is:
+
+`Receiving`, `Issue`, `Transfer`, `Count`, `Return`, `Adjustment`, `Opening`.
+
+`Count` is already present; this work does not invent it. The database constraint
+on `warehouse_capability_operations.operation_type` allows the same seven
+values. `CapabilityCheckService` requires an Active warehouse, `CanHoldStock`, an
+Active MaterialDomain, an Active warehouse/domain capability, and an operation
+row. Thus its result is not merely the operation grant. Other call paths read
+`CanHoldStock` directly and may not consult capabilities.
+
+Current code-path inventory (behavior before any CanHoldStock removal):
+
+| Path | Current check and timing | Replacement/equivalence issue |
+|---|---|---|
+| Warehouse create/update | API and commands accept/persist `CanHoldStock`; warehouse detail/list responses expose it. | Removing the field changes request/response contracts and requires a data/owner decision, not only a capability-service edit. |
+| Generic warehouse-document draft creation | `WarehouseDocumentDraftFactory.CreateAsync` requires an existing Active warehouse and `CanHoldStock` for every draft type before lines/material domains exist. | No operation-specific capability can be selected at this point. Removing the gate would allow drafts currently refused; deriving an “any capability” rule has no stated business meaning. |
+| Document posting | `DocumentPostingCoordinator` requires Active + CanHoldStock before posting for all document types. Strategy checks then require the per-domain operation: Receiving, Issue, Transfer, Return, Adjustment, or Opening. | Replacing the boolean with strategy capability checks can be equivalent only where domain IDs exist and checks execute. Empty-line/reversal paths and generic prechecks need explicit review; Opening is handled by its own operation strategy. |
+| Transfer destination setup | `UpsertTransferInfoCommandHandler` and `TransferSubmissionValidator` require destination exists, Active, and CanHoldStock before posting. | Transfer material domains are not necessarily available when info is written. Deleting this guard shifts rejection to later submission/posting and changes observable behavior. |
+| Transfer posting | `TransferPostingStrategy` checks source Transfer and source Receiving, and destination Transfer via `CapabilityCheckService`; its destination helper also checks existence, Active, and CanHoldStock. | Per-domain operation mapping exists, but current generic posting coordinator also gates the source. Confirm whether destination Transfer plus source Transfer+Receiving is the approved replacement and how no-line transfers behave. |
+| Inventory-count plan/start | Plan requires Active + CanHoldStock. Starting rebuilds membership then checks `OperationType.Count` for each discovered material domain through `CapabilityCheckService`. | Count operation exists and is domain-aware at Start, but Plan currently has a warehouse-level gate before the count's eventual material/domain scope is evaluated. Decide whether planning may create counts that cannot start. |
+| Warehouse material settings | Create requires CanHoldStock (does not currently test warehouse Status); activating a setting requires CanHoldStock and an active material (also no warehouse Status check); threshold update does not check CanHoldStock. | Settings are configuration rather than a stock movement. No operation type is an obvious equivalent. Changing only Create/Activate would also need a policy for the already-asymmetric update path. |
+| Document policy / GetPolicy | Posting readiness reports an Active/CanHoldStock blocker, then (for non-reversal docs with lines) tests the mapped operation for each posting-scope warehouse. Opening maps to null and skips this projection check. | UI/action projection must match command/posting gates. Preserve explicit Opening behavior and reversal semantics; per-domain checks alone may not represent a warehouse-level blocker when no lines exist. |
+| Zero-stock initialization | `ZeroStockInitializeWarehouseCommandHandler` records initialization state after authorization and prior-initialization/opening-movement checks; it does not read CanHoldStock or warehouse Status. | Do not add CanHoldStock implicitly. Decide if an empty warehouse can be initialized regardless of operational stock eligibility. |
+
+Relevant implementation references (line numbers are advisory and may move):
+
+* `src/Infrastructure/Warehouses/CapabilityCheckService.cs`
+* `src/Application/WarehouseDocuments/WarehouseDocumentDraftFactory.cs`
+* `src/Infrastructure/WarehouseDocuments/DocumentPostingCoordinator.cs`
+* `src/Infrastructure/WarehouseDocuments/{Receiving,Issue,Transfer,Return,Adjustment,Opening}PostingStrategy.cs`
+* `src/Application/TransferInfos/Upsert/UpsertTransferInfoCommandHandler.cs`
+* `src/Application/TransferInfos/TransferSubmissionValidator.cs`
+* `src/Application/InventoryCounts/Plan/PlanInventoryCountCommandHandler.cs`
+* `src/Application/InventoryCounts/ChangeStatus/ChangeInventoryCountStatusCommandHandler.cs` (membership `Count` capability)
+* `src/Application/WarehouseMaterialSettings/{Create,SetStatus,Update}/...Handler.cs`
+* `src/Application/WarehouseDocuments/GetPolicy/GetWarehouseDocumentPolicyQueryHandler.cs`
+* `src/Application/WarehouseDocuments/Opening/ZeroStockInitializeWarehouseCommand.cs`
+* `src/Application/Warehouses/{Create,Update}/...` and `src/Domain/Warehouses/Warehouse.cs`
+
+Phase-A decisions still blocked on owner input:
+
+1. The complete read-only matrix has not been executed against any operational
+   database. The SQL artifact will enumerate all rows, not just local sample
+   warehouses; actual warehouses/domains/grants/statuses remain unknown here.
+2. For every `CanHoldStock=false` warehouse, the owner must choose whether to
+   preserve a blanket “may hold/operate stock” restriction, represent each
+   denial solely through domain/operation capability grants plus warehouse
+   Status, or allow a named behavior change. No `CanHoldStock` value was flipped.
+3. The owner must approve before/after allowed/denied behavior per warehouse,
+   domain, operation, document stage, and destination/source transfer role.
+   Include count planning vs start, material-setting create/activate/update,
+   Opening/zero-stock initialization, and empty/reversal documents.
+4. Only after the actual matrix and decisions are reviewed can a data plan be
+   prepared with explicit targets, expected counts, preview, transaction, and
+   postflight. No schema removal, migration, capability edits, or status edits
+   are authorized by this preparation artifact.
+
+No tests were added: this change is a documentation/read-only-query artifact;
+the SQL is intentionally not run against a shared database. A later approved
+operator rehearsal should run the read-only audit on isolated or approved
+staging data and reconcile its row counts before any write plan is reviewed.
+
+Phase-B implementation addendum (2026-10-28)
+---------------------------------------------
+
+The preceding 066A inventory describes pre-change behavior. Phase B is now
+implemented behind `WarehouseCapabilityMigration:UseOperationCapabilities`,
+which defaults to false (legacy behavior). In enabled mode:
+
+* Active warehouse plus normal user permission/scope allows draft creation;
+  document-line add/update checks the known document operation against that
+  material's domain when the domain is available.
+* Submit/post remains the final capability/data validation point. Count
+  planning requires an active warehouse; Count capabilities are checked when
+  a count starts for its selected domains.
+* Material-setting create/activate requires an active warehouse and its normal
+  administrative permission; no stock-operation grant is treated as a blanket
+  settings permission.
+* Transfer checks preserve the existing source Transfer+Receiving and
+  destination Transfer operation matrix at their applicable stages.
+* `CanHoldStock` remains in the database and API for compatibility and is still
+  persisted by legacy create/update requests; it is not a capability grant.
+  Legacy guards remain active while the option is false.
+
+Enabling mode also runs a read-only startup preflight. It fails closed if an
+active warehouse with `CanHoldStock=false` has one or more active operation
+grants. Operators must review query 3a in
+`scripts/phase2-governorate-and-stock-capability-audit.sql` and resolve the
+intent before enabling; this code neither mutates grants nor guesses whether
+to remove them. The preflight does not claim the entire historical data matrix
+has been reconciled. No live/shared DB was queried or changed. The column/API
+removal remains a later coordinated release, not part of this batch.
+
+The statement above that no tests were added refers only to the original 066A
+documentation/query artifact; it is superseded for Phase B. Application tests
+exercise legacy allow/deny and capability-mode allow for count planning, and
+the document line paths retain the default-mode behavior.

@@ -33,6 +33,12 @@ internal sealed class CreateReversalDocumentCommandHandler(
         CreateReversalDocumentCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Reverse, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? source = await context.WarehouseDocuments
             .SingleOrDefaultAsync(d => d.Id == command.SourceDocumentId, cancellationToken);
 
@@ -47,14 +53,8 @@ internal sealed class CreateReversalDocumentCommandHandler(
             return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.SourceDocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Reverse,
-            ScopeType.Warehouse,
-            source.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, source.WarehouseId, cancellationToken))
         {
             return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.SourceDocumentId));
         }

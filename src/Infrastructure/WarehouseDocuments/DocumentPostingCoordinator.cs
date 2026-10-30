@@ -7,6 +7,7 @@ using Application.Abstractions.Ledger;
 using Application.Abstractions.Materials;
 using Application.Abstractions.Posting;
 using Application.DocumentLines;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.DocumentAttachments;
 using Domain.DocumentLines;
@@ -32,7 +33,8 @@ internal sealed class DocumentPostingCoordinator(
     IEnumerable<IDocumentSubmissionValidator> submissionValidators,
     IReversalPostingStrategy reversalPostingStrategy,
     IDateTimeProvider dateTimeProvider,
-    IOptions<AssetCreationOptions> assetCreationOptions) : IDocumentPostingCoordinator
+    IOptions<AssetCreationOptions> assetCreationOptions,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : IDocumentPostingCoordinator
 {
     private static readonly ActivitySource ActivitySource = new("CleanArchitecture.DocumentPosting");
 
@@ -132,7 +134,7 @@ internal sealed class DocumentPostingCoordinator(
             return Result.Failure<PostingOutcome>(WarehouseErrors.Inactive(document.WarehouseId));
         }
 
-        if (!warehouse.CanHoldStock)
+        if (!migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             return Result.Failure<PostingOutcome>(WarehouseErrors.CannotHoldStock(document.WarehouseId));
         }

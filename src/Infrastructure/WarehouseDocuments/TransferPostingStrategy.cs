@@ -3,6 +3,7 @@ using Application.Abstractions.Ledger;
 using Application.Abstractions.Policies;
 using Application.Abstractions.Posting;
 using Application.Abstractions.Warehouses;
+using Application.Warehouses;
 using Domain.AssetMovementHistories;
 using Domain.Assets;
 using Domain.Common;
@@ -12,6 +13,7 @@ using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Infrastructure.Assets;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Infrastructure.WarehouseDocuments;
@@ -20,7 +22,8 @@ internal sealed class TransferPostingStrategy(
     IApplicationDbContext dbContext,
     ICapabilityCheckService capabilityCheckService,
     ITransferPolicyService transferPolicyService,
-    AssetPostingSelectionService assetPostingSelectionService) : IDocumentPostingStrategy
+    AssetPostingSelectionService assetPostingSelectionService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : IDocumentPostingStrategy
 {
     private TransferInfo? preparedTransferInfo;
 
@@ -226,7 +229,7 @@ internal sealed class TransferPostingStrategy(
             return Result.Failure(WarehouseErrors.Inactive(destination.Id));
         }
 
-        return destination.CanHoldStock
+        return migrationOptions.Value.UseOperationCapabilities || destination.CanHoldStock
             ? Result.Success()
             : Result.Failure(WarehouseErrors.CannotHoldStock(destination.Id));
     }

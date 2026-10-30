@@ -5,13 +5,16 @@ using Domain.Common;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.WarehouseDocuments;
 
 internal sealed class WarehouseDocumentDraftFactory(
     IApplicationDbContext context,
-    IReferenceNumberGenerator referenceNumberGenerator) : IWarehouseDocumentDraftFactory
+    IReferenceNumberGenerator referenceNumberGenerator,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : IWarehouseDocumentDraftFactory
 {
     public async Task<Result<WarehouseDocument>> CreateAsync(
         Guid warehouseId,
@@ -30,7 +33,7 @@ internal sealed class WarehouseDocumentDraftFactory(
             return Result.Failure<WarehouseDocument>(WarehouseErrors.Inactive(warehouseId));
         }
 
-        if (!warehouse.CanHoldStock)
+        if (!migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             return Result.Failure<WarehouseDocument>(WarehouseErrors.CannotHoldStock(warehouseId));
         }

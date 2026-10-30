@@ -1,0 +1,307 @@
+Backend resolutions 066–073 — implementation handoff
+=====================================================
+
+Status at 2026-10-28: no commit/push; no frontend work; no production or shared
+database was queried or changed. The generated login-counter migration was
+applied only by integration tests to ephemeral Testcontainers databases; it
+was not applied to any shared/live database. This is backend delivery/status
+information, not a claim that the entire resolution plan is release-complete.
+
+Decision status
+---------------
+
+066 — Phase A audit artifact plus phase B code implemented behind an explicit
+rollout gate. `WarehouseCapabilityMigration:UseOperationCapabilities` defaults
+to false, preserving legacy `CanHoldStock` behavior. When true, active warehouse
+eligibility is used for draft creation, transfer-destination setup, count
+planning, material-setting create/activate, and policy readiness; known domain
+operations are checked by the existing operation-capability service at their
+execution boundary, including Count when a count starts. Transfer retains its
+source Transfer+Receiving and destination Transfer matrix. Warehouse create/
+update still accepts and persists the legacy field for compatibility, but it
+does not grant operation capability in the new mode. A read-only startup
+preflight fails closed if an active `CanHoldStock=false` warehouse has active
+operation grants; run query 3a in the audit SQL and review/resolve those rows
+before enabling the option. In capability mode, the status API also rejects an
+inactive-to-active transition when `CanHoldStock=false` and active operation
+grants remain (`WAREHOUSES_CAPABILITY_REVIEW_REQUIRED`, HTTP 409; details contain
+only the warehouse ID). Authorization and row-version conflicts retain
+precedence; deactivation, legacy-enabled and grant-free activation, and
+compatibility mode are unchanged. This runtime guard is read-only and does not
+change flag values or grants. No column was dropped. The generic posting
+coordinator's compatibility guard also remains when the option is false.
+
+At count start, the new mode rechecks active warehouse status even when current
+membership is empty. A MaterialDomain-scoped count explicitly requires Count
+for its declared active domain regardless of whether the domain currently has
+balances. Empty snapshots still fail the existing `InventoryCounts.SnapshotEmpty`
+business rule, regardless of scope; authorization/active-state checks happen
+before that failure. For an EntireWarehouse count with no member domains there
+is no domain to which a Count grant can apply, so it cannot start until it has
+countable membership. Nonempty membership requires Count for every covered
+domain. A warehouse that becomes inactive after planning cannot start a count.
+
+067 — Implemented for the audited operation/document/adjustment/count/zero-stock
+families and extended read paths recorded in `docs/decision-071-read-policy-
+matrix.txt` and the complete 84-route inventory in
+`docs/decision-071-get-route-inventory.tsv`. Missing global permission is
+enforced at the controller boundary (403); scoped detail/parent/child misses
+use the family 404 where audited; scoped lists filter before totals/paging and
+may return empty. The approved 071 historical identity/document disclosure
+policy is implemented below and in the matrix. Separate audit/evidence items
+remain outside that approved field policy: global external-party read scope,
+existing dashboard empty-scope semantics, and aggregate families without a
+dedicated empty-scope PostgreSQL fixture. Identity/admin/audit routes are
+enumerated and retain their separate current policies; they are not unlisted.
+
+068 — Adjustment manager-only create policy uses the shared
+`AdjustmentWriteAuthorization` rule across specialized, generic and
+complete-draft creation paths; ordinary receiving/issue/transfer/return creation
+was not given the adjustment's post permission.
+
+069 — Five backend CSV exports implemented:
+  GET /api/v1/reports/inventory/export
+  GET /api/v1/reports/assets/export
+  GET /api/v1/reports/count-adjustments/export
+  GET /api/v1/reports/documents/export
+  GET /api/v1/inventory/movements/export
+
+They require existing permissions (`report.view` for four reports;
+`inventory.view` for stock movements), apply warehouse scope and filters before
+count/export, ignore optional page/pageSize for export, and reject a complete
+result larger than 10,000 rows (no truncation). `format` defaults to `csv`; any
+other value returns JSON 400. Success is UTF-8 with BOM, CRLF, escaped CSV,
+formula protection, `Content-Type: text/csv; charset=utf-8`, attachment filename,
+`Cache-Control: no-store`, and headers `X-Export-Row-Limit`,
+`X-Export-Total-Rows`, `X-Export-Row-Count`. Row-limit overflow is JSON 422 with
+the limit/total in error details. No temporary files/jobs or new packages.
+
+070 — Persistent login pair counter implemented with defaults of five failures
+per fixed 15-minute window; eligible success clears only that username/IP pair.
+It uses trusted `RemoteIpAddress` after configured forwarded-header validation,
+normalizes IPv4-mapped IPv6, keeps generic login failures, and serializes login
+and bounded cleanup through the same advisory pair lock. Storage is a
+domain-separated, unkeyed SHA-256 digest of bounded normalized username and
+canonical IP: raw identifiers are not persisted, but the digest is not
+secret-keyed pseudonymization and may be guessable for low-entropy inputs. No
+new shared HMAC key was invented. `Authentication:LoginFailureProtection`
+defaults: `MaximumFailures=5`, `WindowMinutes=15`, cleanup enabled, initial
+delay 5m, interval 1h, batch 500. DB failure returns generic service unavailable
+(fail closed). Migration `20261028005941_AddLoginFailureCounters` must be
+deployed/applied before enabling this code against an existing database; it has
+not been applied to any shared/live DB.
+
+071 — Approved historical-projection policy implemented. Receipt-document
+asset projections preserve the historical
+asset identity/number/acquisition facts while returning `warehouseId: null`
+when the current warehouse is outside the reader's warehouse scope. The source
+receipt warehouse check remains independent; the document itself is not
+rewritten. The focused isolated PostgreSQL regression now passes. Individual
+asset-line transfers are
+explicitly disabled by the current v1 submission validator, so the test uses a
+real posted quantity Transfer plus an isolated domain-state move/history event
+for the asset. Enabling individual asset transfer itself is outside this
+patch's authorization/privacy scope and remains a separate business decision.
+Frontend consumers must treat `AssetMovementResponse.documentId`,
+`documentReferenceNumber`, and `documentType`; `AssetCustodyTimelineResponse`'s
+`holderId`, `issueDocumentId`, and `returnDocumentId`; and receipt asset
+`warehouseId` as nullable. Preserve chronology and show a neutral unavailable
+state; do not render null IDs as links. Document references require both
+`document.view` and access to the referenced document's warehouse. Holder IDs
+require `organization.view` plus holder-specific party scope; neither current
+asset access nor `audit.view` grants these fields. The operational event
+endpoints remain gated by their existing permission and current-asset scope.
+See the companion matrix and complete route inventory for endpoint evidence,
+child-scope corrections and unresolved owner decisions. No permission or role
+grant was broadened. Historical event chronology remains available as a summary;
+inaccessible document references and holder IDs are nulled under the field
+rules above. The nullable contract is reflected in the regenerated OpenAPI
+snapshot.
+
+072 — Site create and update APIs already support genuine governorate codes:
+`POST /api/v1/sites` takes `{ "organizationId": "<uuid>", "name": "<name>",
+"code": "<site-code>", "location": null, "governorateCode":
+"<owner-approved-code>" }`; `PUT /api/v1/sites/{siteId}` takes `{ "name":
+"<name>", "location": null, "governorateCode": "<owner-approved-code>" }`.
+The angle-bracket values are placeholders, not actual data. Both routes require
+`sites.manage`; format/length validation is already present. Employees or API
+clients with that permission can enter authoritative codes through normal API
+flows. No additional endpoint, synthetic code, seed, backfill, or reason
+attribution was added. Existing count reasons remain unchanged; audit/data
+review remains necessary before any correction.
+
+073 — Generic warehouse-document creation has configurable required mode,
+`WarehouseDocuments:Idempotency:RequireKey`, default false for compatibility.
+When enabled, the handler rejects a missing key; malformed GUID header values
+are rejected by ASP.NET binding, and empty GUIDs by command validation. Existing
+transactional replay/content-conflict semantics and 24-hour retention remain.
+Backend code does not infer that consumers have deployed: keep the option off
+until every caller is confirmed ready. Frontend launch gate: generate one GUID
+per logical create, persist/reuse it for retry after timeout/unknown response,
+and use a new key for a distinct operation; never change the body under an
+existing key. Enabling required mode is an operator/deployment action after
+that consumer release is confirmed, not part of this code change.
+
+Migration and verification
+-------------------------
+
+Migrations are generated for the login failure counter only. Integration tests
+applied them to ephemeral Testcontainers databases; no migration was applied to
+a production or shared database. EF reported no pending model changes after
+the final implementation changes. Historical verification record below is
+from an earlier run and is superseded by the latest verification near the end
+of this document:
+
+- Full `Application.UnitTests`: 891 passed, 0 failed in that earlier run.
+- Full `IntegrationTests`: 857 passed, 14 skipped, 0 failed (871 total) in that
+  earlier run after aligning the two-host warehouse-detail read expectations
+  to 404.
+  The skipped cases were opt-in or high-impact performance/rehearsal tests:
+  `BackupRestoreRehearsalSafetyTests.BackupRestoreRehearsal_ShouldExecuteOnlyWhenExplicitlyOptedInAgainstFreshTestcontainers`
+  (`RUN_BACKUP_RESTORE_REHEARSAL_INTEGRATION_TEST=1`),
+  `WriteScaleBenchmarkTests.MeasureBoundedDocumentPostingScaleAsync`
+  (`RUN_WRITE_SCALE_BENCHMARK=1`),
+  `SyntheticDatasetSeederTests.SeedSmallAsync_Should_CoalesceConcurrentCallsAndCreateValidIdempotentSmallDataset`
+  (`RUN_SYNTHETIC_DATASET_TESTS=1`),
+  `PostgreSqlMaintenanceHarnessIntegrationTests.QuickHarness_ReviewsCatalogAndWritesOnlyRedactedEvidence`
+  (`RUN_POSTGRES_MAINTENANCE_HARNESS=1`),
+  `PgStatStatementsHarnessIntegrationTests.QuickHarness_CollectsCurrentMetricsAndWritesOnlyRedactedEvidence`
+  (`RUN_PG_STAT_STATEMENTS_HARNESS=1`),
+  `AuditOverheadTests.AuditCapture_Should_RecordEveryPostedMovement_ForOneThousandLines`
+  (`RUN_PERFORMANCE_TESTS=1`),
+  `PostgreSqlReadPlanAnalysisIntegrationTests.ReadOnlyTransaction_ShouldRejectWriteCommandsAndExposeReadOnlyState`
+  and `QuickAnalysis_ShouldReadSmallSyntheticDatasetAndEmitOnlySafeEvidence`
+  (`RUN_POSTGRES_READ_PLAN_ANALYSIS=1`),
+  `TrigramSearchIndexTests.MaterialCodeTrigramIndex_ShouldSupportProductionSearchExpression_WhenExplicitlyAnalyzed`
+  (`RUN_POSTGRES_READ_PLAN_ANALYSIS=1`),
+  `KdfBenchmarkTests.MeasureBoundedKdfVerificationCostAsync`
+  (`RUN_KDF_BENCHMARK=1`),
+  `ApiSoakTestSmokeTests.RunExplicitConfigurableApiSoakSuiteAsync`
+  (`RUN_API_SOAK_SUITE=1`),
+  `ApiLatencyBenchmarkTests.MeasureRepresentativeApiLatency`
+  (`RUN_API_BENCHMARKS=1`),
+  `ApiLoadTestSmokeTests.RunExplicitConfigurableApiLoadSuiteAsync`
+  (`RUN_API_LOAD_SUITE=1`), and
+  `ApiSoakArtifactComparisonSmokeTests.CompareExplicitArtifactPairAsync`
+  (`RUN_API_SOAK_COMPARISON=1` plus two supplied artifact paths). The tests
+  require explicit opt-in because they run benchmarks, synthetic data seeding,
+  DB maintenance/plan analysis or backup/restore operations; they were not part
+  of the ordinary release regression run.
+- Targeted 071/identity read-path PostgreSQL integration group: 7 passed,
+  0 failed. This includes return-eligible unknown/out-of-scope/permission
+  precedence, disposal-eligible empty scope/global permission/outside filter,
+  direct warehouse balance/movement detail scope, employee scope, and audit
+  denial.
+- The 14 reported skipped cases were confirmed with an explicit skip-only
+  filter and TRX: `/tmp/OptInSkipped.trx` (14 skipped, no executed cases).
+- `ArchitectureTests`: 31 passed, 0 failed in that earlier run, including raw-file response
+  metadata for all five CSV routes.
+- OpenAPI snapshot tests: 8 passed, 0 failed.
+- Release build of `CleanArchitectureTemplate.slnx`: succeeded in that earlier
+  run, 0 warnings, 0 errors.
+- `dotnet ef migrations has-pending-model-changes`: no model changes since
+  the last migration.
+- `git diff --check`: clean.
+
+Reproducible commands (run from the backend worktree root):
+
+```text
+dotnet test tests/IntegrationTests/IntegrationTests.csproj --no-restore --verbosity quiet
+dotnet test tests/IntegrationTests/IntegrationTests.csproj --no-restore --filter 'FullyQualifiedName~GetReturnEligibleItems_ShouldConcealUnknownAndOutOfScopeParentsBeforeBusinessErrors|FullyQualifiedName~GetReturnEligibleItems_Should_ReturnActiveAllocations_ForOriginalIssue|FullyQualifiedName~DisposalEligibleAssets_ShouldReturnEmptyForEmptyWarehouseScope_AndRequireGlobalPermission|FullyQualifiedName~UiReadSurfaces_Should_ReturnOnlyScopedAdjustmentsAssetsAndReports|FullyQualifiedName~WarehouseScopedReadPermissions_Should_AuthorizeMatchingReadEndpointsOnly|FullyQualifiedName~WarehouseScopedUser_WithGlobalTreeAndCatalogRead_Should_ReadSharedReferencesOutsideWarehouseScope|FullyQualifiedName~AuditEndpoint_Should_Return403_WhenUserLacksEnterpriseScope' --verbosity quiet
+dotnet test tests/Application.UnitTests/Application.UnitTests.csproj --no-restore --verbosity quiet
+dotnet test tests/ArchitectureTests/ArchitectureTests.csproj --no-restore --verbosity quiet
+dotnet test tests/IntegrationTests/IntegrationTests.csproj --no-restore --filter 'FullyQualifiedName~OpenApiSnapshotTests' --verbosity quiet
+dotnet build CleanArchitectureTemplate.slnx --configuration Release --no-restore --verbosity quiet
+ConnectionStrings__Database='Host=127.0.0.1;Database=migration_design_only;Username=migration_design_only;Password=migration_design_only' dotnet ef migrations has-pending-model-changes --project src/Infrastructure/Infrastructure.csproj --startup-project src/Web.Api/Web.Api.csproj --no-build
+git diff --check
+```
+
+The skip-only report used this exact invocation; its output artifact is
+`/tmp/OptInSkipped.trx`. Skip names and opt-in gates above are from that
+test-run output/TRX, not inferred from aggregate counts:
+
+```text
+dotnet test tests/IntegrationTests/IntegrationTests.csproj --no-build --filter 'FullyQualifiedName~BackupRestoreRehearsalSafetyTests.BackupRestoreRehearsal_ShouldExecuteOnlyWhenExplicitlyOptedInAgainstFreshTestcontainers|FullyQualifiedName~WriteScaleBenchmarkTests.MeasureBoundedDocumentPostingScaleAsync|FullyQualifiedName~SyntheticDatasetSeederTests.SeedSmallAsync_Should_CoalesceConcurrentCallsAndCreateValidIdempotentSmallDataset|FullyQualifiedName~PostgreSqlMaintenanceHarnessIntegrationTests.QuickHarness_ReviewsCatalogAndWritesOnlyRedactedEvidence|FullyQualifiedName~PgStatStatementsHarnessIntegrationTests.QuickHarness_CollectsCurrentMetricsAndWritesOnlyRedactedEvidence|FullyQualifiedName~AuditOverheadTests.AuditCapture_Should_RecordEveryPostedMovement_ForOneThousandLines|FullyQualifiedName~PostgreSqlReadPlanAnalysisIntegrationTests.ReadOnlyTransaction_ShouldRejectWriteCommandsAndExposeReadOnlyState|FullyQualifiedName~PostgreSqlReadPlanAnalysisIntegrationTests.QuickAnalysis_ShouldReadSmallSyntheticDatasetAndEmitOnlySafeEvidence|FullyQualifiedName~TrigramSearchIndexTests.MaterialCodeTrigramIndex_ShouldSupportProductionSearchExpression_WhenExplicitlyAnalyzed|FullyQualifiedName~KdfBenchmarkTests.MeasureBoundedKdfVerificationCostAsync|FullyQualifiedName~ApiSoakTestSmokeTests.RunExplicitConfigurableApiSoakSuiteAsync|FullyQualifiedName~ApiLatencyBenchmarkTests.MeasureRepresentativeApiLatency|FullyQualifiedName~ApiLoadTestSmokeTests.RunExplicitConfigurableApiLoadSuiteAsync|FullyQualifiedName~ApiSoakArtifactComparisonSmokeTests.CompareExplicitArtifactPairAsync' --logger 'trx;LogFileName=OptInSkipped.trx' --results-directory /tmp --verbosity normal
+```
+
+The worktree was `fix/backend-resolutions-066-073` at
+`/home/mutassem/Desktop/Projects_Tareq/clean-architecture.worktrees/backend-resolutions-066-073`.
+Review artifacts are `docs/decision-071-read-policy-matrix.txt`,
+`docs/decision-071-get-route-inventory.tsv`,
+`docs/phase2-governorate-and-stock-capability-preparation.txt`,
+`scripts/phase2-governorate-and-stock-capability-audit.sql`, and this handoff
+at `docs/backend-resolution-066-073-handoff.txt`.
+
+One initial full IntegrationTests run had a single timeout because the
+two-host security workload still expected 403 for an inaccessible warehouse
+GET after decision-067/071 changed it to 404. Its GET expectation was updated
+to the approved concealment policy; write-denial expectations remain 403. The
+isolated test and full rerun passed. The architecture suite also initially
+identified that CSV downloads need typed raw-Stream success metadata; that was
+added and the suite then passed.
+
+Before deployment: apply generated migrations using the approved deployment
+process; confirm trusted proxy settings and persistent shared DB availability;
+coordinate optional-to-required Idempotency-Key rollout separately; and close
+remaining 071 audit/owner questions. The receipt → transfer → source-read
+PostgreSQL regression is implemented and passed in the focused integration run.
+
+`CanHoldStock` remains an API/database compatibility field. Runtime eligibility
+guards still behind `WarehouseCapabilityMigration:UseOperationCapabilities`
+(default `false`) are:
+
+- Draft creation, document policy, count planning, and warehouse material
+  setting create/status: `WarehouseDocumentDraftFactory`,
+  `GetWarehouseDocumentPolicyQueryHandler`, `PlanInventoryCountCommandHandler`,
+  `CreateWarehouseMaterialSettingCommandHandler`, and
+  `SetWarehouseMaterialSettingStatusCommandHandler` retain legacy checks when
+  the option is false.
+- Transfer destination checks remain in `UpsertTransferInfoCommandHandler`,
+  `TransferSubmissionValidator`, and `TransferPostingStrategy`; source/dest
+  operation checks retain the Transfer + Receiving source and Transfer
+  destination matrix.
+- `CapabilityCheckService` retains its legacy `CanHoldStock` check in
+  compatibility mode. The capability-mode preflight is read-only and fails
+  startup for active legacy-disabled warehouses with active operation grants;
+  the status handler separately blocks reactivation of inactive legacy-disabled
+  warehouses with active grants. Review
+  `scripts/phase2-governorate-and-stock-capability-audit.sql` query 3a before
+  enabling; no real records are changed or silently activated here.
+
+Idempotency rollout gate: `WarehouseDocuments:Idempotency:RequireKey` defaults
+to false for consumer compatibility. Enable only after frontend/API consumers
+send a valid nonempty GUID `Idempotency-Key` on every create request; missing
+keys then return HTTP 400 with `WAREHOUSE_DOCUMENTS_IDEMPOTENCY_KEY_REQUIRED`.
+Replays/conflicts are scoped to the authenticated actor and request body for
+24 hours. The frontend handoff lists the required header and nullable
+historical fields; no frontend code was changed.
+
+Site create/update already accepts `governorateCode` (nullable, normalized and
+validated); authorized employees/API clients can supply the genuine approved
+code through those existing endpoints. No governorate values or count-abort
+attribution are fabricated or backfilled here.
+
+Prior verification (before the 2026-10-30 reactivation guard): artifacts are under
+`/tmp/backend-resolution-final-gnxt9c`. Release solution build: 0 warnings,
+0 errors. Full Application.UnitTests: 906 passed. ArchitectureTests: 31
+passed. Full IntegrationTests (before the final compatibility-gate-only
+adjustment): 868 passed, 14 configured opt-in skips, 0 failed. After that
+final source adjustment, both focused MaterialDomain count regressions passed
+(capability mode rechecks explicit Count/active state; compatibility mode with
+empty membership reaches the existing `SnapshotEmpty` rule without the new
+explicit-domain check). EF reported no pending model changes and `git diff
+--check` was clean. Do not treat the full integration aggregate as a rerun
+after the final one-line gate; the affected PostgreSQL tests were rerun against
+the source before the reactivation guard.
+
+2026-10-30 reactivation-guard verification: Release solution build passed with
+0 warnings/errors; full Application.UnitTests 906 passed; ArchitectureTests 31
+passed. Focused IntegrationTests covering capability preflight/status
+transitions, inventory-count capability start, and the OpenAPI snapshot passed
+27/27. The final full IntegrationTests run on the guard binary passed 870, had
+14 configured skips, 0 failures (884 total, 11m17s). All database tests used
+isolated Testcontainers. TRX and console log:
+`/tmp/backend-resolution-finalguard-9wwccj/IntegrationTests-finalguard.trx`
+and `/tmp/backend-resolution-finalguard-9wwccj/IntegrationTests-finalguard.log`.
+`git diff --check` is clean; no EF model change or migration was introduced by
+this fix.

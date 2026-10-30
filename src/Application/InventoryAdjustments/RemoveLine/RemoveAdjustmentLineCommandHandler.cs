@@ -19,6 +19,12 @@ internal sealed class RemoveAdjustmentLineCommandHandler(
 {
     public async Task<Result> Handle(RemoveAdjustmentLineCommand command, CancellationToken cancellationToken)
     {
+        if (!await AdjustmentWriteAuthorization.HasEditAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
+        {
+            return Result.Failure(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments.SingleOrDefaultAsync(
             item => item.Id == command.DocumentId, cancellationToken);
         if (document is null)
@@ -27,10 +33,10 @@ internal sealed class RemoveAdjustmentLineCommandHandler(
         }
 
         // Same manager-only gate as the create/update-draft paths (D-ADJ-01).
-        if (!await AdjustmentWriteAuthorization.CanEditAsync(
-            scopeAuthorizationService, userContext.UserId, document.WarehouseId, cancellationToken))
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
-            return Result.Failure(WarehouseDocumentErrors.Forbidden);
+            return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
         Result guard = await AdjustmentLineMutationGuard.ValidateAsync(

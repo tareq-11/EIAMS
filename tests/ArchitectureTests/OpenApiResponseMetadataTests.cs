@@ -16,7 +16,12 @@ public sealed class OpenApiResponseMetadataTests : BaseTest
     }
     private static readonly HashSet<string> RawResponseAllowlist =
     [
-        "Web.Api.Controllers.DocumentAttachments.GetDocumentAttachmentContentController.Handle"
+        "Web.Api.Controllers.DocumentAttachments.GetDocumentAttachmentContentController.Handle",
+        "Web.Api.Controllers.StockMovements.ExportStockMovementsCsvController.Handle",
+        "Web.Api.Controllers.Reports.ExportAssetsReportCsvController.Handle",
+        "Web.Api.Controllers.Reports.ExportCountAdjustmentsReportCsvController.Handle",
+        "Web.Api.Controllers.Reports.ExportDocumentsReportCsvController.Handle",
+        "Web.Api.Controllers.Reports.ExportInventoryReportCsvController.Handle"
     ];
 
     [Fact]

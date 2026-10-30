@@ -37,7 +37,7 @@ internal sealed class GetWarehouseMaterialSettingsQueryHandler(
         if (!authorized)
         {
             return Result.Failure<PagedResult<WarehouseMaterialSettingResponse>>(
-                WarehouseMaterialSettingErrors.Forbidden);
+                WarehouseErrors.NotFound(query.WarehouseId));
         }
 
         PagedResult<WarehouseMaterialSettingResponse> settings = await (

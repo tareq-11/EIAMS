@@ -65,7 +65,8 @@ internal sealed class GetDocumentAttachmentsQueryHandler(
                 item.ArchivedBy,
                 item.ReplacesAttachmentId,
                 context.DocumentAttachments
-                    .Where(replacement => replacement.ReplacesAttachmentId == item.Id)
+                    .Where(replacement => replacement.DocumentId == query.DocumentId &&
+                                          replacement.ReplacesAttachmentId == item.Id)
                     .Select(replacement => (Guid?)replacement.Id)
                     .SingleOrDefault()))
             .ToListAsync(cancellationToken);

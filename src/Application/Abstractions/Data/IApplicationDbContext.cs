@@ -47,6 +47,7 @@ namespace Application.Abstractions.Data;
 public interface IApplicationDbContext
 {
     DbSet<User> Users { get; }
+    DbSet<LoginFailureCounter> LoginFailureCounters { get; }
     DbSet<RefreshToken> RefreshTokens { get; }
     DbSet<IdempotencyRecord> IdempotencyRecords { get; }
     DbSet<Organization> Organizations { get; }

@@ -54,6 +54,8 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options)
 {
     public DbSet<User> Users { get; set; }
 
+    public DbSet<LoginFailureCounter> LoginFailureCounters { get; set; }
+
     public DbSet<RefreshToken> RefreshTokens { get; set; }
 
     public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; }
@@ -256,5 +258,6 @@ public sealed class TestDbContext(DbContextOptions<TestDbContext> options)
         modelBuilder.Entity<AuditLog>().HasKey(auditLog => auditLog.Id);
         modelBuilder.Entity<AuditLogEntry>().HasKey(entry => entry.Id);
         modelBuilder.Entity<IdempotencyRecord>().HasKey(record => record.Key);
+        modelBuilder.Entity<LoginFailureCounter>().HasKey(counter => counter.PairKey);
     }
 }

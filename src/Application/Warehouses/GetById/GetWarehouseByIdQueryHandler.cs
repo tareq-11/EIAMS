@@ -61,7 +61,7 @@ internal sealed class GetWarehouseByIdQueryHandler(
 
         if (!authorized)
         {
-            return Result.Failure<WarehouseResponse>(WarehouseErrors.Forbidden);
+            return Result.Failure<WarehouseResponse>(WarehouseErrors.NotFound(query.WarehouseId));
         }
 
         return warehouse;
