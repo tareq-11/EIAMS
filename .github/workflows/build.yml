@@ -16,7 +16,7 @@ on:
       - main
 
 env:
-  DOTNET_VERSION: "10.0.107"
+  DOTNET_VERSION: "10.0.403"
 
 jobs:
   fast-pr:
@@ -29,6 +29,8 @@ jobs:
           persist-credentials: false
       - name: Validate CI workflow contract
         run: scripts/validate-ci-workflow.sh
+      - name: Validate operational security defaults
+        run: bash scripts/validate-operational-security.sh
       - name: Scan repository history for secrets
         uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
         env:

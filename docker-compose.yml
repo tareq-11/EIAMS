@@ -9,7 +9,7 @@ services:
       - 5000:8080
       - 5001:8081
     environment:
-      - ConnectionStrings__Database=Host=postgres;Port=5432;Database=${POSTGRES_DB:-clean-architecture-template};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres};Include Error Detail=true
+      - ConnectionStrings__Database=Host=postgres;Port=5432;Database=${POSTGRES_DB:-clean-architecture-template};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env};Include Error Detail=false
 
   postgres:
     image: postgres:17
@@ -17,16 +17,17 @@ services:
     environment:
       - POSTGRES_DB=${POSTGRES_DB:-clean-architecture-template}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - ./.containers/db:/var/lib/postgresql/data
     ports:
-      - 5432:5432
+      - "${POSTGRES_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_HOST_PORT:-5432}:5432"
 
   seq:
-    image: datalust/seq:2024.3
+    image: datalust/seq:2026.1.17526
     container_name: seq
     environment:
       - ACCEPT_EULA=Y
+      - SEQ_FIRSTRUN_ADMINPASSWORDHASH=${SEQ_ADMIN_PASSWORD_HASH:?Set SEQ_ADMIN_PASSWORD_HASH in .env}
     ports:
-      - 8081:80
+      - "${SEQ_BIND_ADDRESS:-127.0.0.1}:${SEQ_HOST_PORT:-8081}:80"

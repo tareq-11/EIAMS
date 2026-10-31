@@ -191,6 +191,97 @@ public sealed class AuthorizationCacheIntegrationTests
         hasReplacementWarehouseScope.ShouldBeTrue();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AssignmentAndPermissions_ShouldRemainOneSnapshotWithinRequest_AndRefreshNextRequest(
+        bool prewarmSharedCache)
+    {
+        var originalWarehouseId = Guid.NewGuid();
+        var replacementWarehouseId = Guid.NewGuid();
+        (Guid userId, Guid originalRoleId, Guid replacementRoleId) =
+            await CreateUserWithReplacementRolesAsync(originalWarehouseId);
+
+        if (prewarmSharedCache)
+        {
+            await using AsyncServiceScope warmupScope = factory.Services.CreateAsyncScope();
+            IEffectivePermissionService warmupPermissions = warmupScope.ServiceProvider
+                .GetRequiredService<IEffectivePermissionService>();
+            (await warmupPermissions.HasPermissionAsync(
+                userId, PermissionCodes.WarehouseDocuments.Create, CancellationToken.None)).ShouldBeTrue();
+        }
+
+        await using (AsyncServiceScope requestScope = factory.Services.CreateAsyncScope())
+        {
+            IEffectivePermissionService permissions = requestScope.ServiceProvider
+                .GetRequiredService<IEffectivePermissionService>();
+            IScopeAuthorizationService authorization = requestScope.ServiceProvider
+                .GetRequiredService<IScopeAuthorizationService>();
+
+            // Match middleware order: permission policy resolves first, then the handler performs
+            // assignment/scope checks through the same scoped authorization-service instance.
+            (await permissions.HasPermissionAsync(
+                userId, PermissionCodes.WarehouseDocuments.Create, CancellationToken.None)).ShouldBeTrue();
+            (await permissions.HasPermissionAsync(
+                userId, PermissionCodes.WarehouseDocuments.Edit, CancellationToken.None)).ShouldBeTrue();
+            (await authorization.GetUserAssignmentAsync(userId, CancellationToken.None))!.RoleId
+                .ShouldBe(originalRoleId);
+
+            await ReplaceAssignmentAsync(userId, replacementRoleId, replacementWarehouseId);
+
+            // A single request may finish on its already-established snapshot, but must not
+            // combine role A's create grant with role B's warehouse scope.
+            (await authorization.CanAccessWarehouseAsync(
+                userId, originalWarehouseId, CancellationToken.None)).ShouldBeTrue();
+            (await authorization.CanAccessWarehouseAsync(
+                userId, replacementWarehouseId, CancellationToken.None)).ShouldBeFalse();
+            // Separate checks must also stay on the pinned role-A snapshot: HasPermissionAsync
+            // remains true above, while role B's warehouse is not in this request's scope.
+            (await authorization.HasPermissionInScopeAsync(
+                userId,
+                PermissionCodes.WarehouseDocuments.Create,
+                ScopeType.Warehouse,
+                replacementWarehouseId,
+                CancellationToken.None)).ShouldBeFalse();
+            (await authorization.HasPermissionInScopeAsync(
+                userId,
+                PermissionCodes.WarehouseDocuments.Create,
+                ScopeType.Warehouse,
+                originalWarehouseId,
+                CancellationToken.None)).ShouldBeTrue();
+            (await authorization.HasPermissionInScopeAsync(
+                userId,
+                PermissionCodes.WarehouseDocuments.Edit,
+                ScopeType.Warehouse,
+                replacementWarehouseId,
+                CancellationToken.None)).ShouldBeFalse();
+        }
+
+        await using (AsyncServiceScope nextRequest = factory.Services.CreateAsyncScope())
+        {
+            IScopeAuthorizationService authorization = nextRequest.ServiceProvider
+                .GetRequiredService<IScopeAuthorizationService>();
+            (await authorization.HasPermissionAsync(
+                userId, PermissionCodes.WarehouseDocuments.Create, CancellationToken.None)).ShouldBeFalse();
+            (await authorization.HasPermissionInScopeAsync(
+                userId,
+                PermissionCodes.Warehouses.View,
+                ScopeType.Warehouse,
+                replacementWarehouseId,
+                CancellationToken.None)).ShouldBeTrue();
+            (await authorization.CanAccessWarehouseAsync(
+                userId, replacementWarehouseId, CancellationToken.None)).ShouldBeTrue();
+            (await authorization.CanAccessWarehouseAsync(
+                userId, originalWarehouseId, CancellationToken.None)).ShouldBeFalse();
+            (await authorization.HasPermissionInScopeAsync(
+                userId,
+                PermissionCodes.WarehouseDocuments.Create,
+                ScopeType.Warehouse,
+                originalWarehouseId,
+                CancellationToken.None)).ShouldBeFalse();
+        }
+    }
+
     [Fact]
     public async Task CachedAuthorization_ShouldRemainIsolatedBetweenUsers()
     {
@@ -265,17 +356,17 @@ public sealed class AuthorizationCacheIntegrationTests
         measurements.Any(item =>
             item.InstrumentName == "authorization.cache.misses" &&
             item.Value == 1 &&
-            item.KeyType == "user_grants" &&
+            item.KeyType == "user_snapshot" &&
             item.TagCount == 1).ShouldBeTrue();
         measurements.Any(item =>
             item.InstrumentName == "authorization.cache.factory_executions" &&
             item.Value == 1 &&
-            item.KeyType == "user_grants" &&
+            item.KeyType == "user_snapshot" &&
             item.TagCount == 1).ShouldBeTrue();
         measurements.Any(item =>
             item.InstrumentName == "authorization.cache.hits" &&
             item.Value == 1 &&
-            item.KeyType == "user_grants" &&
+            item.KeyType == "user_snapshot" &&
             item.TagCount == 1).ShouldBeTrue();
     }
 
@@ -333,6 +424,37 @@ public sealed class AuthorizationCacheIntegrationTests
         return (userId, roleId);
     }
 
+    private async Task<(Guid UserId, Guid OriginalRoleId, Guid ReplacementRoleId)> CreateUserWithReplacementRolesAsync(
+        Guid originalWarehouseId)
+    {
+        var userId = Guid.NewGuid();
+        var originalRoleId = Guid.NewGuid();
+        var replacementRoleId = Guid.NewGuid();
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        context.AddRange(
+            User.Create(userId, $"authorization-{userId:N}@example.com", "Authorization", "User", "hash"),
+            Role.Create(originalRoleId, $"Authorization role {originalRoleId:N}", "دور اختباري", null),
+            Role.Create(replacementRoleId, $"Authorization role {replacementRoleId:N}", "دور اختباري", null),
+            RoleAllowedScopeType.Create(originalRoleId, ScopeType.Warehouse),
+            RoleAllowedScopeType.Create(replacementRoleId, ScopeType.Warehouse),
+            RolePermission.Create(originalRoleId, WellKnownDottedPermissions.DocumentCreateId),
+            RolePermission.Create(originalRoleId, WellKnownDottedPermissions.DocumentUpdateId),
+            RolePermission.Create(replacementRoleId, WellKnownDottedPermissions.WarehouseViewId),
+            UserRoleScope.Create(Guid.NewGuid(), userId, originalRoleId, ScopeType.Warehouse, originalWarehouseId));
+        await context.SaveChangesAsync();
+        return (userId, originalRoleId, replacementRoleId);
+    }
+
+    private async Task ReplaceAssignmentAsync(Guid userId, Guid roleId, Guid warehouseId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        UserRoleScope assignment = await context.UserRoleScopes.SingleAsync(item => item.UserId == userId);
+        assignment.ReplaceAssignment(roleId, ScopeType.Warehouse, warehouseId);
+        await context.SaveChangesAsync();
+    }
+
     private async Task<Guid> CreateUserAsync()
     {
         var userId = Guid.NewGuid();
@@ -357,6 +479,7 @@ public sealed class AuthorizationCacheIntegrationTests
     {
         PermissionCodes.Organizations.Manage => WellKnownDottedPermissions.OrganizationManageId,
         PermissionCodes.Warehouses.View => WellKnownDottedPermissions.WarehouseViewId,
+        PermissionCodes.WarehouseDocuments.Create => WellKnownDottedPermissions.DocumentCreateId,
         _ => throw new ArgumentOutOfRangeException(nameof(permission), permission, null)
     };
 
