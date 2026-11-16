@@ -77,7 +77,7 @@ internal static class ApiResults
                 ApiRequestContext.GetRequestId(context),
                 DateTime.UtcNow));
 
-    private static string NormalizeErrorCode(string code)
+    internal static string NormalizeErrorCode(string code)
     {
         var builder = new StringBuilder(code.Length + 8);
 

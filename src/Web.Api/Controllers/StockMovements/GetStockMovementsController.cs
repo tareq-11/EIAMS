@@ -18,8 +18,8 @@ public sealed record GetStockMovementsRequest(
     DateTimeOffset? FromUtc,
     DateTimeOffset? ToUtc,
     string? Search,
-    string? SortBy,
-    string? SortDirection);
+    StockMovementSortField? SortBy,
+    SortDirection? SortDirection);
 
 [ApiController]
 [Route("inventory/movements")]
@@ -38,19 +38,6 @@ public sealed class GetStockMovementsController(
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {
-        var sortBy = SortValue<StockMovementSortField>.FromQuery(request.SortBy);
-        var sortDirection = SortValue<SortDirection>.FromQuery(request.SortDirection);
-
-        if (sortBy.IsMalformed)
-        {
-            return CustomResults.Problem(UnsupportedSortValue(nameof(request.SortBy)), HttpContext);
-        }
-
-        if (sortDirection.IsMalformed)
-        {
-            return CustomResults.Problem(UnsupportedSortValue(nameof(request.SortDirection)), HttpContext);
-        }
-
         var query = new GetStockMovementsQuery(
             request.WarehouseId,
             request.MaterialId,
@@ -61,17 +48,11 @@ public sealed class GetStockMovementsController(
             request.Search,
             pagination.Page,
             pagination.PageSize,
-            sortBy.Value,
-            sortDirection.Value);
+            request.SortBy,
+            request.SortDirection);
 
         Result<PagedResult<StockMovementResponse>> result = await handler.Handle(query, cancellationToken);
 
         return result.ToPaginatedApiResponse(HttpContext);
     }
-
-    private static Result UnsupportedSortValue(string parameter) =>
-        Result.Failure(new ValidationError(
-        [
-            Error.Problem(parameter, $"{parameter} is not a supported contract value.")
-        ]));
 }
