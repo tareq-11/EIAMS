@@ -21,6 +21,12 @@ internal sealed class GetInventoryCountsQueryHandler(
         GetInventoryCountsQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<InventoryCountResponse>>(InventoryCountErrors.Forbidden);
+        }
+
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId,
             PermissionCodes.InventoryCounts.View,
@@ -29,17 +35,10 @@ internal sealed class GetInventoryCountsQueryHandler(
         IQueryable<InventoryCount> counts = context.InventoryCounts.AsNoTracking();
         if (query.WarehouseId is { } warehouseId)
         {
-            // With an explicit warehouseId the existing scoped behaviour is unchanged: callers
-            // outside that warehouse's view scope get existence masking (404).
-            bool authorized = access.HasEnterpriseAccess || access.WarehouseIds.Contains(warehouseId);
-            if (!authorized || !await context.Warehouses.AsNoTracking()
-                    .AnyAsync(item => item.Id == warehouseId, cancellationToken))
-            {
-                return Result.Failure<PagedResult<InventoryCountResponse>>(
-                    WarehouseErrors.NotFound(warehouseId));
-            }
-
-            counts = counts.Where(item => item.WarehouseId == warehouseId);
+            // An explicit warehouse narrows the list but does not change list semantics: an
+            // unknown or inaccessible warehouse produces an empty, scope-filtered result.
+            counts = counts.Where(item => item.WarehouseId == warehouseId &&
+                (access.HasEnterpriseAccess || access.WarehouseIds.Contains(item.WarehouseId)));
         }
         else
         {

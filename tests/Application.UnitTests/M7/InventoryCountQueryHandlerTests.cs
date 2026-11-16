@@ -38,6 +38,8 @@ public sealed class InventoryCountQueryHandlerTests : BaseHandlerTest
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(userId);
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(userId, PermissionCodes.InventoryCounts.View, Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 userId, PermissionCodes.InventoryCounts.View, ScopeType.Warehouse,
                 warehouseId, Arg.Any<CancellationToken>())

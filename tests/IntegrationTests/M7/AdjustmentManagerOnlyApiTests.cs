@@ -11,6 +11,7 @@ using Domain.MaterialDomains;
 using Domain.MaterialFamilies;
 using Domain.Materials;
 using Domain.Organizations;
+using Domain.Permissions;
 using Domain.Roles;
 using Domain.Sites;
 using Domain.UnitsOfMeasure;
@@ -54,6 +55,38 @@ public sealed class AdjustmentManagerOnlyApiTests : BaseIntegrationTest
         await AssignAsync(keeperId, WellKnownRoles.WarehouseKeeperId, seed.WarehouseId);
         Authenticate(tokens.AccessToken);
 
+        // The generic document routes must not bypass the specialized adjustment guard.
+        HttpResponseMessage genericDocumentAdjustment = await HttpClient.PostAsJsonAsync("warehouse-documents", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Adjustment"
+        });
+        genericDocumentAdjustment.StatusCode.ShouldBe(HttpStatusCode.Forbidden,
+            await genericDocumentAdjustment.Content.ReadAsStringAsync());
+
+        HttpResponseMessage completeDraftAdjustment = await HttpClient.PostAsJsonAsync(
+            "warehouse-documents/complete-draft", new
+            {
+                warehouseId = seed.WarehouseId,
+                documentType = "Adjustment",
+                lines = new[]
+                {
+                    new { materialId = seed.MaterialId, difference = 1m, unitId = seed.UnitOfMeasureId }
+                },
+                adjustmentInfo = new { adjustmentKind = "DirectCorrection", reason = "Keeper attempt" }
+            });
+        completeDraftAdjustment.StatusCode.ShouldBe(HttpStatusCode.Forbidden,
+            await completeDraftAdjustment.Content.ReadAsStringAsync());
+        (await CountAdjustmentDocumentsAsync(seed.WarehouseId)).ShouldBe(0);
+
+        // Ordinary document creation remains available to the keeper without document.post.
+        HttpResponseMessage receiving = await HttpClient.PostAsJsonAsync("warehouse-documents", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Receiving"
+        });
+        receiving.StatusCode.ShouldBe(HttpStatusCode.Created, await receiving.Content.ReadAsStringAsync());
+
         HttpResponseMessage generic = await HttpClient.PostAsJsonAsync("adjustments", new
         {
             warehouseId = seed.WarehouseId,
@@ -74,13 +107,13 @@ public sealed class AdjustmentManagerOnlyApiTests : BaseIntegrationTest
         disposal.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await disposal.Content.ReadAsStringAsync());
         (await ReadErrorCodeAsync(disposal)).ShouldBe(ForbiddenErrorCode);
 
-        // A closed count exists, but the from-count path stays concealed (existing behaviour):
-        // without document.post the caller gets the count NotFound answer, not a 201.
+        // The caller has document.create but lacks the globally required document.post;
+        // operation permission takes precedence over the count resource lookup.
         Guid countId = await SeedClosedCountAsync(seed);
         HttpResponseMessage fromCount = await HttpClient.PostAsync(
             $"inventory-counts/{countId}/adjustment", content: null);
-        fromCount.StatusCode.ShouldBe(HttpStatusCode.NotFound, await fromCount.Content.ReadAsStringAsync());
-        (await ReadErrorCodeAsync(fromCount)).ShouldBe(CountNotFoundErrorCode);
+        fromCount.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await fromCount.Content.ReadAsStringAsync());
+        (await ReadErrorCodeAsync(fromCount)).ShouldBe(ForbiddenErrorCode);
 
         WarehouseDocument draft = await SeedDraftAdjustmentAsync(seed);
 
@@ -90,6 +123,229 @@ public sealed class AdjustmentManagerOnlyApiTests : BaseIntegrationTest
 
         HttpResponseMessage detail = await HttpClient.GetAsync($"adjustments/{draft.Id}");
         detail.StatusCode.ShouldBe(HttpStatusCode.OK, await detail.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task PostOnlyRole_ShouldNotCreateAdjustmentThroughGenericRoutes()
+    {
+        SeedData seed = await SeedAsync();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        Guid roleId = await CreatePostOnlyRoleAndAssignAsync(userId, seed.WarehouseId);
+        roleId.ShouldNotBe(Guid.Empty);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage generic = await HttpClient.PostAsJsonAsync("warehouse-documents", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Adjustment"
+        });
+        generic.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await generic.Content.ReadAsStringAsync());
+
+        HttpResponseMessage complete = await HttpClient.PostAsJsonAsync("warehouse-documents/complete-draft", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Adjustment",
+            lines = new[] { new { materialId = seed.MaterialId, difference = 1m, unitId = seed.UnitOfMeasureId } },
+            adjustmentInfo = new { adjustmentKind = "DirectCorrection", reason = "Post-only attempt" }
+        });
+        complete.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await complete.Content.ReadAsStringAsync());
+        HttpResponseMessage missingCount = await HttpClient.PostAsync(
+            $"inventory-counts/{Guid.NewGuid()}/adjustment", content: null);
+        missingCount.StatusCode.ShouldBe(HttpStatusCode.Forbidden,
+            await missingCount.Content.ReadAsStringAsync());
+        (await CountAdjustmentDocumentsAsync(seed.WarehouseId)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ManagerWithGlobalPermissionsButOutsideWarehouse_ShouldGetResourceNotFound()
+    {
+        SeedData seed = await SeedAsync();
+        Guid otherWarehouseId = await CreateSecondaryWarehouseAsync(seed.WarehouseId);
+        (Guid managerId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await AssignAsync(managerId, WellKnownRoles.WarehouseManagerId, otherWarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage generic = await HttpClient.PostAsJsonAsync("warehouse-documents", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Adjustment"
+        });
+        generic.StatusCode.ShouldBe(HttpStatusCode.NotFound, await generic.Content.ReadAsStringAsync());
+        (await ReadErrorCodeAsync(generic)).ShouldBe("WAREHOUSES_NOT_FOUND");
+        var missingWarehouseId = Guid.NewGuid();
+        HttpResponseMessage missingWarehouse = await HttpClient.PostAsJsonAsync("warehouse-documents", new
+        {
+            warehouseId = missingWarehouseId,
+            documentType = "Adjustment"
+        });
+        missingWarehouse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await ReadErrorCodeAsync(missingWarehouse)).ShouldBe("WAREHOUSES_NOT_FOUND");
+        using var outOfScopeBody = JsonDocument.Parse(await generic.Content.ReadAsStringAsync());
+        using var missingWarehouseBody = JsonDocument.Parse(await missingWarehouse.Content.ReadAsStringAsync());
+        JsonElement outOfScopeError = outOfScopeBody.RootElement.GetProperty("error");
+        JsonElement missingWarehouseError = missingWarehouseBody.RootElement.GetProperty("error");
+        outOfScopeError.EnumerateObject().Select(property => property.Name).Order().ToArray()
+            .ShouldBe(missingWarehouseError.EnumerateObject().Select(property => property.Name).Order().ToArray());
+        outOfScopeError.GetProperty("message").GetString()!.Replace(seed.WarehouseId.ToString(), "{warehouseId}")
+            .ShouldBe(missingWarehouseError.GetProperty("message").GetString()!
+                .Replace(missingWarehouseId.ToString(), "{warehouseId}"));
+
+        HttpResponseMessage specialized = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "DirectCorrection",
+            reason = "Out-of-scope attempt",
+            lines = Array.Empty<object>(),
+            rowVersion = 1
+        });
+        specialized.StatusCode.ShouldBe(HttpStatusCode.NotFound,
+            await specialized.Content.ReadAsStringAsync());
+        (await ReadErrorCodeAsync(specialized)).ShouldBe("WAREHOUSES_NOT_FOUND");
+
+        Guid countId = await SeedClosedCountAsync(seed);
+        HttpResponseMessage fromCount = await HttpClient.PostAsync(
+            $"inventory-counts/{countId}/adjustment", content: null);
+        HttpResponseMessage missingCount = await HttpClient.PostAsync(
+            $"inventory-counts/{Guid.NewGuid()}/adjustment", content: null);
+        fromCount.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        missingCount.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        (await ReadErrorCodeAsync(fromCount)).ShouldBe(CountNotFoundErrorCode);
+        (await ReadErrorCodeAsync(missingCount)).ShouldBe(CountNotFoundErrorCode);
+
+        using var existingBody = JsonDocument.Parse(await fromCount.Content.ReadAsStringAsync());
+        using var unknownBody = JsonDocument.Parse(await missingCount.Content.ReadAsStringAsync());
+        JsonElement existingError = existingBody.RootElement.GetProperty("error");
+        JsonElement unknownError = unknownBody.RootElement.GetProperty("error");
+        existingError.EnumerateObject().Select(property => property.Name).Order().ToArray()
+            .ShouldBe(unknownError.EnumerateObject().Select(property => property.Name).Order().ToArray());
+        existingError.GetProperty("message").GetString()
+            .ShouldBe(unknownError.GetProperty("message").GetString());
+
+        (await CountAdjustmentDocumentsAsync(seed.WarehouseId)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task GenericCreate_ShouldReplaySameResource_AndRejectChangedBodyOrActor()
+    {
+        SeedData seed = await SeedAsync();
+        (Guid managerId, AccessTokens managerTokens) = await RegisterAndLoginAsync();
+        await AssignAsync(managerId, WellKnownRoles.WarehouseManagerId, seed.WarehouseId);
+        Authenticate(managerTokens.AccessToken);
+        var key = Guid.NewGuid();
+
+        using HttpResponseMessage first = await PostWarehouseDocumentAsync(
+            seed.WarehouseId, "Receiving", key);
+        using HttpResponseMessage replay = await PostWarehouseDocumentAsync(
+            seed.WarehouseId, "Receiving", key);
+        first.StatusCode.ShouldBe(HttpStatusCode.Created, await first.Content.ReadAsStringAsync());
+        replay.StatusCode.ShouldBe(HttpStatusCode.Created, await replay.Content.ReadAsStringAsync());
+        Guid firstId = await ReadCreatedIdAsync(first);
+        (await ReadCreatedIdAsync(replay)).ShouldBe(firstId);
+        replay.Headers.Location.ShouldBe(first.Headers.Location);
+
+        using HttpResponseMessage differentOperation = await PostCompleteDraftWithKeyAsync(
+            seed, key);
+        differentOperation.StatusCode.ShouldBe(HttpStatusCode.Conflict,
+            await differentOperation.Content.ReadAsStringAsync());
+        (await ReadErrorCodeAsync(differentOperation)).ShouldBe("IDEMPOTENCY_KEY_REUSED");
+
+        using HttpResponseMessage changedBody = await PostWarehouseDocumentAsync(
+            seed.WarehouseId, "Transfer", key);
+        changedBody.StatusCode.ShouldBe(HttpStatusCode.Conflict,
+            await changedBody.Content.ReadAsStringAsync());
+        (await ReadErrorCodeAsync(changedBody)).ShouldBe("IDEMPOTENCY_KEY_REUSED");
+
+        (Guid otherManagerId, AccessTokens otherManagerTokens) = await RegisterAndLoginAsync();
+        await AssignAsync(otherManagerId, WellKnownRoles.WarehouseManagerId, seed.WarehouseId);
+        Authenticate(otherManagerTokens.AccessToken);
+        using HttpResponseMessage otherActor = await PostWarehouseDocumentAsync(
+            seed.WarehouseId, "Receiving", key);
+        otherActor.StatusCode.ShouldBe(HttpStatusCode.Conflict,
+            await otherActor.Content.ReadAsStringAsync());
+        (await ReadErrorCodeAsync(otherActor)).ShouldBe("IDEMPOTENCY_KEY_REUSED");
+
+        await CreatePostOnlyRoleAndAssignAsync(managerId, seed.WarehouseId);
+        Authenticate(managerTokens.AccessToken);
+        using HttpResponseMessage afterPermissionRevoked = await PostWarehouseDocumentAsync(
+            seed.WarehouseId, "Receiving", key);
+        afterPermissionRevoked.StatusCode.ShouldBe(HttpStatusCode.Forbidden,
+            await afterPermissionRevoked.Content.ReadAsStringAsync());
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.WarehouseDocuments.CountAsync(document => document.Id == firstId)).ShouldBe(1);
+        (await context.IdempotencyRecords.CountAsync(record => record.Key == key)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task GenericCreate_ConcurrentRequestsWithSameKey_ShouldCreateOneDocument()
+    {
+        SeedData seed = await SeedAsync();
+        (Guid managerId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await AssignAsync(managerId, WellKnownRoles.WarehouseManagerId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+        var key = Guid.NewGuid();
+
+        HttpResponseMessage[] responses = await Task.WhenAll(
+            PostWarehouseDocumentAsync(seed.WarehouseId, "Receiving", key),
+            PostWarehouseDocumentAsync(seed.WarehouseId, "Receiving", key));
+        using HttpResponseMessage first = responses[0];
+        using HttpResponseMessage second = responses[1];
+        responses.Select(response => response.StatusCode)
+            .ShouldAllBe(status => status == HttpStatusCode.Created,
+                string.Join(" | ", await Task.WhenAll(responses.Select(response => response.Content.ReadAsStringAsync()))));
+        Guid[] ids = await Task.WhenAll(responses.Select(ReadCreatedIdAsync));
+        ids.Distinct().Count().ShouldBe(1);
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.WarehouseDocuments.CountAsync(document => document.Id == ids[0])).ShouldBe(1);
+        (await context.IdempotencyRecords.CountAsync(record => record.Key == key)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task GenericCreate_FailedCreation_ShouldNotPersistIdempotencyResult()
+    {
+        SeedData seed = await SeedAsync();
+        (Guid managerId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await AssignAsync(managerId, WellKnownRoles.WarehouseManagerId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+        var key = Guid.NewGuid();
+        await SetWarehouseStatusAsync(seed.WarehouseId, Status.Inactive);
+
+        using HttpResponseMessage failed = await PostWarehouseDocumentAsync(
+            seed.WarehouseId, "Receiving", key);
+        failed.IsSuccessStatusCode.ShouldBeFalse();
+
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            (await context.IdempotencyRecords.CountAsync(record => record.Key == key)).ShouldBe(0);
+            (await context.WarehouseDocuments.CountAsync(document =>
+                document.WarehouseId == seed.WarehouseId && document.DocumentType == DocumentType.Receiving)).ShouldBe(0);
+        }
+
+        await SetWarehouseStatusAsync(seed.WarehouseId, Status.Active);
+        using HttpResponseMessage retry = await PostWarehouseDocumentAsync(
+            seed.WarehouseId, "Receiving", key);
+        retry.StatusCode.ShouldBe(HttpStatusCode.Created, await retry.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task GenericCreate_InvalidIdempotencyHeader_ShouldReturnBadRequest()
+    {
+        SeedData seed = await SeedAsync();
+        (Guid managerId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await AssignAsync(managerId, WellKnownRoles.WarehouseManagerId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, "warehouse-documents")
+        {
+            Content = JsonContent.Create(new { warehouseId = seed.WarehouseId, documentType = "Receiving" })
+        };
+        request.Headers.TryAddWithoutValidation("Idempotency-Key", "not-a-guid");
+        using HttpResponseMessage response = await HttpClient.SendAsync(request);
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
     }
 
     [Fact]
@@ -163,6 +419,28 @@ public sealed class AdjustmentManagerOnlyApiTests : BaseIntegrationTest
         (Guid managerId, AccessTokens tokens) = await RegisterAndLoginAsync();
         await AssignAsync(managerId, WellKnownRoles.WarehouseManagerId, seed.WarehouseId);
         Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage genericDocumentAdjustment = await HttpClient.PostAsJsonAsync("warehouse-documents", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Adjustment"
+        });
+        genericDocumentAdjustment.StatusCode.ShouldBe(HttpStatusCode.Created,
+            await genericDocumentAdjustment.Content.ReadAsStringAsync());
+
+        HttpResponseMessage completeDraftAdjustment = await HttpClient.PostAsJsonAsync(
+            "warehouse-documents/complete-draft", new
+            {
+                warehouseId = seed.WarehouseId,
+                documentType = "Adjustment",
+                lines = new[]
+                {
+                    new { materialId = seed.MaterialId, difference = 1m, unitId = seed.UnitOfMeasureId }
+                },
+                adjustmentInfo = new { adjustmentKind = "DirectCorrection", reason = "Manager variance" }
+            });
+        completeDraftAdjustment.StatusCode.ShouldBe(HttpStatusCode.OK,
+            await completeDraftAdjustment.Content.ReadAsStringAsync());
 
         // Create (Draft → 201 with detail).
         HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
@@ -262,6 +540,89 @@ public sealed class AdjustmentManagerOnlyApiTests : BaseIntegrationTest
         context.UserRoleScopes.Add(
             UserRoleScope.Create(Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
         await context.SaveChangesAsync();
+    }
+
+    private async Task<Guid> CreatePostOnlyRoleAndAssignAsync(Guid userId, Guid warehouseId)
+    {
+        var roleId = Guid.NewGuid();
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        context.Roles.Add(Role.Create(roleId, $"M7 post-only {roleId:N}", "دور اختبار النشر", null));
+        context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentPostId));
+        await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
+        context.UserRoleScopes.Add(UserRoleScope.Create(
+            Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
+        await context.SaveChangesAsync();
+        return roleId;
+    }
+
+    private async Task<int> CountAdjustmentDocumentsAsync(Guid warehouseId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return await context.WarehouseDocuments.CountAsync(document =>
+            document.WarehouseId == warehouseId && document.DocumentType == DocumentType.Adjustment);
+    }
+
+    private async Task<Guid> CreateSecondaryWarehouseAsync(Guid warehouseId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Warehouse source = await context.Warehouses.SingleAsync(item => item.Id == warehouseId);
+        var warehouse = Warehouse.Create(
+            Guid.NewGuid(), source.SiteId, $"Scope test {Guid.NewGuid():N}",
+            $"SCOPE-{Guid.NewGuid():N}"[..15], "Main", true);
+        context.Warehouses.Add(warehouse);
+        await context.SaveChangesAsync();
+        return warehouse.Id;
+    }
+
+    private async Task SetWarehouseStatusAsync(Guid warehouseId, Status status)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Warehouse warehouse = await context.Warehouses.SingleAsync(item => item.Id == warehouseId);
+        warehouse.SetStatus(status);
+        await context.SaveChangesAsync();
+    }
+
+    private async Task<HttpResponseMessage> PostWarehouseDocumentAsync(
+        Guid warehouseId,
+        string documentType,
+        Guid idempotencyKey)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "warehouse-documents")
+        {
+            Content = JsonContent.Create(new { warehouseId, documentType })
+        };
+        request.Headers.Add("Idempotency-Key", idempotencyKey.ToString("D"));
+        return await HttpClient.SendAsync(request);
+    }
+
+    private async Task<HttpResponseMessage> PostCompleteDraftWithKeyAsync(SeedData seed, Guid idempotencyKey)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "warehouse-documents/complete-draft")
+        {
+            Content = JsonContent.Create(new
+            {
+                warehouseId = seed.WarehouseId,
+                documentType = "Adjustment",
+                lines = new[]
+                {
+                    new { materialId = seed.MaterialId, difference = 1m, unitId = seed.UnitOfMeasureId }
+                },
+                adjustmentInfo = new { adjustmentKind = "DirectCorrection", reason = "Idempotency operation collision" }
+            })
+        };
+        request.Headers.Add("Idempotency-Key", idempotencyKey.ToString("D"));
+        return await HttpClient.SendAsync(request);
+    }
+
+    private static async Task<Guid> ReadCreatedIdAsync(HttpResponseMessage response)
+    {
+        ApiEnvelope<ResourceIdDto>? envelope = await response.Content.ReadFromJsonAsync<ApiEnvelope<ResourceIdDto>>();
+        envelope.ShouldNotBeNull();
+        return envelope.Data.Id;
     }
 
     private async Task<Guid> SeedClosedCountAsync(SeedData seed)

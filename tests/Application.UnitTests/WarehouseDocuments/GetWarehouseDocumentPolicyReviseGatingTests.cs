@@ -7,6 +7,7 @@ using Application.Abstractions.Storage;
 using Application.Abstractions.Warehouses;
 using Application.UnitTests.Abstractions;
 using Application.WarehouseDocuments.GetPolicy;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.WarehouseDocuments;
 using Microsoft.Extensions.Options;
@@ -76,6 +77,15 @@ public sealed class GetWarehouseDocumentPolicyReviseGatingTests : BaseHandlerTes
 
         IScopeAuthorizationService scopeAuthorization = Substitute.For<IScopeAuthorizationService>();
         scopeAuthorization
+            .HasPermissionAsync(
+                Arg.Any<Guid>(),
+                Arg.Any<string>(),
+                Arg.Any<CancellationToken>())
+            .Returns(callInfo => callInfo.ArgAt<string>(1) == PermissionCodes.WarehouseDocuments.View);
+        scopeAuthorization
+            .CanAccessWarehouseAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(true);
+        scopeAuthorization
             .HasPermissionInScopeAsync(
                 Arg.Any<Guid>(),
                 Arg.Any<string>(),
@@ -103,7 +113,8 @@ public sealed class GetWarehouseDocumentPolicyReviseGatingTests : BaseHandlerTes
             [],
             Options.Create(new AssetCreationOptions()),
             Options.Create(new AttachmentStorageOptions()),
-            dateTimeProvider);
+            dateTimeProvider,
+            Options.Create(new WarehouseCapabilityMigrationOptions()));
 
         return handler;
     }

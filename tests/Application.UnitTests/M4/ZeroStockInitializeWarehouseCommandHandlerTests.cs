@@ -39,14 +39,14 @@ public sealed class ZeroStockInitializeWarehouseCommandHandlerTests
     [Fact]
     public async Task Handle_Should_ReturnNotFound_WhenUserLacksDocumentCreateAtWarehouseScope()
     {
-        // D-RBAC-02: document.create is restricted to Warehouse scope by
-        // the seeded permission catalog. A Site- or Enterprise-scoped
-        // Manager must see the same NotFound they'd see for a missing
-        // warehouse — leaking the existence of the warehouse would be
-        // an information disclosure.
+        // The caller has document.create globally, but the assignment is
+        // not authorized for this warehouse scope; conceal its existence.
         var userId = Guid.NewGuid();
         var warehouseId = Guid.NewGuid();
         _userContext.UserId.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
         _scopeAuthorizationService.HasPermissionInScopeAsync(
             userId,
             PermissionCodes.WarehouseDocuments.Create,
@@ -65,7 +65,7 @@ public sealed class ZeroStockInitializeWarehouseCommandHandlerTests
         Result<Guid> result = await handler.Handle(command, CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("WarehouseDocuments.NotFound");
+        result.Error.Code.ShouldBe("Warehouses.NotFound");
     }
 
     [Fact]
@@ -78,6 +78,9 @@ public sealed class ZeroStockInitializeWarehouseCommandHandlerTests
 
         _userContext.UserId.Returns(userId);
         _userContext.UserIdOrDefault.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
         _scopeAuthorizationService.HasPermissionInScopeAsync(
             userId,
             PermissionCodes.WarehouseDocuments.Create,
@@ -121,6 +124,9 @@ public sealed class ZeroStockInitializeWarehouseCommandHandlerTests
         var warehouseId = Guid.NewGuid();
         var priorAsOfDate = new DateOnly(2025, 1, 1);
         _userContext.UserId.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
         _scopeAuthorizationService.HasPermissionInScopeAsync(
             userId,
             PermissionCodes.WarehouseDocuments.Create,
@@ -165,6 +171,9 @@ public sealed class ZeroStockInitializeWarehouseCommandHandlerTests
         var userId = Guid.NewGuid();
         var warehouseId = Guid.NewGuid();
         _userContext.UserId.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
         _scopeAuthorizationService.HasPermissionInScopeAsync(
             userId,
             PermissionCodes.WarehouseDocuments.Create,
@@ -202,6 +211,9 @@ public sealed class ZeroStockInitializeWarehouseCommandHandlerTests
         var userId = Guid.NewGuid();
         var warehouseId = Guid.NewGuid();
         _userContext.UserId.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
         _scopeAuthorizationService.HasPermissionInScopeAsync(
             userId,
             PermissionCodes.WarehouseDocuments.Create,

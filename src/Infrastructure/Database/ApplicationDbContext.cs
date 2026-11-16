@@ -63,6 +63,8 @@ public sealed class ApplicationDbContext(
 
     public DbSet<User> Users { get; set; }
 
+    public DbSet<LoginFailureCounter> LoginFailureCounters { get; set; }
+
     public DbSet<RefreshToken> RefreshTokens { get; set; }
 
     public DbSet<IdempotencyRecord> IdempotencyRecords { get; set; }

@@ -17,6 +17,12 @@ internal sealed class ReturnDocumentToDraftCommandHandler(
 {
     public async Task<Result> Handle(ReturnDocumentToDraftCommand command, CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Revise, cancellationToken))
+        {
+            return Result.Failure(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments
             .SingleOrDefaultAsync(d => d.Id == command.DocumentId, cancellationToken);
 
@@ -25,14 +31,8 @@ internal sealed class ReturnDocumentToDraftCommandHandler(
             return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Revise,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }

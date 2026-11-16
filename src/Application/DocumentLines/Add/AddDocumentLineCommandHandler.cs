@@ -3,12 +3,15 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
+using Application.WarehouseDocuments;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.MaterialFamilies;
 using Domain.Materials;
 using Domain.MaterialUnitConversions;
 using Domain.WarehouseDocuments;
+using Application.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SharedKernel;
@@ -19,7 +22,9 @@ internal sealed class AddDocumentLineCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IOptions<AssetCreationOptions> assetCreationOptions)
+    IOptions<AssetCreationOptions> assetCreationOptions,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<AddDocumentLineCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(AddDocumentLineCommand command, CancellationToken cancellationToken)
@@ -74,6 +79,13 @@ internal sealed class AddDocumentLineCommandHandler(
         }
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
+
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return Result.Failure<Guid>(capabilityResult.Error);
+        }
 
         Result openingTypeResult = OpeningLineRules.Validate(
             document.DocumentType,

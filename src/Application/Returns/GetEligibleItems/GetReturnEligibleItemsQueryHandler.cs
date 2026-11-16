@@ -24,16 +24,21 @@ internal sealed class GetReturnEligibleItemsQueryHandler(
         GetReturnEligibleItemsQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<ReturnEligibleItemResponse>>(Error.Forbidden(
+                "Returns.Unauthorized", "You do not have permission to view items from issue documents."));
+        }
+
         WarehouseDocument? originalIssue = await context.WarehouseDocuments
             .AsNoTracking()
             .SingleOrDefaultAsync(d => d.Id == query.OriginalIssueDocumentId, cancellationToken);
 
-        if (originalIssue is null ||
-            originalIssue.DocumentType != DocumentType.Issue ||
-            originalIssue.DocumentStatus != DocumentStatus.Posted)
+        if (originalIssue is null)
         {
             return Result.Failure<PagedResult<ReturnEligibleItemResponse>>(
-                ReturnInfoErrors.OriginalIssueInvalid(query.OriginalIssueDocumentId));
+                WarehouseDocumentErrors.NotFound(query.OriginalIssueDocumentId));
         }
 
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
@@ -45,9 +50,15 @@ internal sealed class GetReturnEligibleItemsQueryHandler(
 
         if (!authorized)
         {
-            return Result.Failure<PagedResult<ReturnEligibleItemResponse>>(Error.Forbidden(
-                "Returns.Unauthorized",
-                "You do not have permission to view items from this issue document."));
+            return Result.Failure<PagedResult<ReturnEligibleItemResponse>>(
+                WarehouseDocumentErrors.NotFound(query.OriginalIssueDocumentId));
+        }
+
+        if (originalIssue.DocumentType != DocumentType.Issue ||
+            originalIssue.DocumentStatus != DocumentStatus.Posted)
+        {
+            return Result.Failure<PagedResult<ReturnEligibleItemResponse>>(
+                ReturnInfoErrors.OriginalIssueInvalid(query.OriginalIssueDocumentId));
         }
 
         int page = query.Page;

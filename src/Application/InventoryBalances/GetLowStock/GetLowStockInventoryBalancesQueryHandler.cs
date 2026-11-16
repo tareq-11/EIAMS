@@ -20,15 +20,16 @@ internal sealed class GetLowStockInventoryBalancesQueryHandler(
         GetLowStockInventoryBalancesQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.Inventory.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<LowStockInventoryBalanceResponse>>(InventoryBalanceErrors.Forbidden);
+        }
+
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId,
             PermissionCodes.Inventory.View,
             cancellationToken);
-
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
-        {
-            return Result.Failure<PagedResult<LowStockInventoryBalanceResponse>>(InventoryBalanceErrors.Forbidden);
-        }
 
         Guid[] allowedWarehouseIds = access.WarehouseIds.ToArray();
         IQueryable<LowStockInventoryBalanceResponse> source =

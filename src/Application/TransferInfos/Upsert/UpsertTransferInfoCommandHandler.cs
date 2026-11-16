@@ -8,6 +8,8 @@ using Domain.TransferInfos;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.TransferInfos.Upsert;
@@ -17,7 +19,8 @@ internal sealed class UpsertTransferInfoCommandHandler(
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
     ITransferPolicyService transferPolicyService,
-    IDatabaseExceptionClassifier databaseExceptionClassifier)
+    IDatabaseExceptionClassifier databaseExceptionClassifier,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<UpsertTransferInfoCommand>
 {
     public async Task<Result> Handle(UpsertTransferInfoCommand command, CancellationToken cancellationToken)
@@ -88,7 +91,7 @@ internal sealed class UpsertTransferInfoCommandHandler(
             return Result.Failure(WarehouseErrors.Inactive(destination.Id));
         }
 
-        if (!destination.CanHoldStock)
+        if (!migrationOptions.Value.UseOperationCapabilities && !destination.CanHoldStock)
         {
             return Result.Failure(WarehouseErrors.CannotHoldStock(destination.Id));
         }

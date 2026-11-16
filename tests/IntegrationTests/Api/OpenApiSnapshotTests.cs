@@ -1,7 +1,11 @@
 using System.Text.Json;
+using System.Reflection;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Web.Api;
+using Web.Api.Controllers.StockMovements;
+using Web.Api.Infrastructure;
 
 namespace IntegrationTests.Api;
 
@@ -209,6 +213,50 @@ public sealed class OpenApiSnapshotTests(IntegrationTestWebAppFactory factory)
             .GetProperty("Web.Api.Controllers.WarehouseDocuments.PostDocumentController-RequestBody")
             .GetProperty("properties").EnumerateObject().Select(property => property.Name)
             .ShouldContain("expectedRowVersion");
+    }
+
+    [Fact]
+    public void CheckedInOpenApi_ShouldDescribeCsvFileResponsesAndErrorEnvelopes()
+    {
+        string repositoryRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../.."));
+        using var document = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(repositoryRoot, "contracts", "openapi", "eiams-backend-v1.openapi.json")));
+        JsonElement paths = document.RootElement.GetProperty("paths");
+        string[] exportPaths =
+        [
+            "/api/v1/reports/inventory/export",
+            "/api/v1/reports/assets/export",
+            "/api/v1/reports/count-adjustments/export",
+            "/api/v1/reports/documents/export",
+            "/api/v1/inventory/movements/export"
+        ];
+
+        foreach (string path in exportPaths)
+        {
+            JsonElement responses = paths.GetProperty(path).GetProperty("get").GetProperty("responses");
+            JsonElement success = responses.GetProperty("200");
+            JsonElement binarySchema = success.GetProperty("content").GetProperty("text/csv")
+                .GetProperty("schema");
+            binarySchema.GetProperty("type").GetString().ShouldBe("string");
+            binarySchema.GetProperty("format").GetString().ShouldBe("binary");
+            foreach (string header in new[]
+            {
+                "X-Export-Row-Limit", "X-Export-Total-Rows", "X-Export-Row-Count", "Content-Disposition"
+            })
+            {
+                success.GetProperty("headers").TryGetProperty(header, out _).ShouldBeTrue();
+            }
+
+            foreach (string errorStatus in new[] { "400", "401", "403", "422" })
+            {
+                responses.GetProperty(errorStatus).GetProperty("content").GetProperty("application/json")
+                    .GetProperty("schema").GetProperty("$ref").GetString()!.ShouldContain("ApiErrorResponse");
+            }
+        }
+
+        typeof(ExportStockMovementsCsvController)
+            .GetMethod(nameof(ExportStockMovementsCsvController.Handle))!
+            .GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName.ShouldBe(RateLimitingPolicies.Reporting);
     }
 
     [Fact]

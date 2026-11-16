@@ -5,6 +5,10 @@ namespace Domain.WarehouseDocuments;
 
 public static class WarehouseDocumentErrors
 {
+    public static readonly Error IdempotencyKeyRequired = Error.Problem(
+        "WarehouseDocuments.IdempotencyKeyRequired",
+        "An Idempotency-Key GUID header is required for this request.");
+
     public static Error NotFound(Guid documentId) => Error.NotFound(
         "WarehouseDocuments.NotFound",
         $"The warehouse document with the Id = '{documentId}' was not found",

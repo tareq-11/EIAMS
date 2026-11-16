@@ -1,6 +1,13 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
+using Application.Reports.Assets;
+using Application.Reports.CountAdjustments;
+using Application.Reports.Csv;
+using Application.Reports.Documents;
+using Application.Reports.Inventory;
+using Application.StockMovements.GetList;
 using Domain.Common;
 using Domain.AssetMovementHistories;
 using Domain.Assets;
@@ -33,6 +40,7 @@ namespace IntegrationTests.Phase10;
 [Collection(nameof(IntegrationTestCollection))]
 public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
 {
+    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
     private readonly IntegrationTestWebAppFactory factory;
 
     public InventoryReadApiIntegrationTests(IntegrationTestWebAppFactory factory) : base(factory)
@@ -90,10 +98,26 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         HttpResponseMessage allowedAttachments = await HttpClient.GetAsync(
             $"warehouse-documents/{seed.AllowedDocumentId}/attachments");
         allowedAttachments.StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (var attachmentBody = JsonDocument.Parse(await allowedAttachments.Content.ReadAsStringAsync()))
+        {
+            JsonElement allowedAttachment = attachmentBody.RootElement.GetProperty("data")[0];
+            allowedAttachment.GetProperty("replacedByAttachmentId").ValueKind.ShouldBe(JsonValueKind.Null);
+        }
 
         HttpResponseMessage outsideAttachments = await HttpClient.GetAsync(
             $"warehouse-documents/{seed.OutsideDocumentId}/attachments");
         outsideAttachments.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+
+        HttpResponseMessage documentMovements = await HttpClient.GetAsync(
+            $"warehouse-documents/{seed.AllowedDocumentId}/stock-movements?page=1&pageSize=10");
+        documentMovements.StatusCode.ShouldBe(HttpStatusCode.OK, await documentMovements.Content.ReadAsStringAsync());
+        using (var movementBody = JsonDocument.Parse(await documentMovements.Content.ReadAsStringAsync()))
+        {
+            JsonElement movementsForDocument = movementBody.RootElement.GetProperty("data");
+            movementsForDocument.GetArrayLength().ShouldBe(1);
+            movementsForDocument[0].GetProperty("warehouseId").GetGuid().ShouldBe(seed.AllowedWarehouseId);
+            movementBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(1);
+        }
 
         HttpResponseMessage swappedAttachment = await HttpClient.GetAsync(
             $"warehouse-documents/{seed.AllowedDocumentId}/attachments/{seed.OutsideAttachmentId}/content");
@@ -101,10 +125,12 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
 
         using var upload = new MultipartFormDataContent();
         using var file = new ByteArrayContent("%PDF-1.7\nscoped-test"u8.ToArray());
+        using var attachmentType = new StringContent("SignedOriginal");
+        using var expectedRowVersion = new StringContent("1");
         file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
         upload.Add(file, "File", "outside.pdf");
-        upload.Add(new StringContent("SignedOriginal"), "AttachmentType");
-        upload.Add(new StringContent("1"), "ExpectedRowVersion");
+        upload.Add(attachmentType, "AttachmentType");
+        upload.Add(expectedRowVersion, "ExpectedRowVersion");
         HttpResponseMessage outsideUpload = await HttpClient.PostAsync(
             $"warehouse-documents/{seed.OutsideDocumentId}/attachments",
             upload);
@@ -234,6 +260,16 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
             body.RootElement.GetProperty("data")[0].GetProperty("id").GetGuid().ShouldBe(seed.AllowedAssetId);
         }
 
+        HttpResponseMessage eligibleOutsideFilter = await HttpClient.GetAsync(
+            $"adjustments/disposal-eligible-assets?warehouseId={seed.OutsideWarehouseId}&page=1&pageSize=10");
+        string eligibleOutsideFilterContent = await eligibleOutsideFilter.Content.ReadAsStringAsync();
+        eligibleOutsideFilter.StatusCode.ShouldBe(HttpStatusCode.OK, eligibleOutsideFilterContent);
+        using (var body = JsonDocument.Parse(eligibleOutsideFilterContent))
+        {
+            body.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
+            body.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(0);
+        }
+
         // Assets
         HttpResponseMessage assets = await HttpClient.GetAsync("assets?page=1&pageSize=10");
         assets.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -287,6 +323,54 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
     }
 
     [Fact]
+    public async Task DisposalEligibleAssets_ShouldReturnEmptyForEmptyWarehouseScope_AndRequireGlobalPermission()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        var emptySiteId = Guid.NewGuid();
+        var assetViewerRoleId = Guid.NewGuid();
+
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            string suffix = Guid.NewGuid().ToString("N")[..10];
+            var organization = Organization.Create(Guid.NewGuid(), $"No-warehouse org {suffix}", $"NW{suffix}");
+            context.Organizations.Add(organization);
+            context.Sites.Add(Site.Create(emptySiteId, organization.Id, $"No-warehouse site {suffix}", $"NS{suffix}", "Empty site"));
+            context.Roles.Add(Role.Create(assetViewerRoleId, $"Empty-scope asset viewer {assetViewerRoleId:N}", "دور اختباري", null));
+            context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(assetViewerRoleId, ScopeType.Site));
+            context.RolePermissions.Add(RolePermission.Create(assetViewerRoleId, WellKnownDottedPermissions.AssetViewId));
+            UserRoleScope assignment = await context.UserRoleScopes.SingleAsync(item => item.UserId == userId);
+            assignment.ReplaceAssignment(assetViewerRoleId, ScopeType.Site, emptySiteId);
+            await context.SaveChangesAsync();
+        }
+
+        Authenticate(tokens.AccessToken);
+        HttpResponseMessage emptyScope = await HttpClient.GetAsync("adjustments/disposal-eligible-assets?page=1&pageSize=10");
+        string emptyScopeContent = await emptyScope.Content.ReadAsStringAsync();
+        emptyScope.StatusCode.ShouldBe(HttpStatusCode.OK, emptyScopeContent);
+        using (var body = JsonDocument.Parse(emptyScopeContent))
+        {
+            body.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
+            body.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(0);
+        }
+
+        var noAssetPermissionRoleId = Guid.NewGuid();
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            context.Roles.Add(Role.Create(noAssetPermissionRoleId, $"No-asset-permission viewer {noAssetPermissionRoleId:N}", "دور اختباري", null));
+            context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(noAssetPermissionRoleId, ScopeType.Site));
+            context.RolePermissions.Add(RolePermission.Create(noAssetPermissionRoleId, WellKnownDottedPermissions.ReportViewId));
+            UserRoleScope assignment = await context.UserRoleScopes.SingleAsync(item => item.UserId == userId);
+            assignment.ReplaceAssignment(noAssetPermissionRoleId, ScopeType.Site, emptySiteId);
+            await context.SaveChangesAsync();
+        }
+
+        HttpResponseMessage denied = await HttpClient.GetAsync("adjustments/disposal-eligible-assets?page=1&pageSize=10");
+        denied.StatusCode.ShouldBe(HttpStatusCode.Forbidden, await denied.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task ReadListsAndReports_ShouldRejectOversizedPagesAndUnboundedDateRanges()
     {
         // Arrange
@@ -320,6 +404,190 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
             "reports/count-adjustments?fromUtc=2025-01-01T00:00:00Z&toUtc=2026-01-03T00:00:00Z&page=1&pageSize=10");
         oversizedRange.StatusCode.ShouldBe(HttpStatusCode.BadRequest,
             await oversizedRange.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task CsvExports_ShouldReturnAllFiveScopedCsvFilesAndIgnorePaginationParameters()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        InventoryReadSeed seed = await SeedInventoryAsync(userId);
+        await GrantWarehouseReadPermissionsAsync(userId, seed.AllowedWarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        string[] routes =
+        [
+            $"reports/inventory/export?warehouseId={seed.AllowedWarehouseId}&page=999999&pageSize=not-a-number",
+            $"reports/assets/export?warehouseId={seed.AllowedWarehouseId}&format=csv",
+            $"reports/count-adjustments/export?warehouseId={seed.AllowedWarehouseId}",
+            $"reports/documents/export?warehouseId={seed.AllowedWarehouseId}&documentType=Receiving",
+            $"inventory/movements/export?warehouseId={seed.AllowedWarehouseId}&materialId={seed.MaterialId}&sortBy=QuantityDelta&sortDirection=Ascending"
+        ];
+
+        foreach (string route in routes)
+        {
+            HttpResponseMessage response = await HttpClient.GetAsync(route);
+            byte[] content = await response.Content.ReadAsByteArrayAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, Encoding.UTF8.GetString(content));
+            response.Content.Headers.ContentType?.ToString().ShouldBe("text/csv; charset=utf-8");
+            response.Content.Headers.ContentDisposition?.FileNameStar.ShouldNotBeNull();
+            response.Headers.GetValues("X-Export-Row-Limit").Single().ShouldBe("10000");
+            response.Headers.CacheControl?.NoStore.ShouldBeTrue();
+            int totalRows = int.Parse(response.Headers.GetValues("X-Export-Total-Rows").Single(), System.Globalization.CultureInfo.InvariantCulture);
+            int exportedRows = int.Parse(response.Headers.GetValues("X-Export-Row-Count").Single(), System.Globalization.CultureInfo.InvariantCulture);
+            exportedRows.ShouldBe(totalRows);
+            content.Take(3).ShouldBe(new byte[] { 0xEF, 0xBB, 0xBF });
+            content[^2..].ShouldBe(Encoding.UTF8.GetBytes("\r\n"));
+        }
+
+        HttpResponseMessage outsideFilter = await HttpClient.GetAsync(
+            $"reports/documents/export?warehouseId={seed.OutsideWarehouseId}");
+        outsideFilter.StatusCode.ShouldBe(HttpStatusCode.OK);
+        outsideFilter.Headers.GetValues("X-Export-Total-Rows").Single().ShouldBe("0");
+        Encoding.UTF8.GetString(await outsideFilter.Content.ReadAsByteArrayAsync())
+            .Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(1);
+
+        await AssertCsvRowsMatchJsonAsync<InventoryReportRow>(
+            $"reports/inventory/export?warehouseId={seed.AllowedWarehouseId}&search=M",
+            $"reports/inventory?warehouseId={seed.AllowedWarehouseId}&search=M&page=1&pageSize=100",
+            row => [row.MaterialId.ToString("D"), row.MaterialCode, row.MaterialNameAr,
+                CsvDocumentBuilder.FormatInvariant(row.TotalQuantity), CsvDocumentBuilder.FormatInvariant(row.WarehouseCount),
+                CsvDocumentBuilder.FormatUtc(row.LastUpdatedUtc)]);
+        await AssertCsvRowsMatchJsonAsync<AssetsReportRow>(
+            $"reports/assets/export?warehouseId={seed.AllowedWarehouseId}",
+            $"reports/assets?warehouseId={seed.AllowedWarehouseId}&page=1&pageSize=100",
+            row => [row.WarehouseId.ToString("D"), row.WarehouseCode, row.WarehouseName, row.CurrentStatus,
+                CsvDocumentBuilder.FormatInvariant(row.AssetCount)]);
+        await AssertCsvRowsMatchJsonAsync<CountAdjustmentsReportRow>(
+            $"reports/count-adjustments/export?warehouseId={seed.AllowedWarehouseId}",
+            $"reports/count-adjustments?warehouseId={seed.AllowedWarehouseId}&page=1&pageSize=100",
+            row => [row.WarehouseId.ToString("D"), row.WarehouseCode, row.WarehouseName,
+                CsvDocumentBuilder.FormatInvariant(row.CountCount), CsvDocumentBuilder.FormatInvariant(row.ClosedCountCount),
+                CsvDocumentBuilder.FormatInvariant(row.VarianceLineCount), CsvDocumentBuilder.FormatInvariant(row.NetVariance),
+                CsvDocumentBuilder.FormatInvariant(row.AdjustmentCount), CsvDocumentBuilder.FormatInvariant(row.PostedAdjustmentCount),
+                CsvDocumentBuilder.FormatInvariant(row.AdjustmentDifference)]);
+        await AssertCsvRowsMatchJsonAsync<DocumentsReportRow>(
+            $"reports/documents/export?warehouseId={seed.AllowedWarehouseId}&documentType=Receiving",
+            $"reports/documents?warehouseId={seed.AllowedWarehouseId}&documentType=Receiving&page=1&pageSize=100",
+            row => [row.WarehouseId.ToString("D"), row.WarehouseCode, row.WarehouseName, row.DocumentType,
+                row.DocumentStatus, CsvDocumentBuilder.FormatInvariant(row.DocumentCount),
+                CsvDocumentBuilder.FormatUtc(row.LatestCreatedAtUtc), CsvDocumentBuilder.FormatUtc(row.LatestPostedAtUtc)]);
+        await AssertCsvRowsMatchJsonAsync<StockMovementResponse>(
+            $"inventory/movements/export?warehouseId={seed.AllowedWarehouseId}&materialId={seed.MaterialId}&sortBy=QuantityDelta&sortDirection=Ascending",
+            $"inventory/movements?warehouseId={seed.AllowedWarehouseId}&materialId={seed.MaterialId}&sortBy=QuantityDelta&sortDirection=Ascending&page=1&pageSize=100",
+            row => [row.Id.ToString("D"), row.WarehouseId.ToString("D"), row.WarehouseCode, row.WarehouseName,
+                row.MaterialId.ToString("D"), row.MaterialCode, row.MaterialNameAr, row.DocumentId.ToString("D"),
+                row.DocumentReferenceNumber, row.LineId.ToString("D"), row.MovementType,
+                CsvDocumentBuilder.FormatInvariant(row.QuantityDelta), CsvDocumentBuilder.FormatUtc(row.PostedAtUtc),
+                row.PostedBy.ToString("D")]);
+    }
+
+    [Fact]
+    public async Task CsvExports_ShouldRequireExistingGlobalPermissionsAndRejectUnsupportedFormat()
+    {
+        HttpResponseMessage anonymousResponse = await HttpClient.GetAsync("reports/inventory/export");
+        anonymousResponse.StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantInventoryViewWithoutReportPermissionAsync(userId, Guid.NewGuid());
+        Authenticate(tokens.AccessToken);
+
+        (await HttpClient.GetAsync("reports/inventory/export")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await HttpClient.GetAsync("inventory/movements/export")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (Guid reportUserId, AccessTokens reportTokens) = await RegisterAndLoginAsync();
+        await GrantInventoryOnlyPermissionAsync(reportUserId, Guid.NewGuid());
+        Authenticate(reportTokens.AccessToken);
+        (await HttpClient.GetAsync("reports/inventory/export?format=json")).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        string[] emptyScopeExportRoutes =
+        [
+            "reports/inventory/export",
+            "reports/assets/export",
+            "reports/count-adjustments/export",
+            "reports/documents/export",
+            "inventory/movements/export"
+        ];
+        foreach (string route in emptyScopeExportRoutes)
+        {
+            HttpResponseMessage response = await HttpClient.GetAsync(route);
+            string body = await response.Content.ReadAsStringAsync();
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
+            response.Headers.GetValues("X-Export-Total-Rows").Single().ShouldBe("0");
+            response.Headers.GetValues("X-Export-Row-Count").Single().ShouldBe("0");
+        }
+
+        (Guid noPermissionUserId, AccessTokens noPermissionTokens) = await RegisterAndLoginAsync();
+        await GrantRoleWithoutInventoryPermissionAsync(noPermissionUserId);
+        Authenticate(noPermissionTokens.AccessToken);
+        (await HttpClient.GetAsync("inventory/movements/export")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task InventoryCsvExport_ShouldRejectTheCompleteResultWhenItExceedsTheRowLimit()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        InventoryReadSeed seed = await SeedInventoryAsync(userId);
+
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Material template = await context.Materials.AsNoTracking().FirstAsync();
+            DateTime now = DateTime.UtcNow;
+            var materials = new List<Material>(10_000);
+            var balances = new List<InventoryBalance>(10_000);
+            for (int index = 0; index < 9_999; index++)
+            {
+                var materialId = Guid.NewGuid();
+                materials.Add(Material.Create(
+                    materialId,
+                    template.FamilyId,
+                    template.BaseUnitId,
+                    $"Export limit material {index:D5}",
+                    null,
+                    $"EXP-{Guid.NewGuid():N}"[..20],
+                    MaterialKind.Consumable,
+                    TrackingType.Quantity,
+                    false,
+                    null));
+                balances.Add(InventoryBalance.CreateZero(Guid.NewGuid(), seed.AllowedWarehouseId, materialId, now));
+            }
+
+            context.AddRange(materials);
+            context.AddRange(balances);
+            await context.SaveChangesAsync();
+        }
+
+        await GrantWarehouseReadPermissionsAsync(userId, seed.AllowedWarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage atLimit = await HttpClient.GetAsync(
+            $"reports/inventory/export?warehouseId={seed.AllowedWarehouseId}");
+        string atLimitBody = await atLimit.Content.ReadAsStringAsync();
+        atLimit.StatusCode.ShouldBe(HttpStatusCode.OK, atLimitBody);
+        atLimit.Headers.GetValues("X-Export-Total-Rows").Single().ShouldBe("10000");
+        atLimit.Headers.GetValues("X-Export-Row-Count").Single().ShouldBe("10000");
+
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Material template = await context.Materials.AsNoTracking().FirstAsync();
+            var materialId = Guid.NewGuid();
+            context.Add(Material.Create(
+                materialId, template.FamilyId, template.BaseUnitId, "Export limit overflow", null,
+                $"EXP-{Guid.NewGuid():N}"[..20], MaterialKind.Consumable, TrackingType.Quantity, false, null));
+            context.Add(InventoryBalance.CreateZero(Guid.NewGuid(), seed.AllowedWarehouseId, materialId, DateTime.UtcNow));
+            await context.SaveChangesAsync();
+        }
+
+        HttpResponseMessage response = await HttpClient.GetAsync(
+            $"reports/inventory/export?warehouseId={seed.AllowedWarehouseId}");
+        string content = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity, content);
+        response.Content.Headers.ContentType?.MediaType.ShouldBe("application/json");
+        using var body = JsonDocument.Parse(content);
+        body.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("REPORTS_EXPORT_ROW_LIMIT_EXCEEDED");
+        body.RootElement.GetProperty("error").GetProperty("details").GetProperty("limit").GetInt32().ShouldBe(10_000);
+        body.RootElement.GetProperty("error").GetProperty("details").GetProperty("totalRows").GetInt32().ShouldBe(10_001);
     }
 
     [Fact]
@@ -376,7 +644,10 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         }
 
         string outsideScopeContent = await outsideScopeResponse.Content.ReadAsStringAsync();
-        outsideScopeResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden, outsideScopeContent);
+        outsideScopeResponse.StatusCode.ShouldBe(HttpStatusCode.OK, outsideScopeContent);
+        using var outsideScopeBody = JsonDocument.Parse(outsideScopeContent);
+        outsideScopeBody.RootElement.GetProperty("data").GetArrayLength().ShouldBe(0);
+        outsideScopeBody.RootElement.GetProperty("pagination").GetProperty("total_items").GetInt32().ShouldBe(0);
     }
 
     [Fact]
@@ -537,6 +808,98 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         }
     }
 
+    private async Task AssertCsvRowsMatchJsonAsync<T>(
+        string csvRoute,
+        string jsonRoute,
+        Func<T, IReadOnlyList<string?>> formatRow)
+    {
+        HttpResponseMessage csvResponse = await HttpClient.GetAsync(csvRoute);
+        byte[] bytes = await csvResponse.Content.ReadAsByteArrayAsync();
+        csvResponse.StatusCode.ShouldBe(HttpStatusCode.OK, Encoding.UTF8.GetString(bytes));
+        List<string[]> csvRows = ParseCsv(bytes);
+
+        HttpResponseMessage jsonResponse = await HttpClient.GetAsync(jsonRoute);
+        string json = await jsonResponse.Content.ReadAsStringAsync();
+        jsonResponse.StatusCode.ShouldBe(HttpStatusCode.OK, json);
+        using var jsonBody = JsonDocument.Parse(json);
+        List<T> jsonRows = JsonSerializer.Deserialize<List<T>>(
+            jsonBody.RootElement.GetProperty("data").GetRawText(), WebJsonOptions)!;
+
+        csvRows.Count.ShouldBe(jsonRows.Count + 1);
+        csvResponse.Headers.GetValues("X-Export-Total-Rows").Single()
+            .ShouldBe(jsonRows.Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        for (int index = 0; index < jsonRows.Count; index++)
+        {
+            csvRows[index + 1].ShouldBe(formatRow(jsonRows[index]).ToArray());
+        }
+    }
+
+    private static List<string[]> ParseCsv(byte[] content)
+    {
+        Encoding.UTF8.GetString(content, 0, 3).ShouldBe("\uFEFF");
+        string csv = Encoding.UTF8.GetString(content, 3, content.Length - 3);
+        var rows = new List<string[]>();
+        var row = new List<string>();
+        var field = new StringBuilder();
+        bool quoted = false;
+
+        int index = 0;
+        while (index < csv.Length)
+        {
+            char current = csv[index];
+            if (quoted)
+            {
+                if (current == '"' && index + 1 < csv.Length && csv[index + 1] == '"')
+                {
+                    field.Append('"');
+                    index += 2;
+                    continue;
+                }
+                else if (current == '"')
+                {
+                    quoted = false;
+                    index++;
+                    continue;
+                }
+                else
+                {
+                    field.Append(current);
+                    index++;
+                    continue;
+                }
+            }
+
+            if (current == '"')
+            {
+                quoted = true;
+                index++;
+            }
+            else if (current == ',')
+            {
+                row.Add(field.ToString());
+                field.Clear();
+                index++;
+            }
+            else if (current == '\r' && index + 1 < csv.Length && csv[index + 1] == '\n')
+            {
+                row.Add(field.ToString());
+                field.Clear();
+                rows.Add(row.ToArray());
+                row.Clear();
+                index += 2;
+            }
+            else
+            {
+                field.Append(current);
+                index++;
+            }
+        }
+
+        quoted.ShouldBeFalse();
+        row.Count.ShouldBe(0);
+        return rows;
+    }
+
     private async Task<InventoryReadSeed> SeedInventoryAsync(Guid postedBy)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
@@ -589,7 +952,8 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
             "signed.pdf", "application/pdf", 1, $"checksum-a-{suffix}", postedBy, now);
         var outsideAttachment = DocumentAttachment.Create(
             Guid.NewGuid(), outsideDocument.Id, AttachmentType.SignedOriginal, $"outside-{suffix}",
-            "signed.pdf", "application/pdf", 1, $"checksum-x-{suffix}", postedBy, now);
+            "signed.pdf", "application/pdf", 1, $"checksum-x-{suffix}", postedBy, now,
+            replacesAttachmentId: allowedAttachment.Id);
         Result<DocumentLine> allowedLine = DocumentLine.Create(
             Guid.NewGuid(), allowedDocument.Id, material.Id, DocumentLineType.Normal, 5m, unit.Id, 5m, null, null, null);
         Result<DocumentLine> outsideLine = DocumentLine.Create(
@@ -667,6 +1031,13 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         outsideDocument.MarkPosted(postedBy, now).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
 
+        // An adversarial cross-warehouse child row models transfer documents: the parent is
+        // visible, but the destination movement itself must still be filtered by its warehouse.
+        Result<StockMovement> crossWarehouseChildMovement = StockMovement.Create(
+            Guid.NewGuid(), outsideWarehouse.Id, material.Id, allowedDocument.Id, allowedLine.Value.Id,
+            MovementType.TransferIn, 2m, postedBy, now.AddMinutes(2));
+        crossWarehouseChildMovement.IsSuccess.ShouldBeTrue();
+
         Result<Asset> allowedAsset = Asset.CreateReceived(
             Guid.NewGuid(), assetMaterial.Id, allowedWarehouse.Id, allowedAssetLine.Value.Id,
             $"AA-{suffix}", DateOnly.FromDateTime(now), $"SA-{suffix}");
@@ -726,7 +1097,8 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
             allowedBalance,
             outsideBalance,
             allowedMovement.Value,
-            outsideMovement.Value);
+            outsideMovement.Value,
+            crossWarehouseChildMovement.Value);
         await context.SaveChangesAsync();
 
         return new InventoryReadSeed(
@@ -792,6 +1164,27 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         {
             context.UserRoleScopes.Add(UserRoleScope.Create(
                 Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
+        }
+        else
+        {
+            assignment.ReplaceAssignment(roleId, ScopeType.Warehouse, warehouseId);
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    private async Task GrantInventoryViewWithoutReportPermissionAsync(Guid userId, Guid warehouseId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        var roleId = Guid.NewGuid();
+        context.Roles.Add(Role.Create(roleId, $"InventoryOnlyNoReport-{roleId:N}", "دور اختباري", null));
+        context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
+        context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.InventoryViewId));
+        UserRoleScope? assignment = await context.UserRoleScopes.SingleOrDefaultAsync(item => item.UserId == userId);
+        if (assignment is null)
+        {
+            context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
         }
         else
         {

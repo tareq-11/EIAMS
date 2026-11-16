@@ -23,9 +23,14 @@ public sealed class CreateWarehouseDocumentController(ICommandHandler<CreateWare
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
-    public async Task<IResult> Handle(RequestBody request, CancellationToken cancellationToken)
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    /// <param name="idempotencyKey">GUID key, retained for 24 hours. Optional until WarehouseDocuments:Idempotency:RequireKey is enabled after consumer rollout; malformed or empty GUIDs are rejected.</param>
+    public async Task<IResult> Handle(
+        RequestBody request,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        var command = new CreateWarehouseDocumentCommand(request.WarehouseId, request.DocumentType);
+        var command = new CreateWarehouseDocumentCommand(request.WarehouseId, request.DocumentType, idempotencyKey);
 
         Result<Guid> result = await handler.Handle(command, cancellationToken);
 

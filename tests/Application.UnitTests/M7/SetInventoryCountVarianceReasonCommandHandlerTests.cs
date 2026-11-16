@@ -36,6 +36,9 @@ public sealed class SetInventoryCountVarianceReasonCommandHandlerTests : BaseHan
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(userId);
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(
+                userId, PermissionCodes.InventoryCounts.EnterActual, Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 userId, PermissionCodes.InventoryCounts.EnterActual, ScopeType.Warehouse,
                 count.WarehouseId, Arg.Any<CancellationToken>())

@@ -7,6 +7,8 @@ using Domain.Materials;
 using Domain.WarehouseMaterialSettings;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.WarehouseMaterialSettings.Create;
@@ -15,7 +17,8 @@ internal sealed class CreateWarehouseMaterialSettingCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IDatabaseExceptionClassifier databaseExceptionClassifier)
+    IDatabaseExceptionClassifier databaseExceptionClassifier,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<CreateWarehouseMaterialSettingCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(
@@ -42,7 +45,12 @@ internal sealed class CreateWarehouseMaterialSettingCommandHandler(
             return Result.Failure<Guid>(WarehouseErrors.NotFound(command.WarehouseId));
         }
 
-        if (!warehouse.CanHoldStock)
+        if (migrationOptions.Value.UseOperationCapabilities && warehouse.Status != Status.Active)
+        {
+            return Result.Failure<Guid>(WarehouseErrors.Inactive(command.WarehouseId));
+        }
+
+        if (!migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             return Result.Failure<Guid>(
                 WarehouseMaterialSettingErrors.WarehouseCannotHoldStock(command.WarehouseId));

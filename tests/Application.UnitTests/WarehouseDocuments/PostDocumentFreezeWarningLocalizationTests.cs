@@ -76,6 +76,12 @@ public sealed class PostDocumentFreezeWarningLocalizationTests : BaseHandlerTest
         userContext.UserId.Returns(Guid.NewGuid());
 
         IScopeAuthorizationService scopeAuthorization = Substitute.For<IScopeAuthorizationService>();
+        scopeAuthorization.HasPermissionAsync(
+                Arg.Any<Guid>(), PermissionCodes.WarehouseDocuments.Post, Arg.Any<CancellationToken>())
+            .Returns(true);
+        scopeAuthorization.CanAccessWarehouseAsync(
+                Arg.Any<Guid>(), document.WarehouseId, Arg.Any<CancellationToken>())
+            .Returns(true);
         scopeAuthorization
             .HasPermissionInScopeAsync(
                 Arg.Any<Guid>(),

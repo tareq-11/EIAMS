@@ -34,23 +34,46 @@ internal sealed class GetAssetMovementsQueryHandler(
             return Result.Failure<PagedResult<AssetMovementResponse>>(AssetErrors.NotFound(query.AssetId));
         }
 
-        IQueryable<AssetMovementResponse> source =
+        var source =
             from movement in context.AssetMovementHistories.AsNoTracking()
             join document in context.WarehouseDocuments.AsNoTracking() on movement.DocumentId equals document.Id
             where movement.AssetId == query.AssetId
             orderby movement.MovedAtUtc descending, movement.Id descending
-            select new AssetMovementResponse(
+            select new
+            {
                 movement.Id,
                 movement.AssetId,
                 movement.DocumentId,
+                DocumentWarehouseId = document.WarehouseId,
                 document.SystemReferenceNumber,
-                document.DocumentType.ToString(),
-                movement.MovementType.ToString(),
-                movement.MovedAtUtc);
+                DocumentType = document.DocumentType.ToString(),
+                MovementType = movement.MovementType.ToString(),
+                movement.MovedAtUtc
+            };
         int totalItems = await source.CountAsync(cancellationToken);
         int offset = checked((query.Page - 1) * query.PageSize);
-        List<AssetMovementResponse> items = await source.Skip(offset).Take(query.PageSize)
+        var page = await source.Skip(offset).Take(query.PageSize)
             .ToListAsync(cancellationToken);
+        var visibleDocumentIds = new HashSet<Guid>();
+        bool canReadDocuments = await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken);
+        foreach (Guid documentWarehouseId in page.Select(item => item.DocumentWarehouseId).Distinct())
+        {
+            if (canReadDocuments && await scopeAuthorizationService.CanAccessWarehouseAsync(
+                    userContext.UserId, documentWarehouseId, cancellationToken))
+            {
+                visibleDocumentIds.UnionWith(page
+                    .Where(item => item.DocumentWarehouseId == documentWarehouseId)
+                    .Select(item => item.DocumentId));
+            }
+        }
+
+        var items = page.Select(item => visibleDocumentIds.Contains(item.DocumentId)
+            ? new AssetMovementResponse(
+                item.Id, item.AssetId, item.DocumentId, item.SystemReferenceNumber,
+                item.DocumentType, item.MovementType, item.MovedAtUtc)
+            : new AssetMovementResponse(
+                item.Id, item.AssetId, null, null, null, item.MovementType, item.MovedAtUtc)).ToList();
         return new PagedResult<AssetMovementResponse>(items, query.Page, query.PageSize, totalItems);
     }
 }

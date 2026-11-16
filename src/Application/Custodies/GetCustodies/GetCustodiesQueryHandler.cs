@@ -25,17 +25,17 @@ internal sealed class GetCustodiesQueryHandler(
         GetCustodiesQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.Custodies.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<CustodyResponse>>(Error.Forbidden(
+                "Custodies.Unauthorized", "You do not have permission to view custody records."));
+        }
+
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId,
             PermissionCodes.Custodies.View,
             cancellationToken);
-
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
-        {
-            return Result.Failure<PagedResult<CustodyResponse>>(Error.Forbidden(
-                "Custodies.Unauthorized",
-                "You do not have permission to view custody records."));
-        }
 
         Guid[] allowedWarehouseIds = access.WarehouseIds.ToArray();
         int page = query.Page;

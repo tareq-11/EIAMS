@@ -9,6 +9,7 @@ using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.InventoryCounts;
 using Domain.WarehouseDocuments;
+using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -25,11 +26,16 @@ internal sealed class CreateInventoryAdjustmentCommandHandler(
 {
     public async Task<Result<Guid>> Handle(CreateInventoryAdjustmentCommand command, CancellationToken cancellationToken)
     {
-        bool authorized = await AdjustmentWriteAuthorization.CanCreateAsync(
-            scopeAuthorizationService, userContext.UserId, command.WarehouseId, cancellationToken);
-        if (!authorized)
+        if (!await AdjustmentWriteAuthorization.HasCreateAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
         {
             return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, command.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseErrors.NotFound(command.WarehouseId));
         }
 
         return await transaction.ExecuteAsync(ct => CreateInTransactionAsync(command, ct), cancellationToken);

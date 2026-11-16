@@ -7,6 +7,8 @@ using Domain.Materials;
 using Domain.WarehouseMaterialSettings;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.WarehouseMaterialSettings.SetStatus;
@@ -14,7 +16,8 @@ namespace Application.WarehouseMaterialSettings.SetStatus;
 internal sealed class SetWarehouseMaterialSettingStatusCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<SetWarehouseMaterialSettingStatusCommand>
 {
     public async Task<Result> Handle(
@@ -47,10 +50,15 @@ internal sealed class SetWarehouseMaterialSettingStatusCommandHandler(
                     from warehouse in context.Warehouses
                     where warehouse.Id == setting.WarehouseId
                     join material in context.Materials on setting.MaterialId equals material.Id
-                    select new { warehouse.CanHoldStock, MaterialStatus = material.Status })
+                    select new { warehouse.CanHoldStock, warehouse.Status, MaterialStatus = material.Status })
                 .SingleAsync(cancellationToken);
 
-            if (!prerequisites.CanHoldStock)
+            if (migrationOptions.Value.UseOperationCapabilities && prerequisites.Status != Status.Active)
+            {
+                return Result.Failure(WarehouseErrors.Inactive(setting.WarehouseId));
+            }
+
+            if (!migrationOptions.Value.UseOperationCapabilities && !prerequisites.CanHoldStock)
             {
                 return Result.Failure(
                     WarehouseMaterialSettingErrors.WarehouseCannotHoldStock(setting.WarehouseId));

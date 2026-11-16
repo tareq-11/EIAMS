@@ -4,10 +4,13 @@ using Application.Abstractions.Data;
 using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Warehouses;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.InventoryCounts;
 using Domain.Materials;
+using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryCounts.ChangeStatus;
@@ -19,7 +22,8 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
     IApplicationTransaction transaction,
     IWarehouseOperationLock warehouseOperationLock,
     ICapabilityCheckService capabilityCheckService,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<ChangeInventoryCountStatusCommand>
 {
     public async Task<Result> Handle(ChangeInventoryCountStatusCommand command, CancellationToken cancellationToken)
@@ -37,9 +41,6 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
 
     private async Task<Result> HandleCoreAsync(ChangeInventoryCountStatusCommand command, CancellationToken cancellationToken)
     {
-        InventoryCount? count = await context.InventoryCounts
-            .SingleOrDefaultAsync(item => item.Id == command.CountId, cancellationToken);
-
         string requiredPermission = command.TargetStatus switch
         {
             InventoryCountStatus.InProgress => PermissionCodes.InventoryCounts.Plan,
@@ -50,6 +51,14 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
             _ => PermissionCodes.InventoryCounts.Complete
         };
 
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, requiredPermission, cancellationToken))
+        {
+            return Result.Failure(InventoryCountErrors.Forbidden);
+        }
+
+        InventoryCount? count = await context.InventoryCounts
+            .SingleOrDefaultAsync(item => item.Id == command.CountId, cancellationToken);
         if (count is null || !await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId, requiredPermission,
             ScopeType.Warehouse, count.WarehouseId, cancellationToken))
@@ -61,6 +70,38 @@ internal sealed class ChangeInventoryCountStatusCommandHandler(
         {
             return Result.Failure(InventoryCountErrors.RowVersionMismatch(
                 count.Id, command.ExpectedRowVersion, count.RowVersion));
+        }
+
+        if (command.TargetStatus == InventoryCountStatus.InProgress)
+        {
+            if (migrationOptions.Value.UseOperationCapabilities)
+            {
+                Domain.Warehouses.Warehouse? warehouse = await context.Warehouses.AsNoTracking()
+                    .SingleOrDefaultAsync(item => item.Id == count.WarehouseId, cancellationToken);
+                if (warehouse is null)
+                {
+                    return Result.Failure(WarehouseErrors.NotFound(count.WarehouseId));
+                }
+                if (warehouse.Status != Status.Active)
+                {
+                    return Result.Failure(WarehouseErrors.Inactive(count.WarehouseId));
+                }
+            }
+
+            // A MaterialDomain-scoped count can have no current balances, so membership rebuild
+            // alone would yield an empty domain set and skip Count authorization. Its declared
+            // domain is still the count's scope and must be allowed at the moment it starts.
+            if (migrationOptions.Value.UseOperationCapabilities &&
+                count.ScopeType == InventoryCountScopeType.MaterialDomain &&
+                count.ScopeMaterialDomainId is { } domainId)
+            {
+                Result domainCapability = await capabilityCheckService.EnsureAllowedAsync(
+                    count.WarehouseId, domainId, OperationType.Count, cancellationToken);
+                if (domainCapability.IsFailure)
+                {
+                    return domainCapability;
+                }
+            }
         }
 
         await warehouseOperationLock.AcquireAsync([count.WarehouseId], cancellationToken);

@@ -38,7 +38,7 @@ public sealed class GetWarehouseInitializationStateQueryHandlerTests
     }
 
     [Fact]
-    public async Task Handle_Should_ReturnForbidden_WhenUserLacksWarehouseViewPermission()
+    public async Task Handle_Should_ReturnNotFound_WhenWarehouseIsOutsideUserScope()
     {
         var userId = Guid.NewGuid();
         var warehouseId = Guid.NewGuid();
@@ -57,7 +57,7 @@ public sealed class GetWarehouseInitializationStateQueryHandlerTests
         Result<WarehouseInitializationStateResponse> result = await handler.Handle(query, CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
-        result.Error.Code.ShouldBe("Warehouses.Forbidden");
+        result.Error.Code.ShouldBe("Warehouses.NotFound");
     }
 
     [Fact]

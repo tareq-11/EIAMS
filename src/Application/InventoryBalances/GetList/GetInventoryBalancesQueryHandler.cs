@@ -19,15 +19,16 @@ internal sealed class GetInventoryBalancesQueryHandler(
         GetInventoryBalancesQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.Inventory.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<InventoryBalanceResponse>>(InventoryBalanceErrors.Forbidden);
+        }
+
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId,
             PermissionCodes.Inventory.View,
             cancellationToken);
-
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
-        {
-            return Result.Failure<PagedResult<InventoryBalanceResponse>>(InventoryBalanceErrors.Forbidden);
-        }
 
         IQueryable<InventoryBalanceReadRow> source = InventoryBalanceQuerySupport.Build(
             context,

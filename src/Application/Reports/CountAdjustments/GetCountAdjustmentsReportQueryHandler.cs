@@ -19,21 +19,36 @@ internal sealed class GetCountAdjustmentsReportQueryHandler(
         GetCountAdjustmentsReportQuery query,
         CancellationToken cancellationToken)
     {
-        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
-            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
         bool canViewDocuments = await scopeAuthorizationService.HasPermissionAsync(
             userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0 || !canViewDocuments)
+        if (!canViewDocuments)
         {
             return Result.Failure<PagedResult<CountAdjustmentsReportRow>>(ReportErrors.Forbidden);
         }
 
-        Guid[] warehouseIds = access.WarehouseIds.ToArray();
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
+
+        IQueryable<CountAdjustmentsReportRow> source = BuildSource(context, query, access.HasEnterpriseAccess, access.WarehouseIds.ToArray());
+
+        int totalItems = await source.CountAsync(cancellationToken);
+        int offset = checked((query.Page - 1) * query.PageSize);
+        List<CountAdjustmentsReportRow> items = await source.Skip(offset).Take(query.PageSize)
+            .ToListAsync(cancellationToken);
+        return new PagedResult<CountAdjustmentsReportRow>(items, query.Page, query.PageSize, totalItems);
+    }
+
+    internal static IQueryable<CountAdjustmentsReportRow> BuildSource(
+        IApplicationDbContext context,
+        GetCountAdjustmentsReportQuery query,
+        bool hasEnterpriseAccess,
+        Guid[] warehouseIds)
+    {
         DateTime? fromDate = query.FromUtc?.UtcDateTime;
         DateTime? toDate = query.ToUtc?.UtcDateTime;
-        IQueryable<CountAdjustmentsReportRow> source =
+        return
             from warehouse in context.Warehouses.AsNoTracking()
-            where access.HasEnterpriseAccess || warehouseIds.Contains(warehouse.Id)
+            where hasEnterpriseAccess || warehouseIds.Contains(warehouse.Id)
             where query.WarehouseId == null || warehouse.Id == query.WarehouseId
             orderby warehouse.Code, warehouse.Id
             select new CountAdjustmentsReportRow(
@@ -78,11 +93,5 @@ internal sealed class GetCountAdjustmentsReportQueryHandler(
                        (fromDate == null || adjustment.CreatedAtUtc >= fromDate) &&
                        (toDate == null || adjustment.CreatedAtUtc < toDate)
                  select line.Difference).Sum());
-
-        int totalItems = await source.CountAsync(cancellationToken);
-        int offset = checked((query.Page - 1) * query.PageSize);
-        List<CountAdjustmentsReportRow> items = await source.Skip(offset).Take(query.PageSize)
-            .ToListAsync(cancellationToken);
-        return new PagedResult<CountAdjustmentsReportRow>(items, query.Page, query.PageSize, totalItems);
     }
 }

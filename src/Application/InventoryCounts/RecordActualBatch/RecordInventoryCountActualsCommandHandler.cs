@@ -19,6 +19,12 @@ internal sealed class RecordInventoryCountActualsCommandHandler(
         RecordInventoryCountActualsCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.EnterActual, cancellationToken))
+        {
+            return Result.Failure(InventoryCountErrors.Forbidden);
+        }
+
         InventoryCount? count = await context.InventoryCounts
             .SingleOrDefaultAsync(item => item.Id == command.CountId, cancellationToken);
 

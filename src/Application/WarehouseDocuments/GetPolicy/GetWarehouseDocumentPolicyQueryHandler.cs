@@ -8,6 +8,7 @@ using Application.Abstractions.Policy;
 using Application.Abstractions.Posting;
 using Application.Abstractions.Storage;
 using Application.Abstractions.Warehouses;
+using Application.Warehouses;
 using Application.DocumentLines;
 using Domain.AssetMovementHistories;
 using Domain.Common;
@@ -33,7 +34,8 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
     IEnumerable<IDocumentSubmissionValidator> submissionValidators,
     IOptions<AssetCreationOptions> assetCreationOptions,
     IOptions<AttachmentStorageOptions> attachmentStorageOptions,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : IQueryHandler<GetWarehouseDocumentPolicyQuery, WarehouseDocumentPolicyResponse>
 {
     private const string Edit = "Edit";
@@ -50,11 +52,23 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
         GetWarehouseDocumentPolicyQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        {
+            return Result.Failure<WarehouseDocumentPolicyResponse>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments
             .AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == query.DocumentId, cancellationToken);
 
-        if (document is null || !await HasPermissionAsync(document, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        if (document is null)
+        {
+            return Result.Failure<WarehouseDocumentPolicyResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
+        }
+
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure<WarehouseDocumentPolicyResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }
@@ -368,7 +382,7 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
         {
             AddBlocker(blockers, Post, WarehouseErrors.Inactive(warehouse.Id));
         }
-        else if (!warehouse.CanHoldStock)
+        else if (!migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             AddBlocker(blockers, Post, WarehouseErrors.CannotHoldStock(warehouse.Id));
         }
