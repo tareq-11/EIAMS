@@ -142,11 +142,30 @@ internal sealed class CounterpartResolver(
             return Result.Failure<CounterpartResolution>(CounterpartErrors.TypeInvalid);
         }
 
+        bool isCustodyWrite = custodyKind.HasValue;
+
+        if (isCustodyWrite)
+        {
+            // B13: a custody holder must not be probeable. The scope check runs before the holder is
+            // resolved, so a holder outside the caller's scope is refused with exactly the error a
+            // holder that does not exist gets - same code, same message, same status. The check
+            // itself stays: the write is still refused.
+            bool insideScope = await scopeAuthorizationService.CanAccessPartyAsync(
+                userId, type, id, cancellationToken);
+
+            if (!insideScope)
+            {
+                return Result.Failure<CounterpartResolution>(CustodyErrors.HolderNotFound(type, id));
+            }
+        }
+
         CounterpartResolution? counterpart = await ResolveAsync(type, id, cancellationToken);
 
         if (counterpart is null)
         {
-            return Result.Failure<CounterpartResolution>(CounterpartErrors.NotFound(type, id));
+            return Result.Failure<CounterpartResolution>(isCustodyWrite
+                ? CustodyErrors.HolderNotFound(type, id)
+                : CounterpartErrors.NotFound(type, id));
         }
 
         if (counterpart.Status != Status.Active)
@@ -154,12 +173,15 @@ internal sealed class CounterpartResolver(
             return Result.Failure<CounterpartResolution>(CounterpartErrors.Inactive(type, id));
         }
 
-        bool insideScope = await scopeAuthorizationService.CanAccessPartyAsync(
-            userId, type, id, cancellationToken);
-
-        if (!insideScope)
+        if (!isCustodyWrite)
         {
-            return Result.Failure<CounterpartResolution>(CounterpartErrors.OutsideScope);
+            bool insideScope = await scopeAuthorizationService.CanAccessPartyAsync(
+                userId, type, id, cancellationToken);
+
+            if (!insideScope)
+            {
+                return Result.Failure<CounterpartResolution>(CounterpartErrors.OutsideScope);
+            }
         }
 
         if (custodyKind == CustodyKind.Personal && type != PartyType.Employee)
