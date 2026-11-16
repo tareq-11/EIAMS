@@ -62,7 +62,12 @@ public static class RegressionTestHelper
         var org = Organization.Create(Guid.NewGuid(), $"Regression Org {Guid.NewGuid():N}", $"ORG-{Guid.NewGuid():N}"[..12]);
         context.Organizations.Add(org);
 
-        var site = Site.Create(Guid.NewGuid(), org.Id, $"Regression Site {Guid.NewGuid():N}", $"SITE-{Guid.NewGuid():N}"[..12], "Test Location");
+        // The cross-governorate transfer policy is enabled, so the seeded site carries a governorate
+        // code. Both seeded warehouses sit in this site and therefore in the same governorate, so the
+        // policy is genuinely evaluated (and passes) instead of refusing the transfer.
+        Result<Site> siteResult = Site.Create(Guid.NewGuid(), org.Id, $"Regression Site {Guid.NewGuid():N}", $"SITE-{Guid.NewGuid():N}"[..12], "Test Location", "AMMAN");
+        siteResult.IsSuccess.ShouldBeTrue();
+        Site site = siteResult.Value;
         context.Sites.Add(site);
 
         var orgUnit = OrganizationalUnit.Create(Guid.NewGuid(), site.Id, null, "IT Department", "Department");
