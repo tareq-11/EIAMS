@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -57,6 +57,15 @@ namespace Infrastructure.Migrations
                 columns: new[] { "permission_id", "role_id" },
                 values: new object[] { new Guid("00000000-0000-0000-0000-000000000230"), new Guid("00000000-0000-0000-0000-000000000003") });
 
+            // RESOLUTION-065: the two CHECK constraints added below are NOT-NULL-equivalent over
+            // pre-existing rows, so they must be backfilled before they are created. The backfill
+            // is idempotent and a no-op on a database that has no legacy rows.
+            migrationBuilder.Sql(
+                """
+                SET CONSTRAINTS ALL IMMEDIATE;
+                UPDATE public.inventory_counts SET abort_reason = 'Legacy abort recorded before count hardening (2026-10-21); the original reason was not captured.' WHERE status = 'Aborted' AND abort_reason IS NULL;
+                UPDATE public.inventory_counts SET freeze_policy_reason = 'Legacy freeze policy recorded before count hardening (2026-10-21); the original reason was not captured.' WHERE freeze_policy <> 'SoftFreeze' AND freeze_policy_reason IS NULL;
+                """);
             migrationBuilder.AddCheckConstraint(
                 name: "ck_inventory_counts_abort_reason",
                 schema: "public",

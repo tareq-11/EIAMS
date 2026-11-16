@@ -30,8 +30,6 @@ builder.Services.AddObservability(builder.Configuration, builder.Environment.App
 
 builder.Services.AddRateLimitingInternal(builder.Configuration);
 
-builder.Services.AddCorsPolicy();
-
 builder.Services.AddForwardedHeaders(builder.Configuration);
 
 int requestTimeoutSeconds = builder.Configuration.GetValue<int?>("DatabasePerformance:RequestTimeoutSeconds") ?? 30;
@@ -133,8 +131,8 @@ app.UseStatusCodePages(async statusCodeContext =>
     await result.ExecuteAsync(statusCodeContext.HttpContext);
 });
 
-app.UseCors(CorsExtensions.PolicyName);
-
+// Browser requests arrive through the UI's same-origin /api/v1 proxy; there is deliberately
+// no CORS policy, since a deny-all policy still logs a failure for every request with Origin.
 app.UseWhen(
     context => !context.Request.Path.StartsWithSegments("/api/v1/auth"),
     branch => branch.UseResponseCompression());

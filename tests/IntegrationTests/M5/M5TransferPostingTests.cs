@@ -257,7 +257,12 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
 
         dbContext.Users.Add(User.Create(userId, $"m5-{suffix}@example.com", "M5", "Tester", "hash"));
         dbContext.Organizations.Add(Organization.Create(organizationId, $"Org {suffix}", $"O{suffix}"));
-        dbContext.Sites.Add(Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null));
+        // The cross-governorate transfer policy is enabled, so the seeded site carries a governorate
+        // code. Source and destination warehouse share this site and therefore the same governorate,
+        // so the policy is genuinely evaluated (and passes) instead of refusing the transfer.
+        Result<Site> site = Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null, "AMMAN");
+        site.IsSuccess.ShouldBeTrue();
+        dbContext.Sites.Add(site.Value);
         dbContext.Warehouses.AddRange(
             Warehouse.Create(sourceWarehouseId, siteId, $"Source {suffix}", $"WS{suffix}", "Main", true),
             Warehouse.Create(destinationWarehouseId, siteId, $"Dest {suffix}", $"WD{suffix}", "Main", true));
