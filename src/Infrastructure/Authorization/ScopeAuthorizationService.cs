@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Application.Abstractions.Authorization;
 using Domain.Common;
 using Infrastructure.Database;
@@ -15,34 +16,16 @@ internal sealed class ScopeAuthorizationService(
     // A corrupt/imported parent graph must not make authorization traversal unbounded.
     // Depth is inclusive of the scoped root (root = 0), so a scope can cover 65 levels.
     private const int MaximumOrganizationalUnitHierarchyDepth = 64;
+    // Freeze the first coherent authorization snapshot for this user in the current DI scope.
+    // Revocation takes effect for subsequent requests; an already-running request is not
+    // partially re-authorized against a different assignment midway through its handler.
+    private readonly ConcurrentDictionary<Guid, Lazy<Task<UserAuthorizationSnapshot>>> requestSnapshots = new();
 
     public async Task<UserAuthorizationAssignment?> GetUserAssignmentAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
-        long authorizationVersion = await authorizationVersionProvider.GetCurrentAsync(cancellationToken);
-
-        return await GetOrCreateAsync(
-            $"auth:user-assignment:{userId}:v{authorizationVersion}",
-            "user_assignment",
-            async ct => await context.UserRoleScopes
-                .AsNoTracking()
-                .Where(assignment => assignment.UserId == userId &&
-                                     assignment.ScopeType != ScopeType.OrganizationalUnit)
-                .Select(assignment => new UserAuthorizationAssignment(
-                    assignment.Id,
-                    assignment.UserId,
-                    assignment.RoleId,
-                    assignment.ScopeType,
-                    assignment.ScopeId))
-                .SingleOrDefaultAsync(ct),
-            new HybridCacheEntryOptions
-            {
-                Expiration = TimeSpan.FromMinutes(10),
-                LocalCacheExpiration = TimeSpan.FromMinutes(10)
-            },
-            tags: [$"user:{userId}", "auth-roles"],
-            cancellationToken: cancellationToken);
+        return (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Assignment;
     }
 
     public async Task<bool> HasPermissionAsync(
@@ -50,7 +33,7 @@ internal sealed class ScopeAuthorizationService(
         string permission,
         CancellationToken cancellationToken)
     {
-        List<UserPermissionScopeGrant> grants = await GetAllGrantsAsync(userId, cancellationToken);
+        IReadOnlyList<UserPermissionScopeGrant> grants = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants;
         return grants.Any(grant => grant.PermissionCode == permission);
     }
 
@@ -58,7 +41,7 @@ internal sealed class ScopeAuthorizationService(
         Guid userId,
         CancellationToken cancellationToken)
     {
-        return (await GetAllGrantsAsync(userId, cancellationToken))
+        return (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
             .Select(grant => grant.PermissionCode)
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -72,7 +55,8 @@ internal sealed class ScopeAuthorizationService(
         Guid? scopeId,
         CancellationToken cancellationToken)
     {
-        UserPermissionScopeGrant? grant = await GetGrantAsync(userId, permission, cancellationToken);
+        UserPermissionScopeGrant? grant = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
+            .FirstOrDefault(item => item.PermissionCode == permission);
 
         return grant is not null && await AssignmentContainsAsync(
             grant.ScopeType,
@@ -261,7 +245,8 @@ internal sealed class ScopeAuthorizationService(
         string permission,
         CancellationToken cancellationToken)
     {
-        UserPermissionScopeGrant? grant = await GetGrantAsync(userId, permission, cancellationToken);
+        UserPermissionScopeGrant? grant = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
+            .FirstOrDefault(item => item.PermissionCode == permission);
 
         if (grant is null)
         {
@@ -294,7 +279,8 @@ internal sealed class ScopeAuthorizationService(
         string permission,
         CancellationToken cancellationToken)
     {
-        UserPermissionScopeGrant? grant = await GetGrantAsync(userId, permission, cancellationToken);
+        UserPermissionScopeGrant? grant = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
+            .FirstOrDefault(item => item.PermissionCode == permission);
 
         if (grant is null)
         {
@@ -324,7 +310,8 @@ internal sealed class ScopeAuthorizationService(
         string permission,
         CancellationToken cancellationToken)
     {
-        UserPermissionScopeGrant? grant = await GetGrantAsync(userId, permission, cancellationToken);
+        UserPermissionScopeGrant? grant = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
+            .FirstOrDefault(item => item.PermissionCode == permission);
 
         if (grant is null)
         {
@@ -405,15 +392,6 @@ internal sealed class ScopeAuthorizationService(
         return false;
     }
 
-    private async Task<UserPermissionScopeGrant?> GetGrantAsync(
-        Guid userId,
-        string permission,
-        CancellationToken cancellationToken)
-    {
-        List<UserPermissionScopeGrant> grants = await GetAllGrantsAsync(userId, cancellationToken);
-        return grants.FirstOrDefault(grant => grant.PermissionCode == permission);
-    }
-
     private async Task<bool> IsOrganizationalUnitDescendantAsync(
         Guid ancestorId,
         Guid candidateId,
@@ -455,7 +433,16 @@ internal sealed class ScopeAuthorizationService(
             tags: ["organizational-units"],
             cancellationToken: cancellationToken);
 
-    private async Task<List<UserPermissionScopeGrant>> GetAllGrantsAsync(
+    private async Task<UserAuthorizationSnapshot> GetAuthorizationSnapshotAsync(
+        Guid userId,
+        CancellationToken cancellationToken) =>
+        await requestSnapshots.GetOrAdd(
+            userId,
+            id => new Lazy<Task<UserAuthorizationSnapshot>>(
+                () => LoadAuthorizationSnapshotAsync(id, cancellationToken),
+                LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+
+    private async Task<UserAuthorizationSnapshot> LoadAuthorizationSnapshotAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
@@ -467,34 +454,58 @@ internal sealed class ScopeAuthorizationService(
             .SingleAsync(cancellationToken);
 
         return await GetOrCreateAsync(
-            $"auth:user-grants:{userId}:v{authorizationVersion}:p{policyMarker.ConcurrencyToken}:{policyMarker.ActiveVocabulary}",
-            "user_grants",
-            async ct => await (
-                from user in context.Users.AsNoTracking()
-                where user.Id == userId && user.Status == Domain.Users.UserStatus.Active
-                join assignment in context.UserRoleScopes.AsNoTracking()
-                    on user.Id equals assignment.UserId
-                where assignment.ScopeType != ScopeType.OrganizationalUnit
-                join allowedRoleScope in context.RoleAllowedScopeTypes.AsNoTracking()
-                    on new { assignment.RoleId, assignment.ScopeType }
-                    equals new { allowedRoleScope.RoleId, allowedRoleScope.ScopeType }
-                join rolePermission in context.RolePermissions.AsNoTracking()
-                    on assignment.RoleId equals rolePermission.RoleId
-                join permission in context.Permissions.AsNoTracking()
-                    on rolePermission.PermissionId equals permission.Id
-                join allowedScope in context.PermissionAllowedScopeTypes.AsNoTracking()
-                    on new { rolePermission.PermissionId, assignment.ScopeType }
-                    equals new { allowedScope.PermissionId, allowedScope.ScopeType }
-                join marker in context.AuthorizationPolicyVersions.AsNoTracking()
-                    on 1 equals 1
-                where marker.IsActive &&
-                      marker.ActiveVocabulary == "dotted-v1" &&
-                      PermissionVocabulary.DottedV1Codes.Contains(permission.Code)
-                select new UserPermissionScopeGrant(
-                    permission.Code,
-                    assignment.ScopeType,
-                    assignment.ScopeId))
-                .ToListAsync(ct),
+            $"auth:user-snapshot:{userId}:v{authorizationVersion}:p{policyMarker.ConcurrencyToken}:{policyMarker.ActiveVocabulary}",
+            "user_snapshot",
+            async ct =>
+            {
+                // One SQL statement gives assignment and grants the same PostgreSQL MVCC snapshot.
+                // Assignment remains present for suspended users (session/scope semantics); grants
+                // are empty unless the user is active and the policy vocabulary is enabled.
+                List<AuthorizationSnapshotRow> rows = await context.Database
+                    .SqlQueryRaw<AuthorizationSnapshotRow>("""
+                        SELECT a.id AS "assignment_id",
+                               a.user_id AS "user_id",
+                               a.role_id AS "role_id",
+                               a.scope_type AS "assignment_scope_type",
+                               a.scope_id AS "scope_id",
+                               p.code AS "permission_code",
+                               a.scope_type AS "grant_scope_type",
+                               a.scope_id AS "grant_scope_id"
+                        FROM public.user_role_scopes AS a
+                        LEFT JOIN public.users AS u
+                          ON u.id = a.user_id AND u.status = 'Active'
+                        LEFT JOIN public.role_allowed_scope_types AS ras
+                          ON ras.role_id = a.role_id AND ras.scope_type = a.scope_type
+                        LEFT JOIN public.role_permissions AS rp ON rp.role_id = a.role_id
+                        LEFT JOIN public.permissions AS p
+                          ON p.id = rp.permission_id
+                         AND u.id IS NOT NULL
+                         AND ras.role_id IS NOT NULL
+                         AND p.code = ANY ({0})
+                         AND EXISTS (
+                             SELECT 1 FROM public.permission_allowed_scope_types AS pas
+                             WHERE pas.permission_id = rp.permission_id
+                               AND pas.scope_type = a.scope_type)
+                         AND EXISTS (
+                             SELECT 1 FROM public.authorization_policy_versions AS marker
+                             WHERE marker.is_active AND marker.active_vocabulary = 'dotted-v1')
+                        WHERE a.user_id = {1} AND a.scope_type <> 'OrganizationalUnit'
+                        """, PermissionVocabulary.DottedV1Codes, userId)
+                    .ToListAsync(ct);
+
+                AuthorizationSnapshotRow? first = rows.FirstOrDefault();
+                UserAuthorizationAssignment? assignment = first is null
+                    ? null
+                    : new UserAuthorizationAssignment(first.AssignmentId, first.UserId, first.RoleId,
+                        Enum.Parse<ScopeType>(first.AssignmentScopeType, ignoreCase: false), first.ScopeId);
+                UserPermissionScopeGrant[] grants = rows
+                    .Where(row => row.PermissionCode is not null)
+                    .Select(row => new UserPermissionScopeGrant(
+                        row.PermissionCode!, Enum.Parse<ScopeType>(row.GrantScopeType, ignoreCase: false), row.GrantScopeId))
+                    .Distinct()
+                    .ToArray();
+                return new UserAuthorizationSnapshot(assignment, grants);
+            },
             new HybridCacheEntryOptions
             {
                 Expiration = TimeSpan.FromMinutes(10),
@@ -538,4 +549,18 @@ internal sealed class ScopeAuthorizationService(
         string PermissionCode,
         ScopeType ScopeType,
         Guid? ScopeId);
+
+    private sealed record UserAuthorizationSnapshot(
+        UserAuthorizationAssignment? Assignment,
+        IReadOnlyList<UserPermissionScopeGrant> Grants);
+
+    private sealed record AuthorizationSnapshotRow(
+        Guid AssignmentId,
+        Guid UserId,
+        Guid RoleId,
+        string AssignmentScopeType,
+        Guid? ScopeId,
+        string? PermissionCode,
+        string GrantScopeType,
+        Guid? GrantScopeId);
 }
