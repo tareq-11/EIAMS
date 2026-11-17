@@ -34,7 +34,9 @@ public sealed class LoginFailureWindowIntegrationTests(IntegrationTestWebAppFact
     {
         string username = $"login-window-{Guid.NewGuid():N}";
         await SeedUserAsync(username);
-        var clock = new MutableDateTimeProvider(new DateTime(2026, 10, 28, 8, 0, 0, DateTimeKind.Utc));
+        // Anchor the clock to real UTC: the shared fixture's login failure cleanup worker runs on
+        // the real clock and would delete counters that already look expired.
+        var clock = new MutableDateTimeProvider(RealUtcNow());
         GenericFailure? genericFailure = null;
 
         using (WebApplicationFactory<Program> firstFactory = CreateFactory(clock))
@@ -86,7 +88,9 @@ public sealed class LoginFailureWindowIntegrationTests(IntegrationTestWebAppFact
     {
         string username = $"login-concurrent-{Guid.NewGuid():N}";
         await SeedUserAsync(username);
-        var clock = new MutableDateTimeProvider(new DateTime(2026, 10, 28, 9, 0, 0, DateTimeKind.Utc));
+        // Anchor the clock to real UTC: the shared fixture's login failure cleanup worker runs on
+        // the real clock and would delete counters that already look expired.
+        var clock = new MutableDateTimeProvider(RealUtcNow());
         using WebApplicationFactory<Program> testFactory = CreateFactory(clock);
         using HttpClient client = CreateClient(testFactory);
 
@@ -113,7 +117,9 @@ public sealed class LoginFailureWindowIntegrationTests(IntegrationTestWebAppFact
         string otherUsername = $"login-ip-other-{Guid.NewGuid():N}";
         await SeedUserAsync(username);
         await SeedUserAsync(otherUsername);
-        var clock = new MutableDateTimeProvider(new DateTime(2026, 10, 28, 10, 0, 0, DateTimeKind.Utc));
+        // Anchor the clock to real UTC: the shared fixture's login failure cleanup worker runs on
+        // the real clock and would delete counters that already look expired.
+        var clock = new MutableDateTimeProvider(RealUtcNow());
         using WebApplicationFactory<Program> testFactory = CreateFactory(clock);
         using HttpClient client = CreateClient(testFactory);
 
@@ -227,6 +233,18 @@ public sealed class LoginFailureWindowIntegrationTests(IntegrationTestWebAppFact
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         context.LoginFailureCounters.Add(LoginFailureCounter.Start(pairKey, startedAt, TimeSpan.FromMinutes(15)));
         await context.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Returns the current UTC time truncated to whole seconds. The shared integration fixture runs
+    /// the login failure cleanup worker on the real clock, and that worker deletes every counter
+    /// whose expiry has already passed. Tests that need a counter row to survive therefore anchor
+    /// their clock to the current real time instead of a fixed past stamp.
+    /// </summary>
+    private static DateTime RealUtcNow()
+    {
+        DateTime nowUtc = DateTime.UtcNow;
+        return new DateTime(nowUtc.Ticks - nowUtc.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
     }
 
     private WebApplicationFactory<Program> CreateFactory(MutableDateTimeProvider clock) =>
