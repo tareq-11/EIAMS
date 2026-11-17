@@ -4782,14 +4782,14 @@
             "name": "SortBy",
             "in": "query",
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/Application.StockMovements.GetList.StockMovementSortField"
             }
           },
           {
             "name": "SortDirection",
             "in": "query",
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/Application.Abstractions.Sorting.SortDirection"
             }
           },
           {
@@ -5193,14 +5193,14 @@
             "name": "SortBy",
             "in": "query",
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/Application.InventoryBalances.GetList.InventoryBalanceSortField"
             }
           },
           {
             "name": "SortDirection",
             "in": "query",
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/Application.Abstractions.Sorting.SortDirection"
             }
           },
           {
@@ -18505,6 +18505,13 @@
         },
         "additionalProperties": false
       },
+      "Application.Abstractions.Sorting.SortDirection": {
+        "enum": [
+          "Ascending",
+          "Descending"
+        ],
+        "type": "string"
+      },
       "Application.Assets.GetById.AssetDetailsResponse": {
         "required": [
           "acquisitionDate",
@@ -19793,6 +19800,15 @@
           }
         },
         "additionalProperties": false
+      },
+      "Application.InventoryBalances.GetList.InventoryBalanceSortField": {
+        "enum": [
+          "WarehouseDisplayName",
+          "MaterialDisplayName",
+          "Quantity",
+          "LastUpdated"
+        ],
+        "type": "string"
       },
       "Application.InventoryBalances.GetList.LowStockProjectionResponse": {
         "required": [
@@ -21300,6 +21316,16 @@
           }
         },
         "additionalProperties": false
+      },
+      "Application.StockMovements.GetList.StockMovementSortField": {
+        "enum": [
+          "PostedAt",
+          "WarehouseDisplayName",
+          "MaterialDisplayName",
+          "MovementType",
+          "QuantityDelta"
+        ],
+        "type": "string"
       },
       "Application.UnitsOfMeasure.GetById.UnitOfMeasureResponse": {
         "required": [

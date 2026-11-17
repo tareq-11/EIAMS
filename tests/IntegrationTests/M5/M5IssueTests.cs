@@ -285,7 +285,12 @@ public sealed class M5IssueTests : BaseIntegrationTest
 
         context.Users.Add(Domain.Users.User.Create(userId, $"m5-issue-{suffix}@example.com", "M5", "Tester", "hash"));
         context.Organizations.Add(Organization.Create(organizationId, $"Organization {suffix}", $"O{suffix}"));
-        context.Sites.Add(Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null));
+        // The cross-governorate transfer policy is enabled, so the seeded site carries a governorate
+        // code; the transfer destination warehouse is created in this site, so both sides of the
+        // transfer share the governorate and the policy is genuinely evaluated (and passes).
+        Result<Site> site = Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null, "AMMAN");
+        site.IsSuccess.ShouldBeTrue();
+        context.Sites.Add(site.Value);
         context.OrganizationalUnits.Add(Domain.OrganizationalUnits.OrganizationalUnit.Create(
             organizationalUnitId, siteId, null, "Operations", "Department"));
         context.Employees.Add(Employee.Create(employeeId, organizationalUnitId, "Issue Recipient", $"E{suffix}", null));

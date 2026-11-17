@@ -757,6 +757,57 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         response.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
     }
 
+    [Fact]
+    public async Task InventorySortParameters_Should_AcceptOnlyTheExactContractMemberName()
+    {
+        // Arrange
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        InventoryReadSeed seed = await SeedInventoryAsync(userId);
+        await GrantWarehouseReadPermissionsAsync(userId, seed.AllowedWarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        string[] balanceSortFields =
+        [
+            "WarehouseDisplayName", "MaterialDisplayName", "Quantity", "LastUpdated"
+        ];
+        string[] movementSortFields =
+        [
+            "PostedAt", "WarehouseDisplayName", "MaterialDisplayName", "MovementType", "QuantityDelta"
+        ];
+
+        // Act + Assert: every contracted member name is a value the wire accepts.
+        foreach (string sortBy in balanceSortFields)
+        {
+            HttpResponseMessage response = await HttpClient.GetAsync(
+                $"inventory/balances?sortBy={sortBy}&sortDirection=Ascending&page=1&pageSize=10");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        }
+
+        foreach (string sortBy in movementSortFields)
+        {
+            HttpResponseMessage response = await HttpClient.GetAsync(
+                $"inventory/movements?sortBy={sortBy}&sortDirection=Descending&page=1&pageSize=10");
+            response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        }
+
+        // A lower-case name, an ordinal and an unknown member are not contract values: the server
+        // rejects them instead of silently ordering by a field the caller never named (D-INV-READ-01).
+        foreach (string invalid in new[] { "postedat", "0", "unknown" })
+        {
+            HttpResponseMessage response = await HttpClient.GetAsync(
+                $"inventory/balances?sortBy={invalid}&page=1&pageSize=10");
+            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+
+            HttpResponseMessage direction = await HttpClient.GetAsync(
+                $"inventory/balances?sortDirection={invalid}&page=1&pageSize=10");
+            direction.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await direction.Content.ReadAsStringAsync());
+
+            HttpResponseMessage movement = await HttpClient.GetAsync(
+                $"inventory/movements?sortBy={invalid}&page=1&pageSize=10");
+            movement.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await movement.Content.ReadAsStringAsync());
+        }
+    }
+
     private async Task AssertCsvRowsMatchJsonAsync<T>(
         string csvRoute,
         string jsonRoute,

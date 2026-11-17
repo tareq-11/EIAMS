@@ -13,8 +13,8 @@ public sealed record GetInventoryBalancesRequest(
     Guid? WarehouseId,
     Guid? MaterialId,
     string? Search,
-    string? SortBy,
-    string? SortDirection,
+    InventoryBalanceSortField? SortBy,
+    SortDirection? SortDirection,
     string? LowStockState);
 
 [ApiController]
@@ -34,19 +34,7 @@ public sealed class GetInventoryBalancesController(
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {
-        var sortBy = SortValue<InventoryBalanceSortField>.FromQuery(request.SortBy);
-        var sortDirection = SortValue<SortDirection>.FromQuery(request.SortDirection);
         var lowStockState = SortValue<LowStockState>.FromQuery(request.LowStockState);
-
-        if (sortBy.IsMalformed)
-        {
-            return CustomResults.Problem(UnsupportedContractValue(nameof(request.SortBy)), HttpContext);
-        }
-
-        if (sortDirection.IsMalformed)
-        {
-            return CustomResults.Problem(UnsupportedContractValue(nameof(request.SortDirection)), HttpContext);
-        }
 
         if (lowStockState.IsMalformed)
         {
@@ -59,8 +47,8 @@ public sealed class GetInventoryBalancesController(
             request.Search,
             pagination.Page,
             pagination.PageSize,
-            sortBy.Value,
-            sortDirection.Value,
+            request.SortBy,
+            request.SortDirection,
             lowStockState.Value);
 
         Result<PagedResult<InventoryBalanceResponse>> result = await handler.Handle(query, cancellationToken);

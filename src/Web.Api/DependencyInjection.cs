@@ -40,6 +40,8 @@ public static class DependencyInjection
                 options.Conventions.Insert(0, new ApiVersionRouteConvention("api/v1"));
                 // The count request bodies are closed contracts: an unknown key is a 400 (X3).
                 options.Filters.Add<StrictCountRequestBodyFilter>();
+                // The sort parameters are closed contracts too: only the exact member name binds.
+                options.ModelBinderProviders.Insert(0, new ContractEnumModelBinderProvider());
             })
             .AddJsonOptions(options =>
             {

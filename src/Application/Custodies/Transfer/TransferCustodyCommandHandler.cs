@@ -80,7 +80,12 @@ internal sealed class TransferCustodyCommandHandler(
 
         if (resolutionResult.IsFailure)
         {
-            return Result.Failure(resolutionResult.Error);
+            // B13: the new holder must not be probeable. A holder outside the caller's scope is
+            // answered exactly like a holder that does not exist, so the shared resolver's
+            // outside-scope answer is translated into the masked custody error here.
+            return Result.Failure(resolutionResult.Error.Code == CounterpartErrors.OutsideScope.Code
+                ? CustodyErrors.HolderNotFound(command.NewHolderType, command.NewHolderId)
+                : resolutionResult.Error);
         }
 
         DateTime nowUtc = dateTimeProvider.UtcNow;

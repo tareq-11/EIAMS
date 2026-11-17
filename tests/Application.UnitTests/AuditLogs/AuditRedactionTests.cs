@@ -113,4 +113,55 @@ public sealed class AuditRedactionTests
         _service.GetEntityTypeDisplayAr(entityType).ShouldBe(expectedAr);
         _service.GetEntityTypeDisplayEn(entityType).ShouldBe(expectedEn);
     }
+
+    [Theory]
+    [InlineData("IssueTo", "issue_reason", "سبب الصرف", "Issue Reason")]
+    [InlineData("IssueTo", "recipient_id", "معرف الجهة المستلمة", "Recipient ID")]
+    [InlineData("IssueTo", "recipient_type", "نوع الجهة المستلمة", "Recipient Type")]
+    [InlineData("TransferInfo", "destination_warehouse_id", "معرف مستودع الوجهة", "Destination Warehouse ID")]
+    [InlineData("TransferInfo", "transfer_reason", "سبب التحويل", "Transfer Reason")]
+    [InlineData("WarehouseDocument", "paper_document_number", "رقم المستند الورقي", "Paper Document Number")]
+    [InlineData("WarehouseDocument", "paper_document_year", "سنة المستند الورقي", "Paper Document Year")]
+    [InlineData("WarehouseDocument", "system_reference_number", "رقم المرجع النظامي", "System Reference Number")]
+    public void GetFieldDisplay_Should_ReturnArabicLabels_ForDocumentPetalFields(
+        string entityType,
+        string fieldName,
+        string expectedAr,
+        string expectedEn)
+    {
+        string displayAr = _service.GetFieldDisplayAr(entityType, fieldName);
+
+        displayAr.ShouldBe(expectedAr);
+        displayAr.ShouldNotBe(fieldName);
+        _service.GetFieldDisplayEn(entityType, fieldName).ShouldBe(expectedEn);
+    }
+
+    [Theory]
+    [InlineData("IssueTo", "issue_reason")]
+    [InlineData("IssueTo", "recipient_id")]
+    [InlineData("IssueTo", "recipient_type")]
+    [InlineData("TransferInfo", "destination_warehouse_id")]
+    [InlineData("TransferInfo", "transfer_reason")]
+    [InlineData("WarehouseDocument", "paper_document_number")]
+    [InlineData("WarehouseDocument", "paper_document_year")]
+    [InlineData("WarehouseDocument", "system_reference_number")]
+    public void GetFieldDisplayAr_Should_ReturnNonEmptyArabicWithoutLatinLetters(string entityType, string fieldName)
+    {
+        string displayAr = _service.GetFieldDisplayAr(entityType, fieldName);
+
+        displayAr.ShouldNotBeNullOrWhiteSpace();
+        displayAr.ShouldNotBe(fieldName);
+        displayAr.Any(IsLatinLetter).ShouldBeFalse();
+        displayAr.Any(char.IsLetter).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void GetFieldDisplay_Should_FallBackToRawFieldName_ForUnknownField()
+    {
+        _service.GetFieldDisplayAr("IssueTo", "not_a_known_field").ShouldBe("not_a_known_field");
+        _service.GetFieldDisplayEn("IssueTo", "not_a_known_field").ShouldBe("not_a_known_field");
+    }
+
+    private static bool IsLatinLetter(char character) =>
+        character is >= 'a' and <= 'z' or >= 'A' and <= 'Z';
 }
