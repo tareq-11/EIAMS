@@ -1,4 +1,5 @@
 using Domain.AssetMovementHistories;
+using Domain.AuditLogs;
 using Domain.Common;
 using Domain.CustodyHistories;
 using Domain.DocumentLines;
@@ -64,6 +65,27 @@ public sealed class AuditEntityRegistryTests
         mapping.AggregateType.ShouldBe("Role");
         mapping.EntityIdSelector!(rolePermission).ShouldBe(roleId);
         mapping.AggregateIdSelector!(rolePermission).ShouldBe(roleId);
+    }
+
+    [Fact]
+    public void Registry_Should_MapAllowedScopeTypeToKnownRoleAggregate_WhenQueried()
+    {
+        // Arrange
+        var roleId = Guid.NewGuid();
+        var allowedScopeType = RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse);
+
+        // Act
+        bool resolved = registry.TryGet(
+            allowedScopeType.GetType(),
+            out AuditEntityRegistry.Mapping? mapping);
+
+        // Assert
+        resolved.ShouldBeTrue();
+        mapping!.EntityType.ShouldBe("RoleAllowedScopeType");
+        KnownAuditEntityTypes.IsKnown(mapping.EntityType).ShouldBeTrue();
+        mapping.AggregateType.ShouldBe("Role");
+        mapping.EntityIdSelector(allowedScopeType).ShouldBe(roleId);
+        mapping.AggregateIdSelector!(allowedScopeType).ShouldBe(roleId);
     }
 
     [Fact]
@@ -201,19 +223,71 @@ public sealed class AuditEntityRegistryTests
             if (registry.TryGet(clrType, out _))
             {
                 continue;
-            }
+                            }
 
-            if (AuditEntityRegistry.TechnicalExclusions.ContainsKey(clrType))
+                            if (AuditEntityRegistry.TechnicalExclusions.ContainsKey(clrType))
+                            {
+                                continue;
+                            }
+
+                            offenders.Add(clrType.Name);
+                        }
+
+                        // Assert
+                        offenders.ShouldBeEmpty(
+                            "Every mutable entity in the model must be audit-mapped or explicitly excluded with a reason.");
+                    }
+
+    /// <summary>
+    /// Every entity mapped in <see cref="AuditEntityRegistry"/> must reference a
+    /// canonical name that <see cref="KnownAuditEntityTypes.All"/> recognizes.
+    /// The interceptor passes the registry's <c>EntityType</c> string to
+    /// <c>AuditLog.Create</c>, which validates it against the allowlist; a
+    /// mismatch raises <c>AuditLogs.EntityTypeInvalid</c> at SaveChanges and
+    /// turns the originating command into a 500. This test catches the
+    /// failure mode that bit the D-OPEN-02 zero-stock initialization
+    /// endpoint on first run: a new entity was added to the registry but
+    /// forgot to register its name here.
+    /// </summary>
+    [Fact]
+    public void Registry_Should_ReferenceKnownEntityTypeForEveryMapping_WhenAuditing()
+    {
+        // Arrange. The registry keeps its mappings in a private STATIC field named
+        // "Mappings" (AuditEntityRegistry.cs:63). Reading the field must use the
+        // Static flag and the exact field name: an earlier revision of this test
+        // asked for an instance field named "mappings", so GetField returned null,
+        // the enumeration below stayed empty, and the guard passed vacuously —
+        // which is exactly why the missing DocumentLineAssetInput allowlist entry
+        // shipped to a 500. Do not "simplify" this back to an instance lookup.
+        AuditEntityRegistry reg = new();
+        System.Reflection.FieldInfo mappingsField = typeof(AuditEntityRegistry)
+            .GetField("Mappings", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)
+            ?? throw new InvalidOperationException(
+                "AuditEntityRegistry.Mappings was not found; the drift guard would pass vacuously.");
+        object? raw = mappingsField.GetValue(reg);
+        IEnumerable<KeyValuePair<Type, AuditEntityRegistry.Mapping>> mappings = raw switch
+        {
+            IEnumerable<KeyValuePair<Type, AuditEntityRegistry.Mapping>> typed => typed,
+            _ => throw new InvalidOperationException(
+                "AuditEntityRegistry.Mappings was not a mapping dictionary; the drift guard would pass vacuously."),
+        };
+
+        List<string> offenders = [];
+
+        // Act
+        foreach (KeyValuePair<Type, AuditEntityRegistry.Mapping> entry in mappings)
+        {
+            string entityType = entry.Value.EntityType;
+
+            if (!KnownAuditEntityTypes.IsKnown(entityType))
             {
-                continue;
+                offenders.Add($"{entry.Key.Name} -> {entityType}");
             }
-
-            offenders.Add(clrType.Name);
         }
 
         // Assert
         offenders.ShouldBeEmpty(
-            "Every mutable entity in the model must be audit-mapped or explicitly excluded with a reason.");
+            "Every AuditEntityRegistry.EntityType must be a known canonical name (see KnownAuditEntityTypes).");
     }
 
     private static ApplicationDbContext BuildContextWithoutConnecting()

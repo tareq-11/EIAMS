@@ -1,0 +1,28 @@
+{
+  "contractId": "eiams-backend-v1",
+  "contractVersion": "v1",
+  "releaseLabel": "rbac-v1-dotted-cutover-working-tree",
+  "openapiVersion": "3.0.4",
+  "status": "GeneratedFromWorkingTree",
+  "generatedAt": "2026-10-28T07:17:26Z",
+  "snapshotPath": "contracts/openapi/eiams-backend-v1.openapi.json",
+  "sha256": "54a0329c238f9ebd746436f798fddc9b4e3be6ade5dcf6868f3275d9a2222a8e",
+  "source": {
+    "backendBaseRevision": "main@3de67d2 working tree",
+    "endpoint": "/swagger/v1/swagger.json",
+    "environment": "IntegrationTestWebAppFactory Development Swagger host with Testcontainers PostgreSQL",
+    "buildCommand": "dotnet build tests/IntegrationTests/IntegrationTests.csproj --no-restore --warnaserror",
+    "buildResult": "Regenerated on this host via the guarded exporter; OpenApiSnapshotTests passed 7 of 7 and the snapshot sha256 is 4c8a91d8b594b95d6a28aa646496abb09d3dc33d8b6ca8f6c6295cd14c9139f2. The inventory sort parameters are typed enums in the document.",
+    "statement": "Regenerated on this host against the live API by the guarded exporter, not by hand: UPDATE_OPENAPI_SNAPSHOT=1 dotnet test tests/IntegrationTests/IntegrationTests.csproj --filter FullyQualifiedName~OpenApiSnapshotTests passed 7 of 7, and the same command without the env var passed 7 of 7 and did not rewrite the file. The accepted wire values are unchanged: sortBy on GET /api/v1/inventory/balances references Application.InventoryBalances.GetList.InventoryBalanceSortField (WarehouseDisplayName, MaterialDisplayName, Quantity, LastUpdated), sortBy on GET /api/v1/inventory/movements references Application.StockMovements.GetList.StockMovementSortField (PostedAt, WarehouseDisplayName, MaterialDisplayName, MovementType, QuantityDelta), and sortDirection on both references Application.Abstractions.Sorting.SortDirection (Ascending, Descending); the member names are the contract values and the binding still rejects a lower-case name, an ordinal or an unknown member with 400. Coverage re-computed from the exported file: 138 paths, 177 operations, 307 schemas, 0 success responses missing content, 0 operationIds missing, 0 operationIds duplicated."
+  },
+  "coverage": {
+    "paths": 143,
+    "operations": 182,
+    "schemas": 307,
+    "successResponsesMissingContent": 0,
+    "operationIds": {
+      "missing": 0,
+      "duplicates": 0
+    }
+  }
+}

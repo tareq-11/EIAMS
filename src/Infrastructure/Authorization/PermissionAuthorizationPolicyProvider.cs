@@ -5,6 +5,11 @@ namespace Infrastructure.Authorization;
 
 internal sealed class PermissionAuthorizationPolicyProvider : DefaultAuthorizationPolicyProvider
 {
+    // DI registers this provider transiently, so no per-instance lock or cache can give
+    // mutual exclusion: the contended resource is the shared singleton
+    // AuthorizationOptions.PolicyMap, a plain Dictionary without any synchronization.
+    private static readonly object PolicyMapGate = new();
+
     private readonly AuthorizationOptions _authorizationOptions;
 
     public PermissionAuthorizationPolicyProvider(IOptions<AuthorizationOptions> options)
@@ -22,12 +27,35 @@ internal sealed class PermissionAuthorizationPolicyProvider : DefaultAuthorizati
             return policy;
         }
 
-        AuthorizationPolicy permissionPolicy = new AuthorizationPolicyBuilder()
-            .AddRequirements(new PermissionRequirement(policyName))
-            .Build();
+        // GetPolicyAsync runs on every authorization check; concurrent nor-yet-registered
+        // policy names must not mutate PolicyMap in parallel.
+        lock (PolicyMapGate)
+        {
+            // Another provider instance may have registered the policy between our base
+            // read and this lock, so re-check before building to prevent a double add.
+            if (_authorizationOptions.GetPolicy(policyName) is AuthorizationPolicy existing)
+            {
+                return existing;
+            }
 
-        _authorizationOptions.AddPolicy(policyName, permissionPolicy);
+            AuthorizationPolicy permissionPolicy = new AuthorizationPolicyBuilder()
+                .AddRequirements(CreateRequirement(policyName))
+                .Build();
 
-        return permissionPolicy;
+            _authorizationOptions.AddPolicy(policyName, permissionPolicy);
+
+            return permissionPolicy;
+        }
+    }
+
+    private static IAuthorizationRequirement CreateRequirement(string policyName)
+    {
+        if (policyName.StartsWith("any:", StringComparison.Ordinal))
+        {
+            string[] permissions = policyName[4..].Split('|', StringSplitOptions.RemoveEmptyEntries);
+            return new AnyPermissionRequirement(permissions);
+        }
+
+        return new PermissionRequirement(policyName);
     }
 }

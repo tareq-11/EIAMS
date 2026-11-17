@@ -3,12 +3,15 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
+using Application.WarehouseDocuments;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.MaterialFamilies;
 using Domain.Materials;
 using Domain.MaterialUnitConversions;
 using Domain.WarehouseDocuments;
+using Application.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SharedKernel;
@@ -19,7 +22,9 @@ internal sealed class AddDocumentLineCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IOptions<AssetCreationOptions> assetCreationOptions)
+    IOptions<AssetCreationOptions> assetCreationOptions,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<AddDocumentLineCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(AddDocumentLineCommand command, CancellationToken cancellationToken)
@@ -75,6 +80,13 @@ internal sealed class AddDocumentLineCommandHandler(
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
 
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return Result.Failure<Guid>(capabilityResult.Error);
+        }
+
         Result openingTypeResult = OpeningLineRules.Validate(
             document.DocumentType,
             document.Id,
@@ -89,7 +101,7 @@ internal sealed class AddDocumentLineCommandHandler(
             command.MaterialId,
             command.Quantity,
             command.UnitId,
-            catalog.Family.BaseUnitId,
+            catalog.BaseUnitId,
             catalog.Conversion);
 
         if (baseQuantityResult.IsFailure)
@@ -133,6 +145,13 @@ internal sealed class AddDocumentLineCommandHandler(
             return Result.Failure<Guid>(documentLimitResult.Error);
         }
 
+        Result<DocumentLineProvenance> provenanceResult = catalog.CaptureProvenance();
+
+        if (provenanceResult.IsFailure)
+        {
+            return Result.Failure<Guid>(provenanceResult.Error);
+        }
+
         Result<DocumentLine> lineResult = DocumentLine.Create(
             lineId,
             command.DocumentId,
@@ -144,7 +163,8 @@ internal sealed class AddDocumentLineCommandHandler(
             command.UnitPrice,
             command.BatchNumber,
             command.ExpiryDate,
-            command.OpeningType);
+            command.OpeningType,
+            provenance: provenanceResult.Value);
 
         if (lineResult.IsFailure)
         {

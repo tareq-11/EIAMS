@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 
 namespace IntegrationTests.Api;
@@ -10,14 +11,20 @@ public sealed class ApiResponseContractTests(IntegrationTestWebAppFactory factor
     [Fact]
     public async Task SuccessfulResponse_Should_ContainDataAndRequestMetadata()
     {
+        await AuthenticateAsAdministratorAsync();
+
         HttpResponseMessage response = await HttpClient.PostAsJsonAsync(
-            "users/register",
+            "admin/users",
             new
             {
                 email = UniqueEmail(),
+                username = $"contract-{Guid.NewGuid():N}",
                 firstName = "Contract",
                 lastName = "Tester",
-                password = "Password123!"
+                password = "Password123!",
+                roleId = Domain.Roles.WellKnownRoles.AdministratorId,
+                scopeType = "Enterprise",
+                scopeId = (Guid?)null
             });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Created);
@@ -34,14 +41,20 @@ public sealed class ApiResponseContractTests(IntegrationTestWebAppFactory factor
     [Fact]
     public async Task InvalidRequest_Should_ReturnStructuredValidationDetails()
     {
+        await AuthenticateAsAdministratorAsync();
+
         HttpResponseMessage response = await HttpClient.PostAsJsonAsync(
-            "users/register",
+            "admin/users",
             new
             {
                 email = "not-an-email",
+                username = "valid-user",
                 firstName = "",
                 lastName = "",
-                password = "weak"
+                password = "weak",
+                roleId = Domain.Roles.WellKnownRoles.AdministratorId,
+                scopeType = "Enterprise",
+                scopeId = (Guid?)null
             });
 
         response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
@@ -54,6 +67,59 @@ public sealed class ApiResponseContractTests(IntegrationTestWebAppFactory factor
         error.GetProperty("message").GetString().ShouldNotBeNullOrWhiteSpace();
         error.GetProperty("details").EnumerateObject().ShouldNotBeEmpty();
         error.GetProperty("request_id").GetString().ShouldNotBeNullOrWhiteSpace();
+    }
+
+    [Fact]
+    public async Task JsonTypeMismatch_Should_NotExposeImplementationDetails()
+    {
+        await AuthenticateAsAdministratorAsync();
+
+        using var content = new StringContent(
+            """
+            {
+              "name": "Warehouse Manager",
+              "nameAr": "مدير المستودع",
+              "description": "Manages one warehouse",
+              "allowedScopeTypes": "Warehouse"
+            }
+            """,
+            Encoding.UTF8,
+            "application/json");
+
+        HttpResponseMessage response = await HttpClient.PostAsync("admin/roles", content);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        string responseJson = await response.Content.ReadAsStringAsync();
+        using var body = JsonDocument.Parse(responseJson);
+        JsonElement error = body.RootElement.GetProperty("error");
+        JsonElement details = error.GetProperty("details");
+
+        body.RootElement.GetProperty("success").GetBoolean().ShouldBeFalse();
+        error.GetProperty("code").GetString().ShouldBe("REQUEST_VALIDATION_FAILED");
+        details.TryGetProperty("allowedScopeTypes", out JsonElement fieldErrors).ShouldBeTrue();
+        fieldErrors[0].GetString().ShouldBe("The submitted value has an invalid format.");
+        details.TryGetProperty("request", out _).ShouldBeFalse();
+        responseJson.ShouldNotContain("System.");
+        responseJson.ShouldNotContain("Domain.");
+        responseJson.ShouldNotContain("IReadOnlyCollection");
+        responseJson.ShouldNotContain("LineNumber");
+        responseJson.ShouldNotContain("BytePositionInLine");
+    }
+
+    [Fact]
+    public async Task OversizedSearch_Should_ReturnValidationErrorBeforeQueryExecution()
+    {
+        await AuthenticateAsAdministratorAsync();
+        string search = new('x', 201);
+
+        HttpResponseMessage response = await HttpClient.GetAsync(
+            $"admin/users?search={search}&page=1&pageSize=20");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        using JsonDocument body = await ReadJsonAsync(response);
+        JsonElement error = body.RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe("VALIDATION_GENERAL");
+        error.GetProperty("details").EnumerateObject().ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -93,13 +159,17 @@ public sealed class ApiResponseContractTests(IntegrationTestWebAppFactory factor
         await RegisterUserAsync(email);
 
         HttpResponseMessage response = await HttpClient.PostAsJsonAsync(
-            "users/register",
+            "admin/users",
             new
             {
                 email,
+                username = UsernameFor(email),
                 firstName = "Duplicate",
                 lastName = "User",
-                password = "Password123!"
+                password = "Password123!",
+                roleId = Domain.Roles.WellKnownRoles.AdministratorId,
+                scopeType = "Enterprise",
+                scopeId = (Guid?)null
             });
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);

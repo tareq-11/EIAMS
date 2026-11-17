@@ -74,7 +74,7 @@ internal sealed class UpsertReceivingInfoCommandHandler(
                 document.Id,
                 command.SupplierRef,
                 command.SupplierInvoiceRef,
-                command.ReceivingType);
+                ReceivingType.Supplier);
 
             if (createResult.IsFailure)
             {
@@ -87,19 +87,19 @@ internal sealed class UpsertReceivingInfoCommandHandler(
         }
         else
         {
-            string normalizedSupplierRef = command.SupplierRef.Trim();
+            string normalizedSupplierRef = command.SupplierRef?.Trim() ?? string.Empty;
             string? normalizedInvoiceRef = string.IsNullOrWhiteSpace(command.SupplierInvoiceRef)
                 ? null
                 : command.SupplierInvoiceRef.Trim();
 
             hasChanges = info.SupplierRef != normalizedSupplierRef ||
                 info.SupplierInvoiceRef != normalizedInvoiceRef ||
-                info.ReceivingType != command.ReceivingType;
+                info.ReceivingType != ReceivingType.Supplier;
 
             infoResult = info.Update(
-                command.SupplierRef,
+                normalizedSupplierRef,
                 command.SupplierInvoiceRef,
-                command.ReceivingType);
+                ReceivingType.Supplier);
         }
 
         if (infoResult.IsFailure)

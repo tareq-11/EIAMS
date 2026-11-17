@@ -131,7 +131,7 @@ public sealed class M5IssueTests : BaseIntegrationTest
     }
 
     [Fact]
-    public async Task UpsertIssueTo_Should_ReturnExternalNotSupportedAndNotPersist()
+    public async Task UpsertIssueTo_Should_ReturnRecipientNotFoundAndNotPersist_WhenExternalPartyDoesNotExist()
     {
         // Arrange
         M5IssueSeed seed = await SeedAsync();
@@ -156,7 +156,7 @@ public sealed class M5IssueTests : BaseIntegrationTest
         ApiErrorEnvelope? body = await response.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
         body.ShouldNotBeNull();
         body.Success.ShouldBeFalse();
-        body.Error.Code.ShouldBe("ISSUE_TOS_EXTERNAL_RECIPIENT_NOT_SUPPORTED");
+        body.Error.Code.ShouldBe("ISSUE_TOS_RECIPIENT_NOT_FOUND");
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await context.IssueTos.AnyAsync(item => item.Id == document.Id)).ShouldBeFalse();
@@ -230,7 +230,8 @@ public sealed class M5IssueTests : BaseIntegrationTest
                 "Transfer destination",
                 $"TD{Guid.NewGuid():N}"[..12],
                 "Main",
-                true));
+                true,
+                source.OrganizationalUnitId));
             document = WarehouseDocument.CreateDraft(
                 Guid.NewGuid(),
                 source.Id,
@@ -284,33 +285,48 @@ public sealed class M5IssueTests : BaseIntegrationTest
 
         context.Users.Add(Domain.Users.User.Create(userId, $"m5-issue-{suffix}@example.com", "M5", "Tester", "hash"));
         context.Organizations.Add(Organization.Create(organizationId, $"Organization {suffix}", $"O{suffix}"));
-        context.Sites.Add(Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null));
+        // The cross-governorate transfer policy is enabled, so the seeded site carries a governorate
+        // code; the transfer destination warehouse is created in this site, so both sides of the
+        // transfer share the governorate and the policy is genuinely evaluated (and passes).
+        Result<Site> site = Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null, "AMMAN");
+        site.IsSuccess.ShouldBeTrue();
+        context.Sites.Add(site.Value);
         context.OrganizationalUnits.Add(Domain.OrganizationalUnits.OrganizationalUnit.Create(
             organizationalUnitId, siteId, null, "Operations", "Department"));
         context.Employees.Add(Employee.Create(employeeId, organizationalUnitId, "Issue Recipient", $"E{suffix}", null));
-        context.Warehouses.Add(Warehouse.Create(warehouseId, siteId, $"Warehouse {suffix}", $"W{suffix}", "Main", true));
+        context.Warehouses.Add(Warehouse.Create(
+            warehouseId,
+            siteId,
+            $"Warehouse {suffix}",
+            $"W{suffix}",
+            "Main",
+            true,
+            organizationalUnitId));
         context.UnitsOfMeasure.Add(UnitOfMeasure.Create(unitId, $"Piece {suffix}", $"P{suffix}", "Count"));
         context.MaterialDomains.Add(MaterialDomain.Create(domainId, $"Domain {suffix}", $"D{suffix}"));
         context.MaterialCategories.Add(MaterialCategory.Create(categoryId, domainId, null, $"Category {suffix}", $"C{suffix}"));
-        context.MaterialFamilies.Add(MaterialFamily.Create(familyId, categoryId, $"Family {suffix}", $"F{suffix}", unitId));
+        context.MaterialFamilies.Add(MaterialFamily.Create(familyId, categoryId, $"Family {suffix}", $"F{suffix}"));
         context.Materials.Add(Material.Create(
             materialId,
             familyId,
+            unitId,
             $"Material {suffix}",
             null,
             $"M{suffix}",
             MaterialKind.Consumable,
             TrackingType.Quantity,
             false,
-            false,
             null));
         var capability = WarehouseCapability.Create(Guid.NewGuid(), warehouseId, domainId);
         context.WarehouseCapabilities.Add(capability);
         context.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
             Guid.NewGuid(), capability.Id, OperationType.Issue));
+        // Opening documents additionally require the dedicated Opening operation (D-OPEN-02).
+        context.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
+            Guid.NewGuid(), capability.Id, OperationType.Opening));
         await context.SaveChangesAsync();
 
-        return new M5IssueSeed(userId, warehouseId, employeeId, unitId, materialId);
+        return new M5IssueSeed(userId, warehouseId, organizationalUnitId, employeeId, unitId, materialId);
     }
 
     private async Task<WarehouseDocument> CreateDraftIssueAsync(M5IssueSeed seed)
@@ -356,9 +372,21 @@ public sealed class M5IssueTests : BaseIntegrationTest
         string suffix = Guid.NewGuid().ToString("N")[..10];
         var document = WarehouseDocument.CreateDraft(
             Guid.NewGuid(), seed.WarehouseId, documentType, $"{documentType}-{suffix}");
+        if (documentType == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            document.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
+        Material material = await context.Materials.SingleAsync(item => item.Id == seed.MaterialId);
+        DocumentLineProvenance provenance = DocumentLineProvenance.Create(
+            material.CatalogVersion,
+            material.MaterialKind,
+            material.TrackingType,
+            material.BaseUnitId).Value;
         Result<DocumentLine> lineResult = DocumentLine.Create(
             Guid.NewGuid(), document.Id, seed.MaterialId, DocumentLineType.Normal, quantity, seed.UnitId,
-            quantity, null, null, null, openingType);
+            quantity, null, null, null, openingType, provenance: provenance);
         lineResult.IsSuccess.ShouldBeTrue();
         context.WarehouseDocuments.Add(document);
         context.DocumentLines.Add(lineResult.Value);
@@ -403,11 +431,14 @@ public sealed class M5IssueTests : BaseIntegrationTest
             .Where(scopeItem => scopeItem.UserId == userId)
             .ToListAsync();
         context.UserRoleScopes.RemoveRange(existingGrants);
-        context.Roles.Add(Role.Create(roleId, $"M5 Issue {roleId:N}", null));
+        context.Roles.Add(Role.Create(roleId, $"M5 Issue {roleId:N}", "دور اختباري", null));
+        context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
         context.RolePermissions.AddRange(
-            RolePermission.Create(roleId, WellKnownPermissions.WarehouseDocumentsEditId),
-            RolePermission.Create(roleId, WellKnownPermissions.WarehouseDocumentsViewId));
-        context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentUpdateId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentViewId));
+        context.UserRoleScopes.Add(UserRoleScope.Create(
+            Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
         await context.SaveChangesAsync();
     }
 
@@ -417,7 +448,13 @@ public sealed class M5IssueTests : BaseIntegrationTest
             .Select(balance => balance.Quantity)
             .SingleAsync();
 
-    private sealed record M5IssueSeed(Guid UserId, Guid WarehouseId, Guid EmployeeId, Guid UnitId, Guid MaterialId);
+    private sealed record M5IssueSeed(
+        Guid UserId,
+        Guid WarehouseId,
+        Guid OrganizationalUnitId,
+        Guid EmployeeId,
+        Guid UnitId,
+        Guid MaterialId);
     private sealed record SubmittedIssue(Guid DocumentId, int RowVersion);
     private sealed record DocumentDetails(IssueToDetails? IssueTo, TransferInfoDetails? TransferInfo);
     private sealed record IssueToDetails(string RecipientType, Guid RecipientId, string IssueReason);

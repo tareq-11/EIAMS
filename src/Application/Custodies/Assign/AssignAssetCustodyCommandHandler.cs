@@ -79,6 +79,24 @@ internal sealed class AssignAssetCustodyCommandHandler(
             return Result.Failure<Guid>(CustodyErrors.NotOperational(current.Id));
         }
 
+        // B13: a custody holder must not be probeable. The scope check runs before the employee's
+        // state is resolved, so an employee outside the caller's scope is refused with exactly the
+        // error a holder that does not exist gets - same code, same message, same status - and the
+        // response cannot be used to learn which employee ids exist. The check itself stays: the
+        // assignment is still refused.
+        bool employeeInsideScope = await scopeAuthorizationService.CanAccessPartyAsync(
+            userContext.UserId,
+            PartyType.Employee,
+            command.EmployeeId,
+            cancellationToken);
+
+        if (!employeeInsideScope)
+        {
+            return Result.Failure<Guid>(CustodyErrors.HolderNotFound(
+                PartyType.Employee,
+                command.EmployeeId));
+        }
+
         ActivePartyLookupStatus employeeStatus = await activePartyLookup.GetStatusAsync(
             PartyType.Employee,
             command.EmployeeId,

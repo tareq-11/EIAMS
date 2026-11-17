@@ -14,21 +14,24 @@ public sealed class CreateReversalDocumentController(ICommandHandler<CreateRever
     : ControllerBase
 {
     [HttpPost("{documentId:guid}/reversals")]
-    [HasPermission(PermissionCodes.WarehouseDocuments.Create)]
+    [HasPermission(PermissionCodes.WarehouseDocuments.Reverse)]
     [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status201Created)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
-    public async Task<IResult> Handle(Guid documentId, CancellationToken cancellationToken)
+    public async Task<IResult> Handle(
+        Guid documentId,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        var command = new CreateReversalDocumentCommand(documentId);
+        var command = new CreateReversalDocumentCommand(documentId, idempotencyKey);
 
         Result<Guid> result = await handler.Handle(command, cancellationToken);
 
         return result.ToCreatedApiResponse(
             HttpContext,
-            reversalId => $"/warehouse-documents/{reversalId}");
+            reversalId => $"/api/v1/warehouse-documents/{reversalId}");
     }
 }

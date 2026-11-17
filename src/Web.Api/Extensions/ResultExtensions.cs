@@ -1,4 +1,4 @@
-﻿using Application.Abstractions.Pagination;
+using Application.Abstractions.Pagination;
 using SharedKernel;
 using Web.Api.Infrastructure;
 
@@ -34,7 +34,41 @@ public static class ResultExtensions
         return ApiResults.Ok(
             context,
             page.Items,
-            new ApiPagination(page.Page, page.PageSize, page.TotalItems, page.TotalPages));
+            new ApiPagination(
+                page.Page,
+                page.PageSize,
+                page.TotalItems,
+                page.TotalPages,
+                HasPreviousPage: page.Page > 1,
+                HasNextPage: page.Page < page.TotalPages,
+                TotalCount: page.TotalItems));
+    }
+
+    public static IResult ToKeysetApiResponse<T>(
+        this Result<KeysetPage<T>> result,
+        HttpContext context)
+    {
+        if (result.IsFailure)
+        {
+            return CustomResults.Problem(result, context);
+        }
+
+        KeysetPage<T> page = result.Value;
+
+        return ApiResults.Ok(
+            context,
+            page.Items,
+            new ApiPagination(
+                Page: 1,
+                PageSize: page.PageSize,
+                TotalItems: null,
+                TotalPages: null,
+                HasPreviousPage: false,
+                HasNextPage: page.HasMore,
+                TotalCount: null,
+                Mode: "cursor",
+                NextCreatedAtUtc: page.NextCreatedAtUtc,
+                NextId: page.NextId));
     }
 
     public static IResult ToApiResponse(this Result<Guid> result, HttpContext context)
@@ -54,6 +88,16 @@ public static class ResultExtensions
                 context,
                 locationFactory(result.Value),
                 new ResourceIdResponse(result.Value))
+            : CustomResults.Problem(result, context);
+    }
+
+    public static IResult ToCreatedApiResponse<T>(
+        this Result<T> result,
+        HttpContext context,
+        Func<T, string> locationFactory)
+    {
+        return result.IsSuccess
+            ? ApiResults.Created(context, locationFactory(result.Value), result.Value)
             : CustomResults.Problem(result, context);
     }
 

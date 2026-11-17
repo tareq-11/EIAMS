@@ -8,13 +8,14 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.MaterialUnitConversions;
 
 [ApiController]
-[Route("materials/{materialId:guid}/unit-conversions")]
+[Route("catalog/materials/{materialId:guid}/unit-conversions")]
 [Tags(Tags.MaterialUnitConversions)]
 public sealed class AddController(ICommandHandler<AddMaterialUnitConversionCommand, Guid> handler) : ControllerBase
 {
     public sealed record RequestBody([property: JsonRequired] Guid FromUnitId, [property: JsonRequired] Guid ToBaseUnitId, [property: JsonRequired] decimal Factor);
 
     [HttpPost]
+    [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.Materials.Manage)]
     public async Task<IResult> Handle(Guid materialId, RequestBody request, CancellationToken cancellationToken)
     {

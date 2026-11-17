@@ -19,6 +19,12 @@ internal sealed class RecordInventoryCountActualsCommandHandler(
         RecordInventoryCountActualsCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.EnterActual, cancellationToken))
+        {
+            return Result.Failure(InventoryCountErrors.Forbidden);
+        }
+
         InventoryCount? count = await context.InventoryCounts
             .SingleOrDefaultAsync(item => item.Id == command.CountId, cancellationToken);
 
@@ -65,7 +71,13 @@ internal sealed class RecordInventoryCountActualsCommandHandler(
             }
         }
 
-        count.RegisterLineMutation();
+        // A10: actuals are writable only while InProgress; the domain rejects the write on a
+        // Completed count (the database trigger enforces the same rule again).
+        Result actualMutation = count.RegisterActualMutation();
+        if (actualMutation.IsFailure)
+        {
+            return actualMutation;
+        }
 
         try
         {

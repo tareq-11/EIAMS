@@ -2,6 +2,7 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Recipients;
 using Domain.Common;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
@@ -12,20 +13,32 @@ namespace Application.WarehouseDocuments.GetById;
 internal sealed class GetWarehouseDocumentByIdQueryHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    ICounterpartResolver counterpartResolver)
     : IQueryHandler<GetWarehouseDocumentByIdQuery, WarehouseDocumentDetailsResponse>
 {
     public async Task<Result<WarehouseDocumentDetailsResponse>> Handle(
         GetWarehouseDocumentByIdQuery query,
         CancellationToken cancellationToken)
     {
-        WarehouseDocumentDetailsResponse? document = await context.WarehouseDocuments
-            .AsNoTracking()
-            .Where(d => d.Id == query.DocumentId)
-            .Select(d => new WarehouseDocumentDetailsResponse
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
+        {
+            return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.Forbidden);
+        }
+
+        WarehouseDocumentDetailsResponse? document = await (
+            from d in context.WarehouseDocuments.AsNoTracking()
+            join w in context.Warehouses.AsNoTracking() on d.WarehouseId equals w.Id
+            where d.Id == query.DocumentId
+            select new WarehouseDocumentDetailsResponse
             {
                 Id = d.Id,
                 WarehouseId = d.WarehouseId,
+                WarehouseCode = w.Code,
+                WarehouseName = w.Name,
+                CreatedAtUtc = d.CreatedAtUtc,
+                CreatedBy = d.CreatedBy,
                 DocumentType = d.DocumentType.ToString(),
                 PaperDocumentNumber = d.PaperDocumentNumber,
                 PaperDocumentYear = d.PaperDocumentYear,
@@ -44,14 +57,8 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
             return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure<WarehouseDocumentDetailsResponse>(WarehouseDocumentErrors.NotFound(query.DocumentId));
         }
@@ -87,6 +94,17 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                         IssueReason = info.IssueReason
                     })
                     .SingleOrDefaultAsync(cancellationToken);
+
+                if (document.IssueTo is not null &&
+                    Enum.TryParse(document.IssueTo.RecipientType, out PartyType issueRecipientType))
+                {
+                    CounterpartResolution? recipient = await counterpartResolver.ResolveAsync(
+                        issueRecipientType,
+                        document.IssueTo.RecipientId,
+                        cancellationToken);
+                    document.IssueTo.RecipientDisplayName = recipient?.DisplayName;
+                    document.IssueTo.RecipientStatus = recipient?.Status.ToString();
+                }
                 break;
             case "Transfer":
                 document.TransferInfo = await context.TransferInfos
@@ -109,6 +127,27 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                         ReturnReason = info.ReturnReason
                     })
                     .SingleOrDefaultAsync(cancellationToken);
+
+                if (document.ReturnInfo is not null)
+                {
+                    var originalRecipient = await context.IssueTos
+                        .AsNoTracking()
+                        .Where(info => info.Id == document.ReturnInfo.OriginalIssueDocumentId)
+                        .Select(info => new { info.RecipientType, info.RecipientId })
+                        .SingleOrDefaultAsync(cancellationToken);
+
+                    if (originalRecipient is not null)
+                    {
+                        CounterpartResolution? recipient = await counterpartResolver.ResolveAsync(
+                            originalRecipient.RecipientType,
+                            originalRecipient.RecipientId,
+                            cancellationToken);
+                        document.ReturnInfo.OriginalRecipientType = originalRecipient.RecipientType.ToString();
+                        document.ReturnInfo.OriginalRecipientId = originalRecipient.RecipientId;
+                        document.ReturnInfo.OriginalRecipientDisplayName = recipient?.DisplayName;
+                        document.ReturnInfo.OriginalRecipientStatus = recipient?.Status.ToString();
+                    }
+                }
                 break;
             case "Adjustment":
                 document.InventoryAdjustment = await context.InventoryAdjustments
@@ -125,23 +164,29 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                 break;
         }
 
-        document.Lines = await context.DocumentLines
-            .AsNoTracking()
-            .Where(l => l.DocumentId == query.DocumentId)
-            .Select(l => new DocumentLineResponse
-            {
-                Id = l.Id,
-                SourceLineId = l.SourceLineId,
-                MaterialId = l.MaterialId,
-                LineType = l.LineType.ToString(),
-                Quantity = l.Quantity,
-                UnitId = l.UnitId,
-                BaseQuantity = l.BaseQuantity,
-                UnitPrice = l.UnitPrice,
-                BatchNumber = l.BatchNumber,
-                ExpiryDate = l.ExpiryDate,
-                OpeningType = l.OpeningType == null ? null : l.OpeningType.ToString()
-            })
+        document.Lines = await (
+                from l in context.DocumentLines.AsNoTracking()
+                join m in context.Materials.AsNoTracking() on l.MaterialId equals m.Id
+                join u in context.UnitsOfMeasure.AsNoTracking() on l.UnitId equals u.Id into units
+                from u in units.DefaultIfEmpty()
+                where l.DocumentId == query.DocumentId
+                select new DocumentLineResponse
+                {
+                    Id = l.Id,
+                    SourceLineId = l.SourceLineId,
+                    MaterialId = l.MaterialId,
+                    MaterialCode = m.Code,
+                    MaterialNameAr = m.NameAr,
+                    UnitSymbol = u == null ? null : u.Symbol,
+                    LineType = l.LineType.ToString(),
+                    Quantity = l.Quantity,
+                    UnitId = l.UnitId,
+                    BaseQuantity = l.BaseQuantity,
+                    UnitPrice = l.UnitPrice,
+                    BatchNumber = l.BatchNumber,
+                    ExpiryDate = l.ExpiryDate,
+                    OpeningType = l.OpeningType == null ? null : l.OpeningType.ToString()
+                })
             .ToListAsync(cancellationToken);
 
         Guid[] lineIds = document.Lines.Select(line => line.Id).ToArray();
@@ -183,6 +228,22 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                 }
             })
             .ToListAsync(cancellationToken);
+
+        // Receipt lines are historical facts, so keep the linked asset's identity and
+        // acquisition details. Its current warehouse is a separate, scope-protected fact.
+        foreach (var warehouseAssets in assets
+                     .GroupBy(item => item.Asset.WarehouseId)
+                     .Where(group => group.Key.HasValue))
+        {
+            if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                    userContext.UserId, warehouseAssets.Key!.Value, cancellationToken))
+            {
+                foreach (DocumentLineAssetResponse asset in warehouseAssets.Select(item => item.Asset))
+                {
+                    asset.WarehouseId = null;
+                }
+            }
+        }
 
         var assetsByLineId = assets
             .GroupBy(item => item.LineId)

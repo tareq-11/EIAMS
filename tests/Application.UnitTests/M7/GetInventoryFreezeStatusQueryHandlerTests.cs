@@ -31,6 +31,8 @@ public sealed class GetInventoryFreezeStatusQueryHandlerTests : BaseHandlerTest
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(userId);
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(userId, PermissionCodes.InventoryCounts.View, Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 userId,
                 PermissionCodes.InventoryCounts.View,
@@ -39,13 +41,14 @@ public sealed class GetInventoryFreezeStatusQueryHandlerTests : BaseHandlerTest
                 Arg.Any<CancellationToken>())
             .Returns(true);
         IInventoryFreezePolicyService freezeService = Substitute.For<IInventoryFreezePolicyService>();
-        freezeService.EvaluateAsync(
+        freezeService.EvaluateProvisionalAsync(
                 Arg.Any<IReadOnlyCollection<Guid>>(),
                 Arg.Any<CancellationToken>())
             .Returns(new InventoryFreezeEvaluation(
                 [new ActiveInventoryFreeze(countId, warehouseId, FreezePolicy.SoftFreeze)],
                 [new InventoryFreezeWarning("InventoryCounts.SoftFreezeActive", "warning", countId, warehouseId)],
-                null));
+                null,
+                IsProvisional: true));
         var handler = new GetInventoryFreezeStatusQueryHandler(
             context,
             userContext,
@@ -60,6 +63,7 @@ public sealed class GetInventoryFreezeStatusQueryHandlerTests : BaseHandlerTest
         // Assert
         result.IsSuccess.ShouldBeTrue();
         result.Value.IsPostingBlocked.ShouldBeFalse();
+        result.Value.IsProvisional.ShouldBeTrue();
         result.Value.HasSoftFreezeWarning.ShouldBeTrue();
         result.Value.ActiveCounts.ShouldHaveSingleItem().CountId.ShouldBe(countId);
     }
@@ -80,6 +84,8 @@ public sealed class GetInventoryFreezeStatusQueryHandlerTests : BaseHandlerTest
         await context.SaveChangesAsync();
         IUserContext userContext = Substitute.For<IUserContext>();
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(Arg.Any<Guid>(), PermissionCodes.InventoryCounts.View, Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 Arg.Any<Guid>(),
                 Arg.Any<string>(),
@@ -103,6 +109,6 @@ public sealed class GetInventoryFreezeStatusQueryHandlerTests : BaseHandlerTest
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(WarehouseErrors.NotFound(warehouseId));
         await freezeService.DidNotReceiveWithAnyArgs()
-            .EvaluateAsync(default!, default);
+            .EvaluateProvisionalAsync(default!, default);
     }
 }

@@ -5,7 +5,8 @@ using SharedKernel;
 
 namespace Application.Sites.GetList;
 
-internal sealed class GetSitesQueryHandler(IApplicationDbContext context)
+internal sealed class GetSitesQueryHandler(
+    IApplicationDbContext context)
     : IQueryHandler<GetSitesQuery, PagedResult<SiteResponse>>
 {
     public async Task<Result<PagedResult<SiteResponse>>> Handle(

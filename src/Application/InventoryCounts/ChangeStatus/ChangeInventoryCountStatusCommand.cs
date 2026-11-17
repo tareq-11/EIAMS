@@ -6,4 +6,5 @@ namespace Application.InventoryCounts.ChangeStatus;
 public sealed record ChangeInventoryCountStatusCommand(
     Guid CountId,
     InventoryCountStatus TargetStatus,
-    int ExpectedRowVersion) : ICommand;
+    int ExpectedRowVersion,
+    string? Reason = null) : ICommand;

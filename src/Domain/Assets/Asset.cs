@@ -66,4 +66,28 @@ public sealed class Asset : Entity
 
         return asset;
     }
+
+    /// <summary>
+    /// Moves the existing asset row to <paramref name="destinationWarehouseId"/> (G-2). The asset's
+    /// identity is its <see cref="Entity.Id"/>, <see cref="AssetNumber"/> and <see cref="SerialNumber"/>;
+    /// a Transfer relocates the same row and never creates a replacement, so none of those change,
+    /// nor does <see cref="ReceiptLineId"/> (the provenance of the row that first received it).
+    /// </summary>
+    public Result MoveToWarehouse(Guid destinationWarehouseId)
+    {
+        if (destinationWarehouseId == Guid.Empty)
+        {
+            return Result.Failure(AssetErrors.WarehouseIdRequired);
+        }
+
+        if (WarehouseId == destinationWarehouseId)
+        {
+            return Result.Success();
+        }
+
+        WarehouseId = destinationWarehouseId;
+        RowVersion++;
+
+        return Result.Success();
+    }
 }

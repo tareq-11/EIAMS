@@ -1,4 +1,5 @@
 using Domain.Common;
+using Domain.InventoryCounts;
 using FluentValidation;
 
 namespace Application.InventoryCounts.Plan;
@@ -11,6 +12,24 @@ internal sealed class PlanInventoryCountCommandValidator : AbstractValidator<Pla
         RuleFor(command => command.CountType).IsInEnum();
         RuleFor(command => command.ScopeType).IsInEnum();
         RuleFor(command => command.FreezePolicy).IsInEnum();
+        // Decision (a): all three freeze policies are plannable. A non-SoftFreeze policy requires
+        // a non-blank reason of at most 500 characters (decision (f)); SoftFreeze must not carry
+        // one. The domain aggregate enforces the same rules; these FluentValidation rules give
+        // the API its 400 VALIDATION_GENERAL envelope with the stable dotted codes.
+        RuleFor(command => command.FreezePolicyReason)
+            .NotEmpty()
+            .When(command => command.FreezePolicy != FreezePolicy.SoftFreeze)
+            .WithErrorCode(InventoryCountErrors.FreezePolicyReasonRequired.Code)
+            .WithMessage(InventoryCountErrors.FreezePolicyReasonRequired.Description);
+        RuleFor(command => command.FreezePolicyReason)
+            .Must(reason => string.IsNullOrWhiteSpace(reason) || reason.Trim().Length <= 500)
+            .WithErrorCode(InventoryCountErrors.ReasonTooLong.Code)
+            .WithMessage(InventoryCountErrors.ReasonTooLong.Description);
+        RuleFor(command => command.FreezePolicyReason)
+            .Must(reason => string.IsNullOrWhiteSpace(reason))
+            .When(command => command.FreezePolicy == FreezePolicy.SoftFreeze)
+            .WithErrorCode(InventoryCountErrors.FreezePolicyReasonNotAllowed.Code)
+            .WithMessage(InventoryCountErrors.FreezePolicyReasonNotAllowed.Description);
         RuleForEach(command => command.MaterialIds).NotEmpty();
         RuleFor(command => command.MaterialIds)
             .NotEmpty()

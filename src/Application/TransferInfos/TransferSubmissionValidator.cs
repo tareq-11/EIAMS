@@ -7,13 +7,16 @@ using Domain.TransferInfos;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.TransferInfos;
 
 internal sealed class TransferSubmissionValidator(
     IApplicationDbContext context,
-    ITransferPolicyService transferPolicyService) : IDocumentSubmissionValidator
+    ITransferPolicyService transferPolicyService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : IDocumentSubmissionValidator
 {
     public DocumentType DocumentType => DocumentType.Transfer;
 
@@ -25,6 +28,14 @@ internal sealed class TransferSubmissionValidator(
         if (document.ReversalOfDocumentId is not null)
         {
             return Result.Success();
+        }
+
+        // R11 (decision D-RAE-01): individual asset transfer is deferred to v2, so a Transfer may not
+        // carry an Asset line. Refused here - the authoritative choke point - so no asset row is ever
+        // relocated and no "Transferred" movement is ever written in v1.
+        if (lines.Any(line => line.LineType == DocumentLineType.Asset))
+        {
+            return Result.Failure(TransferInfoErrors.AssetLineNotSupported(document.Id));
         }
 
         TransferInfo? transferInfo = await context.TransferInfos
@@ -53,12 +64,12 @@ internal sealed class TransferSubmissionValidator(
             return policyResult;
         }
 
-        return lines.Any(line => line.LineType == DocumentLineType.Asset)
-            ? Result.Failure(TransferInfoErrors.AssetLinesNotSupported(document.Id))
-            : Result.Success();
+        // G-2 (individual asset transfer) is deferred to v2: the guard above refuses every Asset
+        // line, so the asset-selection rules are no longer reachable from this validator.
+        return Result.Success();
     }
 
-    internal static async Task<Result> ValidateDestinationAsync(
+    internal async Task<Result> ValidateDestinationAsync(
         IApplicationDbContext context,
         WarehouseDocument document,
         TransferInfo transferInfo,
@@ -83,7 +94,7 @@ internal sealed class TransferSubmissionValidator(
             return Result.Failure(WarehouseErrors.Inactive(destination.Id));
         }
 
-        return destination.CanHoldStock
+        return migrationOptions.Value.UseOperationCapabilities || destination.CanHoldStock
             ? Result.Success()
             : Result.Failure(WarehouseErrors.CannotHoldStock(destination.Id));
     }

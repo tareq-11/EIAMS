@@ -8,13 +8,14 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.Users;
 
 [ApiController]
-[Route("users")]
+[Route("admin/users")]
 [Tags(Tags.Users)]
 public sealed class LinkEmployeeController(ICommandHandler<LinkUserToEmployeeCommand> handler) : ControllerBase
 {
     public sealed record RequestBody([property: JsonRequired] Guid EmployeeId);
 
     [HttpPut("{userId:guid}/employee")]
+    [ProducesResponseType<ApiResponse<EmptyResponse>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.Employees.Manage)]
     public async Task<IResult> Handle(Guid userId, RequestBody request, CancellationToken cancellationToken)
     {

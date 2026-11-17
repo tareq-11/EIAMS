@@ -79,7 +79,7 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("asset_movement_history", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_asset_movement_history_type_valid", "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed')");
+                            t.HasCheckConstraint("ck_asset_movement_history_type_valid", "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed', 'OpeningRegistered')");
                         });
                 });
 
@@ -463,6 +463,8 @@ namespace Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_custodies_kind_valid", "custody_kind IN ('Operational', 'Personal')");
 
+                            t.HasCheckConstraint("ck_custodies_operational_requires_non_employee", "custody_kind <> 'Operational' OR holder_type <> 'Employee'");
+
                             t.HasCheckConstraint("ck_custodies_personal_requires_employee", "custody_kind <> 'Personal' OR holder_type = 'Employee'");
 
                             t.HasCheckConstraint("ck_custodies_row_version_positive", "row_version > 0");
@@ -551,6 +553,14 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTime?>("ArchivedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at_utc");
+
+                    b.Property<Guid?>("ArchivedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("archived_by");
+
                     b.Property<string>("AttachmentType")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -579,6 +589,18 @@ namespace Infrastructure.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("file_size");
 
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<bool>("MalwareScanClean")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("malware_scan_clean");
+
                     b.Property<string>("MimeType")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -590,6 +612,10 @@ namespace Infrastructure.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)")
                         .HasColumnName("original_filename");
+
+                    b.Property<Guid?>("ReplacesAttachmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("replaces_attachment_id");
 
                     b.Property<string>("StorageKey")
                         .IsRequired()
@@ -616,8 +642,16 @@ namespace Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_document_attachments");
 
+                    b.HasIndex("ArchivedBy")
+                        .HasDatabaseName("ix_document_attachments_archived_by");
+
                     b.HasIndex("DocumentId")
                         .HasDatabaseName("ix_document_attachments_document_id");
+
+                    b.HasIndex("ReplacesAttachmentId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_attachments_replaces_attachment_id")
+                        .HasFilter("replaces_attachment_id IS NOT NULL");
 
                     b.HasIndex("StorageKey")
                         .IsUnique()
@@ -629,13 +663,104 @@ namespace Infrastructure.Migrations
                     b.HasIndex("DocumentId", "AttachmentType")
                         .IsUnique()
                         .HasDatabaseName("ux_document_attachments_signed_original")
-                        .HasFilter("attachment_type = 'SignedOriginal'");
+                        .HasFilter("attachment_type = 'SignedOriginal' AND is_active");
 
                     b.ToTable("document_attachments", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_document_attachments_archive_state", "(attachment_type = 'Supporting' AND is_active AND archived_at_utc IS NULL AND archived_by IS NULL AND replaces_attachment_id IS NULL) OR (attachment_type = 'SignedOriginal' AND ((is_active AND archived_at_utc IS NULL AND archived_by IS NULL) OR (NOT is_active AND archived_at_utc IS NOT NULL AND archived_by IS NOT NULL)))");
+
                             t.HasCheckConstraint("ck_document_attachments_attachment_type_valid", "attachment_type IN ('SignedOriginal', 'Supporting')");
 
                             t.HasCheckConstraint("ck_document_attachments_file_size_positive", "file_size > 0");
+
+                            t.HasCheckConstraint("ck_document_attachments_not_self_replacement", "replaces_attachment_id IS NULL OR replaces_attachment_id <> id");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.DocumentLifecycleEvents.DocumentLifecycleEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("action");
+
+                    b.Property<string>("ActorDisplayName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("actor_display_name");
+
+                    b.Property<Guid?>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<string>("FromStatus")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("from_status");
+
+                    b.Property<DateTime>("OccurredAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at_utc");
+
+                    b.Property<Guid>("OperationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("operation_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RequestId")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("request_id");
+
+                    b.Property<int>("ResultingRowVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("resulting_row_version");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("to_status");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_lifecycle_events");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_document_lifecycle_events_actor_user_id");
+
+                    b.HasIndex("DocumentId", "Action", "OperationId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_lifecycle_events_document_id_action_operation_id");
+
+                    b.HasIndex("DocumentId", "OccurredAtUtc", "Id")
+                        .HasDatabaseName("ix_document_lifecycle_events_document_id_occurred_at_utc_id");
+
+                    b.HasIndex("DocumentId", "ResultingRowVersion", "Action")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_lifecycle_events_document_id_resulting_row_version");
+
+                    b.ToTable("document_lifecycle_events", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_lifecycle_events_action_not_blank", "btrim(action) <> ''");
+
+                            t.HasCheckConstraint("ck_document_lifecycle_events_actor_not_blank", "btrim(actor_display_name) <> ''");
+
+                            t.HasCheckConstraint("ck_document_lifecycle_events_row_version_positive", "resulting_row_version > 0");
                         });
                 });
 
@@ -747,9 +872,44 @@ namespace Infrastructure.Migrations
                         .HasColumnType("numeric(18,3)")
                         .HasColumnName("quantity");
 
+                    b.Property<Guid?>("SourceBaseUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_base_unit_id");
+
+                    b.Property<decimal?>("SourceConversionFactor")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("source_conversion_factor");
+
+                    b.Property<Guid?>("SourceConversionFromUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_conversion_from_unit_id");
+
+                    b.Property<Guid?>("SourceConversionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_conversion_id");
+
+                    b.Property<Guid?>("SourceConversionToUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_conversion_to_unit_id");
+
                     b.Property<Guid?>("SourceLineId")
                         .HasColumnType("uuid")
                         .HasColumnName("source_line_id");
+
+                    b.Property<string>("SourceMaterialKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_material_kind");
+
+                    b.Property<int?>("SourceMaterialVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("source_material_version");
+
+                    b.Property<string>("SourceTrackingType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_tracking_type");
 
                     b.Property<Guid?>("UnitId")
                         .HasColumnType("uuid")
@@ -786,6 +946,9 @@ namespace Infrastructure.Migrations
                     b.HasIndex("MaterialId")
                         .HasDatabaseName("ix_document_lines_material_id");
 
+                    b.HasIndex("SourceConversionId")
+                        .HasDatabaseName("ix_document_lines_source_conversion_id");
+
                     b.HasIndex("SourceLineId")
                         .IsUnique()
                         .HasDatabaseName("ix_document_lines_source_line_id")
@@ -797,6 +960,9 @@ namespace Infrastructure.Migrations
                     b.HasIndex("DocumentId", "MaterialId")
                         .HasDatabaseName("ix_document_lines_document_id_material_id");
 
+                    b.HasIndex("DocumentId", "SourceMaterialVersion")
+                        .HasDatabaseName("ix_document_lines_document_id_source_material_version");
+
                     b.ToTable("document_lines", "public", t =>
                         {
                             t.HasCheckConstraint("ck_document_lines_base_quantity_positive", "base_quantity > 0");
@@ -807,7 +973,76 @@ namespace Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_document_lines_quantity_positive", "quantity > 0");
 
+                            t.HasCheckConstraint("ck_document_lines_source_conversion_complete", "(source_conversion_id IS NULL AND source_conversion_from_unit_id IS NULL AND source_conversion_to_unit_id IS NULL AND source_conversion_factor IS NULL) OR (source_conversion_id IS NOT NULL AND source_conversion_from_unit_id IS NOT NULL AND source_conversion_to_unit_id IS NOT NULL AND source_conversion_factor IS NOT NULL AND source_conversion_factor > 0)");
+
+                            t.HasCheckConstraint("ck_document_lines_source_conversion_required", "source_material_version IS NULL OR source_base_unit_id IS NULL OR unit_id IS NULL OR unit_id = source_base_unit_id OR source_conversion_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_document_lines_source_material_version_positive", "source_material_version IS NULL OR source_material_version > 0");
+
+                            t.HasCheckConstraint("ck_document_lines_source_provenance_complete", "(source_material_version IS NULL AND source_material_kind IS NULL AND source_tracking_type IS NULL AND source_base_unit_id IS NULL) OR (source_material_version IS NOT NULL AND source_material_version > 0 AND source_material_kind IS NOT NULL AND source_material_kind IN ('Consumable', 'Durable', 'Asset') AND source_tracking_type IS NOT NULL AND source_tracking_type IN ('Quantity', 'Serial') AND source_base_unit_id IS NOT NULL AND source_base_unit_id <> '00000000-0000-0000-0000-000000000000'::uuid)");
+
                             t.HasCheckConstraint("ck_document_lines_unit_price_non_negative", "unit_price >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.DocumentLines.DocumentLineAssetInput", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AssetNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("asset_number");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Guid>("DocumentLineId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_line_id");
+
+                    b.Property<string>("SerialNumber")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("serial_number");
+
+                    b.Property<int>("UnitIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("unit_index");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_document_line_asset_inputs");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_document_line_asset_inputs_document_id");
+
+                    b.HasIndex("DocumentLineId", "UnitIndex")
+                        .IsUnique()
+                        .HasDatabaseName("ix_document_line_asset_inputs_document_line_id_unit_index");
+
+                    b.ToTable("document_line_asset_inputs", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_document_line_asset_inputs_unit_index_non_negative", "unit_index >= 0");
                         });
                 });
 
@@ -825,12 +1060,6 @@ namespace Infrastructure.Migrations
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
-
-                    b.Property<string>("DocumentType")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
-                        .HasColumnName("document_type");
 
                     b.Property<int>("LastSequence")
                         .HasColumnType("integer")
@@ -855,17 +1084,234 @@ namespace Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_document_sequences");
 
-                    b.HasIndex("SiteId", "DocumentType", "Year")
+                    b.HasIndex("SiteId", "Year")
                         .IsUnique()
-                        .HasDatabaseName("ix_document_sequences_site_id_document_type_year");
+                        .HasDatabaseName("ix_document_sequences_site_id_year");
 
                     b.ToTable("document_sequences", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_document_sequences_document_type_valid", "document_type IN ('Receiving', 'Issue', 'Transfer', 'Adjustment', 'Opening', 'Return')");
-
                             t.HasCheckConstraint("ck_document_sequences_last_sequence_non_negative", "last_sequence >= 0");
 
                             t.HasCheckConstraint("ck_document_sequences_year_valid", "year >= 2000");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.DurableCustodies.DurableCustodyHistory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("DocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("document_id");
+
+                    b.Property<Guid?>("FromHolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("from_holder_id");
+
+                    b.Property<string>("FromHolderType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("from_holder_type");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("note");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("quantity");
+
+                    b.Property<Guid>("SubjectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subject_id");
+
+                    b.Property<string>("SubjectType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("subject_type");
+
+                    b.Property<DateTime>("TimestampUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("timestamp_utc");
+
+                    b.Property<Guid?>("ToHolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("to_holder_id");
+
+                    b.Property<string>("ToHolderType")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("to_holder_type");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_durable_custody_histories");
+
+                    b.HasIndex("ActorId")
+                        .HasDatabaseName("ix_durable_custody_histories_actor_id");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("ix_durable_custody_histories_document_id");
+
+                    b.HasIndex("TimestampUtc")
+                        .HasDatabaseName("ix_durable_custody_histories_timestamp_utc");
+
+                    b.HasIndex("SubjectType", "SubjectId")
+                        .HasDatabaseName("ix_durable_custody_histories_subject_type_subject_id");
+
+                    b.ToTable("durable_custody_histories", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_durable_history_action_valid", "action IN ('Issued', 'Returned', 'Transferred')");
+
+                            t.HasCheckConstraint("ck_durable_history_subject_type", "subject_type IN ('TrackedUnit', 'MaterialQuantity')");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.DurableCustodyAllocations.DurableCustodyAllocation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal>("ActiveQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("active_quantity");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CustodyKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("custody_kind");
+
+                    b.Property<DateTime>("FromUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("from_utc");
+
+                    b.Property<Guid>("HolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("holder_id");
+
+                    b.Property<string>("HolderType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("holder_type");
+
+                    b.Property<Guid>("IssueDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_document_id");
+
+                    b.Property<decimal>("IssuedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("issued_quantity");
+
+                    b.Property<Guid>("MaterialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("material_id");
+
+                    b.Property<decimal>("ReturnedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)")
+                        .HasColumnName("returned_quantity");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_durable_custody_allocations");
+
+                    b.HasIndex("IssueDocumentId")
+                        .HasDatabaseName("ix_durable_custody_allocations_issue_document_id");
+
+                    b.HasIndex("MaterialId")
+                        .HasDatabaseName("ix_durable_custody_allocations_material_id");
+
+                    b.HasIndex("Status")
+                        .HasDatabaseName("ix_durable_custody_allocations_status");
+
+                    b.HasIndex("WarehouseId")
+                        .HasDatabaseName("ix_durable_custody_allocations_warehouse_id");
+
+                    b.HasIndex("HolderType", "HolderId")
+                        .HasDatabaseName("ix_durable_custody_allocations_holder_type_holder_id");
+
+                    b.ToTable("durable_custody_allocations", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_durable_alloc_holder_type_valid", "holder_type IN ('Employee', 'OrganizationalUnit', 'Site', 'External')");
+
+                            t.HasCheckConstraint("ck_durable_alloc_kind_valid", "custody_kind IN ('Operational', 'Personal')");
+
+                            t.HasCheckConstraint("ck_durable_alloc_operational_requires_non_employee", "custody_kind <> 'Operational' OR holder_type <> 'Employee'");
+
+                            t.HasCheckConstraint("ck_durable_alloc_personal_requires_employee", "custody_kind <> 'Personal' OR holder_type = 'Employee'");
+
+                            t.HasCheckConstraint("ck_durable_alloc_quantities", "issued_quantity > 0 AND active_quantity >= 0 AND returned_quantity >= 0 AND (active_quantity + returned_quantity = issued_quantity)");
+
+                            t.HasCheckConstraint("ck_durable_alloc_row_version_positive", "row_version > 0");
+
+                            t.HasCheckConstraint("ck_durable_alloc_status_valid", "status IN ('Active', 'FullyReturned')");
                         });
                 });
 
@@ -930,6 +1376,150 @@ namespace Infrastructure.Migrations
                         .HasDatabaseName("ix_employees_org_unit_id_status_full_name");
 
                     b.ToTable("employees", "public");
+                });
+
+            modelBuilder.Entity("Domain.ExternalParties.ExternalParty", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Code")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("code");
+
+                    b.Property<string>("ContactInfo")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("contact_info");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<string>("NormalizedCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("normalized_code");
+
+                    b.Property<string>("NormalizedNameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name_ar");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_external_parties");
+
+                    b.HasIndex("NormalizedCode")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_parties_normalized_code")
+                        .HasFilter("normalized_code IS NOT NULL");
+
+                    b.HasIndex("NormalizedNameAr")
+                        .IsUnique()
+                        .HasDatabaseName("ix_external_parties_normalized_name_ar");
+
+                    b.ToTable("external_parties", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_external_parties_name_not_blank", "length(btrim(name_ar)) > 0");
+
+                            t.HasCheckConstraint("ck_external_parties_row_version_positive", "row_version > 0");
+
+                            t.HasCheckConstraint("ck_external_parties_status_valid", "status IN ('Active', 'Inactive')");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.Idempotency.IdempotencyRecord", b =>
+                {
+                    b.Property<Guid>("Key")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("key");
+
+                    b.Property<Guid>("ActorUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_user_id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("operation");
+
+                    b.Property<string>("RequestHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("request_hash")
+                        .IsFixedLength();
+
+                    b.Property<string>("ResponsePayload")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("response_payload");
+
+                    b.HasKey("Key")
+                        .HasName("pk_idempotency_records");
+
+                    b.HasIndex("ActorUserId")
+                        .HasDatabaseName("ix_idempotency_records_actor_user_id");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("ix_idempotency_records_expires_at_utc");
+
+                    b.ToTable("idempotency_records", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_idempotency_records_expiry", "expires_at_utc > created_at_utc");
+
+                            t.HasCheckConstraint("ck_idempotency_records_operation_not_blank", "btrim(operation) <> ''");
+
+                            t.HasCheckConstraint("ck_idempotency_records_request_hash_length", "length(request_hash) = 64");
+                        });
                 });
 
             modelBuilder.Entity("Domain.InventoryAdjustments.AdjustmentLine", b =>
@@ -1043,7 +1633,7 @@ namespace Infrastructure.Migrations
                         {
                             t.HasCheckConstraint("ck_inventory_adjustments_disposal_terminal", "NOT (adjustment_kind = 'Disposal' AND status = 'Reversed')");
 
-                            t.HasCheckConstraint("ck_inventory_adjustments_kind_valid", "adjustment_kind IN ('Quantity', 'Disposal')");
+                            t.HasCheckConstraint("ck_inventory_adjustments_kind_valid", "adjustment_kind IN ('CountVariance', 'DirectCorrection', 'Disposal')");
 
                             t.HasCheckConstraint("ck_inventory_adjustments_reason_not_blank", "length(btrim(reason)) > 0");
 
@@ -1121,6 +1711,15 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AbortReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("abort_reason");
+
+                    b.Property<DateTime?>("AbortedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("aborted_at_utc");
+
                     b.Property<DateTime?>("ClosedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("closed_at_utc");
@@ -1152,6 +1751,11 @@ namespace Infrastructure.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("freeze_policy");
+
+                    b.Property<string>("FreezePolicyReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("freeze_policy_reason");
 
                     b.Property<DateTime>("PlannedAtUtc")
                         .HasColumnType("timestamp with time zone")
@@ -1213,6 +1817,12 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("inventory_counts", "public", t =>
                         {
+                            t.HasCheckConstraint("ck_inventory_counts_abort_reason", "(status = 'Aborted' AND abort_reason IS NOT NULL AND abort_reason <> '' AND char_length(abort_reason) <= 500) OR (status <> 'Aborted' AND abort_reason IS NULL)");
+
+                            t.HasCheckConstraint("ck_inventory_counts_aborted_timestamp", "(status = 'Aborted' AND aborted_at_utc IS NOT NULL AND aborted_at_utc >= COALESCE(started_at_utc, planned_at_utc)) OR (status <> 'Aborted' AND aborted_at_utc IS NULL)");
+
+                            t.HasCheckConstraint("ck_inventory_counts_freeze_policy_reason", "(freeze_policy = 'SoftFreeze' AND freeze_policy_reason IS NULL) OR (freeze_policy <> 'SoftFreeze' AND freeze_policy_reason IS NOT NULL AND freeze_policy_reason <> '' AND char_length(freeze_policy_reason) <= 500)");
+
                             t.HasCheckConstraint("ck_inventory_counts_freeze_valid", "freeze_policy IN ('HardFreeze', 'SoftFreeze', 'NoFreeze')");
 
                             t.HasCheckConstraint("ck_inventory_counts_row_version_positive", "row_version > 0");
@@ -1221,7 +1831,7 @@ namespace Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_inventory_counts_scope_valid", "scope_type IN ('EntireWarehouse', 'MaterialDomain', 'SelectedMaterials')");
 
-                            t.HasCheckConstraint("ck_inventory_counts_status_valid", "status IN ('Planned', 'InProgress', 'Completed', 'Closed')");
+                            t.HasCheckConstraint("ck_inventory_counts_status_valid", "status IN ('Planned', 'InProgress', 'Completed', 'Closed', 'Aborted')");
 
                             t.HasCheckConstraint("ck_inventory_counts_timestamps", "(started_at_utc IS NULL OR started_at_utc >= planned_at_utc) AND (completed_at_utc IS NULL OR (started_at_utc IS NOT NULL AND completed_at_utc >= started_at_utc)) AND (closed_at_utc IS NULL OR (completed_at_utc IS NOT NULL AND closed_at_utc >= completed_at_utc))");
 
@@ -1530,10 +2140,6 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<Guid>("BaseUnitId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("base_unit_id");
-
                     b.Property<Guid>("CategoryId")
                         .HasColumnType("uuid")
                         .HasColumnName("category_id");
@@ -1574,9 +2180,6 @@ namespace Infrastructure.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_material_families");
-
-                    b.HasIndex("BaseUnitId")
-                        .HasDatabaseName("ix_material_families_base_unit_id");
 
                     b.HasIndex("CategoryId")
                         .HasDatabaseName("ix_material_families_category_id");
@@ -1654,6 +2257,15 @@ namespace Infrastructure.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("attributes");
 
+                    b.Property<Guid>("BaseUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("base_unit_id");
+
+                    b.Property<int>("CatalogVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("catalog_version");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1693,10 +2305,6 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("name_en");
 
-                    b.Property<bool>("RequiresAssetNumber")
-                        .HasColumnType("boolean")
-                        .HasColumnName("requires_asset_number");
-
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -1720,6 +2328,9 @@ namespace Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_materials");
 
+                    b.HasIndex("BaseUnitId")
+                        .HasDatabaseName("ix_materials_base_unit_id");
+
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("ix_materials_code");
@@ -1727,7 +2338,10 @@ namespace Infrastructure.Migrations
                     b.HasIndex("FamilyId")
                         .HasDatabaseName("ix_materials_family_id");
 
-                    b.ToTable("materials", "public");
+                    b.ToTable("materials", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_materials_catalog_version_positive", "catalog_version > 0");
+                        });
                 });
 
             modelBuilder.Entity("Domain.OrganizationalUnits.OrganizationalUnit", b =>
@@ -1842,6 +2456,84 @@ namespace Infrastructure.Migrations
                     b.ToTable("organizations", "public");
                 });
 
+            modelBuilder.Entity("Domain.Permissions.AuthorizationPolicyVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("ActivatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activated_at_utc");
+
+                    b.Property<string>("ActivatedBy")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("activated_by");
+
+                    b.Property<string>("ActiveVocabulary")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("active_vocabulary");
+
+                    b.Property<long>("ConcurrencyToken")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("concurrency_token");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<int>("MappingVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("mapping_version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_authorization_policy_versions");
+
+                    b.HasIndex("IsActive")
+                        .IsUnique()
+                        .HasDatabaseName("ux_authorization_policy_versions_active")
+                        .HasFilter("is_active = true");
+
+                    b.ToTable("authorization_policy_versions", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_authorization_policy_versions_concurrency_token_positive", "concurrency_token > 0");
+
+                            t.HasCheckConstraint("ck_authorization_policy_versions_mapping_version_positive", "mapping_version > 0");
+
+                            t.HasCheckConstraint("ck_authorization_policy_versions_strings_non_empty", "length(trim(active_vocabulary)) > 0 AND length(trim(activated_by)) > 0");
+
+                            t.HasCheckConstraint("ck_authorization_policy_versions_vocabulary_supported", "active_vocabulary IN ('legacy-colon', 'dotted-v1')");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000901"),
+                            ActivatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            ActivatedBy = "phase-1-expand",
+                            ActiveVocabulary = "legacy-colon",
+                            ConcurrencyToken = 1L,
+                            IsActive = false,
+                            MappingVersion = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000902"),
+                            ActivatedAtUtc = new DateTime(2026, 9, 20, 0, 0, 0, 0, DateTimeKind.Utc),
+                            ActivatedBy = "phase-5-cutover",
+                            ActiveVocabulary = "dotted-v1",
+                            ConcurrencyToken = 2L,
+                            IsActive = true,
+                            MappingVersion = 1
+                        });
+                });
+
             modelBuilder.Entity("Domain.Permissions.Permission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1859,6 +2551,17 @@ namespace Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("description");
 
+                    b.Property<string>("DescriptionAr")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("description_ar");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_ar");
+
                     b.HasKey("Id")
                         .HasName("pk_permissions");
 
@@ -1866,236 +2569,1358 @@ namespace Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_permissions_code");
 
-                    b.ToTable("permissions", "public");
+                    b.ToTable("permissions", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_permissions_name_ar_not_blank", "length(btrim(name_ar)) > 0");
+                        });
 
                     b.HasData(
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000101"),
-                            Code = "users:access",
-                            Description = "Access another user's profile."
+                            Id = new Guid("00000000-0000-0000-0000-000000000201"),
+                            Code = "asset.view",
+                            Description = "View assets.",
+                            DescriptionAr = "عرض سجل الأصول وحالتها الحالية.",
+                            NameAr = "عرض الأصول"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000102"),
-                            Code = "organizations:manage",
-                            Description = "Create, update, and change the status of organizations."
+                            Id = new Guid("00000000-0000-0000-0000-000000000202"),
+                            Code = "audit.view",
+                            Description = "View audit history.",
+                            DescriptionAr = "عرض سجلات التدقيق وتفاصيل التغييرات على السجلات.",
+                            NameAr = "عرض سجل التدقيق"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000103"),
-                            Code = "sites:manage",
-                            Description = "Create, update, and change the status of sites."
+                            Id = new Guid("00000000-0000-0000-0000-000000000203"),
+                            Code = "custody.assign",
+                            Description = "Assign personal custody.",
+                            DescriptionAr = "إسناد الأصول إلى حائزها وسحبها منه.",
+                            NameAr = "إسناد الحيازة"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000104"),
-                            Code = "org-units:manage",
-                            Description = "Create, update, and change the status of organizational units."
+                            Id = new Guid("00000000-0000-0000-0000-000000000204"),
+                            Code = "organization.view",
+                            Description = "View organization structure.",
+                            DescriptionAr = "عرض المنشآت والمواقع التابعة لها.",
+                            NameAr = "عرض المنشآت"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000105"),
-                            Code = "employees:manage",
-                            Description = "Create, update, and change the status of employees."
+                            Id = new Guid("00000000-0000-0000-0000-000000000205"),
+                            Code = "organization.manage",
+                            Description = "Manage organization structure.",
+                            DescriptionAr = "إنشاء المنشآت وتعديل بياناتها وحالتها.",
+                            NameAr = "إدارة المنشآت"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000106"),
-                            Code = "roles:manage",
-                            Description = "Manage roles, role permissions, and user role scope grants."
+                            Id = new Guid("00000000-0000-0000-0000-000000000206"),
+                            Code = "admin.role.view",
+                            Description = "View roles and permissions.",
+                            DescriptionAr = "عرض الأدوار وصلاحياتها دون تعديل.",
+                            NameAr = "عرض الأدوار"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000107"),
-                            Code = "units-of-measure:manage",
-                            Description = "Create and update units of measure."
+                            Id = new Guid("00000000-0000-0000-0000-000000000207"),
+                            Code = "admin.role.manage",
+                            Description = "Manage roles and permissions.",
+                            DescriptionAr = "إنشاء الأدوار وتعديل بياناتها واستبدال صلاحياتها.",
+                            NameAr = "إدارة الأدوار"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000108"),
-                            Code = "material-domains:manage",
-                            Description = "Create, update, and change the status of material domains."
+                            Id = new Guid("00000000-0000-0000-0000-000000000208"),
+                            Code = "catalog.manage",
+                            Description = "Manage the material catalog.",
+                            DescriptionAr = "إدارة النطاقات والفئات والعائلات والمواد ووحدات القياس.",
+                            NameAr = "إدارة الفهرس"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000109"),
-                            Code = "material-categories:manage",
-                            Description = "Create, update, and change the status of material categories."
+                            Id = new Guid("00000000-0000-0000-0000-000000000209"),
+                            Code = "catalog.view",
+                            Description = "View the material catalog.",
+                            DescriptionAr = "عرض فهرس المواد والوحدات دون تعديل.",
+                            NameAr = "عرض الفهرس"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000110"),
-                            Code = "material-families:manage",
-                            Description = "Create, update, and change the status of material families."
+                            Id = new Guid("00000000-0000-0000-0000-000000000210"),
+                            Code = "warehouse.manage",
+                            Description = "Manage warehouses and capabilities.",
+                            DescriptionAr = "إنشاء المستودعات وتعديل بياناتها وقدراتها.",
+                            NameAr = "إدارة المستودعات"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000111"),
-                            Code = "materials:manage",
-                            Description = "Create, update, and change the status of materials and their unit conversions."
+                            Id = new Guid("00000000-0000-0000-0000-000000000211"),
+                            Code = "warehouse.view",
+                            Description = "View warehouses and settings.",
+                            DescriptionAr = "عرض المستودعات وقدراتها وإعدادات المواد فيها.",
+                            NameAr = "عرض المستودعات"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000112"),
-                            Code = "warehouses:manage",
-                            Description = "Create, update, and change the status of warehouses."
+                            Id = new Guid("00000000-0000-0000-0000-000000000212"),
+                            Code = "inventory.view",
+                            Description = "View inventory.",
+                            DescriptionAr = "عرض أرصدة المخزون وحركاته.",
+                            NameAr = "عرض المخزون"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000113"),
-                            Code = "warehouse-capabilities:manage",
-                            Description = "Grant, revoke, and configure the operations of warehouse capabilities."
+                            Id = new Guid("00000000-0000-0000-0000-000000000213"),
+                            Code = "document.view",
+                            Description = "View warehouse documents.",
+                            DescriptionAr = "عرض سندات المستودعات وتفاصيلها.",
+                            NameAr = "عرض السندات"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000114"),
-                            Code = "warehouse-material-settings:manage",
-                            Description = "Create, update, and change the status of warehouse material settings."
+                            Id = new Guid("00000000-0000-0000-0000-000000000214"),
+                            Code = "document.create",
+                            Description = "Create warehouse documents.",
+                            DescriptionAr = "إنشاء مسودات سندات المستودعات وإضافة بنودها.",
+                            NameAr = "إنشاء السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000115"),
-                            Code = "warehouse-documents:view",
-                            Description = "View warehouse documents, lines, attachments, and the ledger."
+                            Id = new Guid("00000000-0000-0000-0000-000000000215"),
+                            Code = "document.update",
+                            Description = "Update warehouse documents.",
+                            DescriptionAr = "تعديل بيانات السند قبل اعتماده.",
+                            NameAr = "تعديل السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000116"),
-                            Code = "warehouse-documents:create",
-                            Description = "Create warehouse documents."
+                            Id = new Guid("00000000-0000-0000-0000-000000000216"),
+                            Code = "document.submit",
+                            Description = "Submit warehouse documents.",
+                            DescriptionAr = "إرسال السند للترحيل بعد اكتماله.",
+                            NameAr = "إرسال السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000117"),
-                            Code = "warehouse-documents:edit",
-                            Description = "Edit a Draft warehouse document: lines, paper reference, and attachments."
+                            Id = new Guid("00000000-0000-0000-0000-000000000217"),
+                            Code = "document.post",
+                            Description = "Post warehouse documents.",
+                            DescriptionAr = "ترحيل السند وتسجيل أثره على المخزون.",
+                            NameAr = "ترحيل السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000118"),
-                            Code = "warehouse-documents:submit",
-                            Description = "Submit a Draft warehouse document for review."
+                            Id = new Guid("00000000-0000-0000-0000-000000000218"),
+                            Code = "document.reject",
+                            Description = "Reject warehouse documents.",
+                            DescriptionAr = "رفض السند وإعادته إلى المسودة.",
+                            NameAr = "رفض السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000119"),
-                            Code = "warehouse-documents:cancel",
-                            Description = "Cancel a warehouse document before it is posted."
+                            Id = new Guid("00000000-0000-0000-0000-000000000219"),
+                            Code = "document.cancel",
+                            Description = "Cancel warehouse documents.",
+                            DescriptionAr = "إلغاء السند قبل اعتماده.",
+                            NameAr = "إلغاء السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000120"),
-                            Code = "warehouse-documents:review",
-                            Description = "Post or reject a submitted warehouse document."
+                            Id = new Guid("00000000-0000-0000-0000-000000000220"),
+                            Code = "document.reverse",
+                            Description = "Reverse warehouse documents.",
+                            DescriptionAr = "عكس أثر سند تم ترحيله.",
+                            NameAr = "عكس السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000121"),
-                            Code = "warehouse-documents:reverse",
-                            Description = "Authorize posting a reversal of a posted warehouse document."
+                            Id = new Guid("00000000-0000-0000-0000-000000000228"),
+                            Code = "document.revise",
+                            Description = "Revise rejected warehouse documents.",
+                            DescriptionAr = "تعديل السند الذي طُلبت مراجعته.",
+                            NameAr = "مراجعة السند"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000122"),
-                            Code = "inventory-counts:view",
-                            Description = "View warehouse inventory counts and freeze status."
+                            Id = new Guid("00000000-0000-0000-0000-000000000221"),
+                            Code = "count.view",
+                            Description = "View inventory counts.",
+                            DescriptionAr = "عرض الجرد الحالي وجلساته ونتائجه.",
+                            NameAr = "عرض الجرد"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000123"),
-                            Code = "inventory-counts:plan",
-                            Description = "Plan inventory counts and capture snapshots."
+                            Id = new Guid("00000000-0000-0000-0000-000000000222"),
+                            Code = "count.plan",
+                            Description = "Plan inventory counts.",
+                            DescriptionAr = "إنشاء جلسة جرد وتحديد نطاقها.",
+                            NameAr = "التخطيط للجرد"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000124"),
-                            Code = "inventory-counts:enter-actual",
-                            Description = "Enter actual quantities during inventory counts."
+                            Id = new Guid("00000000-0000-0000-0000-000000000223"),
+                            Code = "count.enter",
+                            Description = "Enter count actuals.",
+                            DescriptionAr = "إدخال الأعداد الفعلية أثناء الجرد.",
+                            NameAr = "إدخال الجرد"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000125"),
-                            Code = "inventory-counts:review",
-                            Description = "Start, complete, explain, and close inventory counts."
+                            Id = new Guid("00000000-0000-0000-0000-000000000224"),
+                            Code = "count.complete",
+                            Description = "Complete inventory counts.",
+                            DescriptionAr = "اعتماد نتائج الجرد بعد إدخال جميع الأعداد الفعلية.",
+                            NameAr = "إتمام الجرد"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000126"),
-                            Code = "audit-logs:view",
-                            Description = "View the immutable audit trail of system activity."
+                            Id = new Guid("00000000-0000-0000-0000-000000000225"),
+                            Code = "count.close",
+                            Description = "Close inventory counts.",
+                            DescriptionAr = "إقفال جلسة الجرد واعتماد نتائجها.",
+                            NameAr = "إقفال الجرد"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000127"),
-                            Code = "organizations:view",
-                            Description = "View organizations."
+                            Id = new Guid("00000000-0000-0000-0000-000000000230"),
+                            Code = "count.abort",
+                            Description = "Abort in-progress inventory counts.",
+                            DescriptionAr = "إلغاء جلسة جرد جارية مع تسجيل سبب الإلغاء.",
+                            NameAr = "إلغاء الجرد"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000128"),
-                            Code = "sites:view",
-                            Description = "View sites."
+                            Id = new Guid("00000000-0000-0000-0000-000000000226"),
+                            Code = "admin.user.view",
+                            Description = "View users.",
+                            DescriptionAr = "عرض بيانات المستخدمين وإسنادياتهم دون تعديل.",
+                            NameAr = "عرض المستخدمين"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000129"),
-                            Code = "org-units:view",
-                            Description = "View organizational units."
+                            Id = new Guid("00000000-0000-0000-0000-000000000227"),
+                            Code = "admin.user.manage",
+                            Description = "Manage users.",
+                            DescriptionAr = "إنشاء المستخدمين وتعديل بياناتهم وإسناد أدوارهم ونطاقاتهم.",
+                            NameAr = "إدارة المستخدمين"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000130"),
-                            Code = "employees:view",
-                            Description = "View employees."
+                            Id = new Guid("00000000-0000-0000-0000-000000000229"),
+                            Code = "report.view",
+                            Description = "View operational reports.",
+                            DescriptionAr = "عرض التقارير ولوحات المؤشرات.",
+                            NameAr = "عرض التقارير"
+                        });
+                });
+
+            modelBuilder.Entity("Domain.Permissions.PermissionAllowedScopeType", b =>
+                {
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("permission_id");
+
+                    b.Property<string>("ScopeType")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("scope_type");
+
+                    b.HasKey("PermissionId", "ScopeType")
+                        .HasName("pk_permission_allowed_scope_types");
+
+                    b.ToTable("permission_allowed_scope_types", "public");
+
+                    b.HasData(
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000126"),
+                            ScopeType = "Enterprise"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000131"),
-                            Code = "roles:view",
-                            Description = "View roles and permissions."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000126"),
+                            ScopeType = "Site"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000132"),
-                            Code = "units-of-measure:view",
-                            Description = "View units of measure."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000126"),
+                            ScopeType = "Warehouse"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000133"),
-                            Code = "materials:view",
-                            Description = "View the material catalog and unit conversions."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000127"),
+                            ScopeType = "Enterprise"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000134"),
-                            Code = "warehouses:view",
-                            Description = "View warehouses, capabilities, and material settings."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000127"),
+                            ScopeType = "Site"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000135"),
-                            Code = "inventory:view",
-                            Description = "View inventory balances and stock movements."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000127"),
+                            ScopeType = "Warehouse"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000136"),
-                            Code = "assets:view",
-                            Description = "View asset status."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000128"),
+                            ScopeType = "Enterprise"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000137"),
-                            Code = "custody:view",
-                            Description = "View custody state and history."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000128"),
+                            ScopeType = "Site"
                         },
                         new
                         {
-                            Id = new Guid("00000000-0000-0000-0000-000000000138"),
-                            Code = "custody:manage",
-                            Description = "Assign and manage asset custody."
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000128"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000129"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000129"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000129"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000130"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000130"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000130"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000132"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000132"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000132"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000133"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000133"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000133"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000134"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000134"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000134"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000135"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000135"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000135"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000136"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000136"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000136"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000137"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000137"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000137"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000115"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000115"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000115"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000122"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000122"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000122"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000101"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000102"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000103"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000104"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000105"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000106"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000131"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000107"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000108"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000109"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000110"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000111"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000112"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000113"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000114"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000138"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000116"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000117"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000118"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000119"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000120"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000121"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000123"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000124"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000125"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000201"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000201"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000201"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000202"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000202"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000202"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000204"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000204"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000204"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000209"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000209"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000209"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000211"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000211"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000211"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000212"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000212"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000212"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000213"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000213"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000213"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000221"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000221"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000221"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000229"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000229"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000229"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000205"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000208"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000210"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000226"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000227"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000206"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000207"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000203"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000214"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000215"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000216"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000217"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000218"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000219"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000220"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000228"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000222"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000223"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000224"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000225"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000230"),
+                            ScopeType = "Warehouse"
+                        });
+                });
+
+            modelBuilder.Entity("Domain.Permissions.PermissionCodeMapping", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at_utc");
+
+                    b.Property<string>("Approver")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("approver");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<int>("MappingVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("mapping_version");
+
+                    b.Property<string>("NewCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("new_code");
+
+                    b.Property<string>("OldCode")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("old_code");
+
+                    b.Property<string>("Rationale")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("rationale");
+
+                    b.HasKey("Id")
+                        .HasName("pk_permission_code_mappings");
+
+                    b.HasIndex("MappingVersion", "NewCode")
+                        .HasDatabaseName("ix_permission_code_mappings_mapping_version_new_code");
+
+                    b.HasIndex("MappingVersion", "OldCode")
+                        .HasDatabaseName("ix_permission_code_mappings_mapping_version_old_code");
+
+                    b.HasIndex("OldCode", "NewCode", "MappingVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_permission_code_mappings_old_new_version");
+
+                    b.ToTable("permission_code_mappings", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_permission_code_mappings_codes_non_empty", "length(trim(old_code)) > 0 AND length(trim(new_code)) > 0 AND length(trim(rationale)) > 0");
+
+                            t.HasCheckConstraint("ck_permission_code_mappings_mapping_version_positive", "mapping_version > 0");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000001"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "asset.view",
+                            OldCode = "assets:view",
+                            Rationale = "Asset registry, movement, and custody-read intent."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000002"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "audit.view",
+                            OldCode = "audit-logs:view",
+                            Rationale = "Audit-read intent; recipient policy limits the grant to AUDITOR."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000003"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "asset.view",
+                            OldCode = "custody:view",
+                            Rationale = "Asset read includes custody timeline and derived status."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000004"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "custody.assign",
+                            OldCode = "custody:manage",
+                            Rationale = "Scoped custody assignment and transfer operation."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000005"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.view",
+                            OldCode = "organizations:view",
+                            Rationale = "Consolidated organizational reference read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000006"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.view",
+                            OldCode = "sites:view",
+                            Rationale = "Consolidated organizational reference read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000007"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.view",
+                            OldCode = "org-units:view",
+                            Rationale = "Consolidated organizational reference read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000008"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.view",
+                            OldCode = "employees:view",
+                            Rationale = "Consolidated organizational reference read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000009"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.manage",
+                            OldCode = "organizations:manage",
+                            Rationale = "Consolidated structural organizational administration."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000010"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.manage",
+                            OldCode = "sites:manage",
+                            Rationale = "Consolidated structural organizational administration."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000011"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.manage",
+                            OldCode = "org-units:manage",
+                            Rationale = "Consolidated structural organizational administration."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000012"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "organization.manage",
+                            OldCode = "employees:manage",
+                            Rationale = "Consolidated structural organizational administration."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000013"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "admin.role.view",
+                            OldCode = "roles:view",
+                            Rationale = "Role and permission-catalog read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000014"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "admin.role.manage",
+                            OldCode = "roles:manage",
+                            Rationale = "Role and role-permission administration."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000015"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "catalog.manage",
+                            OldCode = "material-categories:manage",
+                            Rationale = "Consolidated master-catalog management; target manage includes its read capability."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000016"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "catalog.manage",
+                            OldCode = "material-domains:manage",
+                            Rationale = "Consolidated master-catalog management; target manage includes its read capability."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000017"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "catalog.manage",
+                            OldCode = "material-families:manage",
+                            Rationale = "Consolidated master-catalog management; target manage includes its read capability."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000018"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "catalog.manage",
+                            OldCode = "materials:manage",
+                            Rationale = "Consolidated master-catalog management; target manage includes its read capability."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000019"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "catalog.manage",
+                            OldCode = "units-of-measure:manage",
+                            Rationale = "Consolidated master-catalog management; target manage includes its read capability."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000020"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "catalog.view",
+                            OldCode = "materials:view",
+                            Rationale = "Consolidated catalog read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000021"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "catalog.view",
+                            OldCode = "units-of-measure:view",
+                            Rationale = "Consolidated catalog read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000022"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "warehouse.manage",
+                            OldCode = "warehouse-capabilities:manage",
+                            Rationale = "Consolidated warehouse structure, capability, and settings management."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000023"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "warehouse.manage",
+                            OldCode = "warehouse-material-settings:manage",
+                            Rationale = "Consolidated warehouse structure, capability, and settings management."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000024"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "warehouse.manage",
+                            OldCode = "warehouses:manage",
+                            Rationale = "Consolidated warehouse structure, capability, and settings management."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000025"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "warehouse.view",
+                            OldCode = "warehouses:view",
+                            Rationale = "Warehouse, capability, and settings read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000026"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "inventory.view",
+                            OldCode = "inventory:view",
+                            Rationale = "Balances and movement-ledger read intent."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000027"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.view",
+                            OldCode = "warehouse-documents:view",
+                            Rationale = "Shared document read including policy, history, and attachments."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000028"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.create",
+                            OldCode = "warehouse-documents:create",
+                            Rationale = "Start a document draft in its warehouse."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000029"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.update",
+                            OldCode = "warehouse-documents:edit",
+                            Rationale = "Change draft content and draft attachments."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000030"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.submit",
+                            OldCode = "warehouse-documents:submit",
+                            Rationale = "Draft to submitted lifecycle transition."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000031"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.cancel",
+                            OldCode = "warehouse-documents:cancel",
+                            Rationale = "Pre-post cancellation with actor and state restrictions."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000032"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.post",
+                            OldCode = "warehouse-documents:review",
+                            Rationale = "Submitted warehouse document posting review action."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000033"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.reject",
+                            OldCode = "warehouse-documents:review",
+                            Rationale = "Submitted warehouse document rejection review action; not revise."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000034"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "document.reverse",
+                            OldCode = "warehouse-documents:reverse",
+                            Rationale = "Governed compensating reversal."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000035"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "count.view",
+                            OldCode = "inventory-counts:view",
+                            Rationale = "Count, session, and variance read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000036"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "count.plan",
+                            OldCode = "inventory-counts:plan",
+                            Rationale = "Count planning and creation."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000037"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "count.enter",
+                            OldCode = "inventory-counts:enter-actual",
+                            Rationale = "Keeper entry of count actuals."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000038"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "count.plan",
+                            OldCode = "inventory-counts:review",
+                            Rationale = "Broad review maps Start to count plan because v1 has no count.start."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000039"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "count.complete",
+                            OldCode = "inventory-counts:review",
+                            Rationale = "Manager count completion lifecycle action."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000040"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "count.close",
+                            OldCode = "inventory-counts:review",
+                            Rationale = "Manager count closure lifecycle action."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000041"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "admin.user.view",
+                            OldCode = "users:access",
+                            Rationale = "Existing user list and detail administration read."
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000042"),
+                            ApprovedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Approver = "human-owner-2026-09-13",
+                            CreatedAtUtc = new DateTime(2026, 9, 13, 0, 0, 0, 0, DateTimeKind.Utc),
+                            MappingVersion = 1,
+                            NewCode = "admin.user.manage",
+                            OldCode = "users:access",
+                            Rationale = "Existing user create and update administration."
                         });
                 });
 
@@ -2124,6 +3949,10 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("supplier_invoice_ref");
 
+                    b.Property<Guid?>("SupplierPartyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("supplier_party_id");
+
                     b.Property<string>("SupplierRef")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -2141,9 +3970,12 @@ namespace Infrastructure.Migrations
                     b.HasKey("Id")
                         .HasName("pk_receiving_info");
 
+                    b.HasIndex("SupplierPartyId")
+                        .HasDatabaseName("ix_receiving_info_supplier_party_id");
+
                     b.ToTable("receiving_info", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_receiving_info_receiving_type_valid", "receiving_type IN ('Supplier', 'Transfer', 'Return')");
+                            t.HasCheckConstraint("ck_receiving_info_receiving_type_valid", "receiving_type = 'Supplier'");
 
                             t.HasCheckConstraint("ck_receiving_info_supplier_ref_not_blank", "length(btrim(supplier_ref)) > 0");
                         });
@@ -2218,6 +4050,17 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name_ar");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
@@ -2233,29 +4076,108 @@ namespace Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_roles_name");
 
-                    b.ToTable("roles", "public");
+                    b.ToTable("roles", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_roles_name_ar_not_blank", "length(btrim(name_ar)) > 0");
+
+                            t.HasCheckConstraint("ck_roles_row_version_positive", "row_version > 0");
+                        });
 
                     b.HasData(
                         new
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000001"),
                             CreatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
-                            Description = "Full enterprise administrative access. Automatically granted to the first registered user.",
-                            Name = "Administrator"
+                            Description = "Enterprise structural administration. Created only by explicit startup bootstrap configuration.",
+                            Name = "SYSTEM_ADMIN",
+                            NameAr = "مدير النظام",
+                            RowVersion = 1
                         },
                         new
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000002"),
                             CreatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Description = "Creates and submits warehouse documents (D-WF-01). Permissions reserved for M3+.",
-                            Name = "WH_KEEPER"
+                            Name = "WH_KEEPER",
+                            NameAr = "أمين المستودع",
+                            RowVersion = 1
                         },
                         new
                         {
                             Id = new Guid("00000000-0000-0000-0000-000000000003"),
                             CreatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
                             Description = "Posts and reverses warehouse documents (D-WF-01). Permissions reserved for M3+.",
-                            Name = "WH_MGR"
+                            Name = "WH_MGR",
+                            NameAr = "مدير المستودع",
+                            RowVersion = 1
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000004"),
+                            CreatedAtUtc = new DateTime(2026, 1, 1, 0, 0, 0, 0, DateTimeKind.Utc),
+                            Description = "Read-only audit and operational reporting role.",
+                            Name = "AUDITOR",
+                            NameAr = "مدقق",
+                            RowVersion = 1
+                        });
+                });
+
+            modelBuilder.Entity("Domain.Roles.RoleAllowedScopeType", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("ScopeType")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("scope_type");
+
+                    b.HasKey("RoleId", "ScopeType")
+                        .HasName("pk_role_allowed_scope_types");
+
+                    b.ToTable("role_allowed_scope_types", "public");
+
+                    b.HasData(
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            ScopeType = "Warehouse"
                         });
                 });
 
@@ -2592,6 +4514,281 @@ namespace Infrastructure.Migrations
                         {
                             RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
                             PermissionId = new Guid("00000000-0000-0000-0000-000000000137")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000209")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000204")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000211")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000212")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000213")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000221")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000201")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000229")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000214")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000215")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000216")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000228")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000217")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000218")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000219")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000220")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000222")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000223")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000224")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000225")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000003"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000230")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000209")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000204")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000211")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000212")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000213")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000214")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000215")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000216")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000228")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000219")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000221")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000223")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000201")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000203")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000002"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000229")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000209")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000204")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000211")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000212")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000213")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000221")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000201")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000202")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000004"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000229")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000209")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000208")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000204")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000205")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000211")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000210")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000226")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000227")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000206")
+                        },
+                        new
+                        {
+                            RoleId = new Guid("00000000-0000-0000-0000-000000000001"),
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000207")
                         });
                 });
 
@@ -2747,6 +4944,124 @@ namespace Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Domain.TrackedMaterialUnits.TrackedMaterialUnit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("CustodyKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("custody_kind");
+
+                    b.Property<DateTime>("FromUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("from_utc");
+
+                    b.Property<Guid>("HolderId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("holder_id");
+
+                    b.Property<string>("HolderType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("holder_type");
+
+                    b.Property<Guid>("IssueDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("issue_document_id");
+
+                    b.Property<Guid>("MaterialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("material_id");
+
+                    b.Property<Guid?>("ReturnDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("return_document_id");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("SerialNumber")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("serial_number");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("ToUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("to_utc");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_tracked_material_units");
+
+                    b.HasIndex("IssueDocumentId")
+                        .HasDatabaseName("ix_tracked_material_units_issue_document_id");
+
+                    b.HasIndex("ReturnDocumentId")
+                        .HasDatabaseName("ix_tracked_material_units_return_document_id");
+
+                    b.HasIndex("WarehouseId")
+                        .HasDatabaseName("ix_tracked_material_units_warehouse_id");
+
+                    b.HasIndex("HolderType", "HolderId")
+                        .HasDatabaseName("ix_tracked_material_units_holder_type_holder_id");
+
+                    b.HasIndex("MaterialId", "SerialNumber")
+                        .IsUnique()
+                        .HasDatabaseName("ux_tracked_material_units_active_serial")
+                        .HasFilter("status = 'Issued'");
+
+                    b.ToTable("tracked_material_units", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_tracked_units_holder_type_valid", "holder_type IN ('Employee', 'OrganizationalUnit', 'Site', 'External')");
+
+                            t.HasCheckConstraint("ck_tracked_units_kind_valid", "custody_kind IN ('Operational', 'Personal')");
+
+                            t.HasCheckConstraint("ck_tracked_units_operational_requires_non_employee", "custody_kind <> 'Operational' OR holder_type <> 'Employee'");
+
+                            t.HasCheckConstraint("ck_tracked_units_personal_requires_employee", "custody_kind <> 'Personal' OR holder_type = 'Employee'");
+
+                            t.HasCheckConstraint("ck_tracked_units_row_version_positive", "row_version > 0");
+
+                            t.HasCheckConstraint("ck_tracked_units_serial_nonempty", "length(trim(serial_number)) > 0");
+
+                            t.HasCheckConstraint("ck_tracked_units_status_valid", "status IN ('Issued', 'Returned', 'Disposed')");
+                        });
+                });
+
             modelBuilder.Entity("Domain.TransferInfos.TransferInfo", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2812,6 +5127,12 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
                     b.Property<string>("Symbol")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -2857,14 +5178,21 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("role_id");
 
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("row_version");
+
                     b.Property<Guid?>("ScopeId")
                         .HasColumnType("uuid")
                         .HasColumnName("scope_id");
 
                     b.Property<string>("ScopeType")
                         .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
                         .HasColumnName("scope_type");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
@@ -2885,19 +5213,53 @@ namespace Infrastructure.Migrations
                     b.HasIndex("RoleId")
                         .HasDatabaseName("ix_user_role_scopes_role_id");
 
-                    b.HasIndex("UserId", "RoleId", "ScopeType")
+                    b.HasIndex("UserId")
                         .IsUnique()
-                        .HasDatabaseName("ux_user_role_scopes_enterprise")
-                        .HasFilter("scope_id IS NULL");
-
-                    b.HasIndex("UserId", "RoleId", "ScopeType", "ScopeId")
-                        .IsUnique()
-                        .HasDatabaseName("ux_user_role_scopes_scoped")
-                        .HasFilter("scope_id IS NOT NULL");
+                        .HasDatabaseName("ux_user_role_scopes_user_id");
 
                     b.ToTable("user_role_scopes", "public", t =>
                         {
                             t.HasCheckConstraint("ck_user_role_scopes_scope_id", "(scope_type = 'Enterprise' AND scope_id IS NULL) OR (scope_type IN ('Site', 'Warehouse') AND scope_id IS NOT NULL)");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.Users.LoginFailureCounter", b =>
+                {
+                    b.Property<string>("PairKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character(64)")
+                        .HasColumnName("pair_key")
+                        .IsFixedLength();
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at_utc");
+
+                    b.Property<int>("FailedCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("failed_count");
+
+                    b.Property<DateTime>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<DateTime>("WindowStartedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("window_started_at_utc");
+
+                    b.HasKey("PairKey")
+                        .HasName("pk_login_failure_counters");
+
+                    b.HasIndex("ExpiresAtUtc")
+                        .HasDatabaseName("ix_login_failure_counters_expires_at_utc");
+
+                    b.ToTable("login_failure_counters", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_login_failure_counters_failed_count", "failed_count > 0");
+
+                            t.HasCheckConstraint("ck_login_failure_counters_pair_key_length", "length(pair_key) = 64");
+
+                            t.HasCheckConstraint("ck_login_failure_counters_window", "expires_at_utc > window_started_at_utc");
                         });
                 });
 
@@ -2908,9 +5270,26 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTime>("CreatedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_on_utc");
+
                     b.Property<DateTime>("ExpiresOnUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_on_utc");
+
+                    b.Property<string>("ReplacedByToken")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("replaced_by_token");
+
+                    b.Property<DateTime?>("RevokedOnUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_on_utc");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("session_id");
 
                     b.Property<string>("Token")
                         .IsRequired()
@@ -2931,6 +5310,9 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("UserId")
                         .HasDatabaseName("ix_refresh_tokens_user_id");
+
+                    b.HasIndex("UserId", "SessionId")
+                        .HasDatabaseName("ix_refresh_tokens_user_id_session_id");
 
                     b.ToTable("refresh_tokens", "public");
                 });
@@ -2966,6 +5348,10 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("first_name");
 
+                    b.Property<DateTime?>("LastLoginUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_login_utc");
+
                     b.Property<string>("LastName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -2978,6 +5364,19 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("password_hash");
 
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("Active")
+                        .HasColumnName("status");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
@@ -2985,6 +5384,12 @@ namespace Infrastructure.Migrations
                     b.Property<Guid?>("UpdatedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("updated_by");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("username");
 
                     b.HasKey("Id")
                         .HasName("pk_users");
@@ -2997,7 +5402,17 @@ namespace Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_users_employee_id");
 
-                    b.ToTable("users", "public");
+                    b.HasIndex("Username")
+                        .IsUnique()
+                        .HasDatabaseName("ix_users_username");
+
+                    b.HasIndex("Status", "Email")
+                        .HasDatabaseName("ix_users_status_email");
+
+                    b.ToTable("users", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_users_row_version_positive", "row_version > 0");
+                        });
                 });
 
             modelBuilder.Entity("Domain.WarehouseCapabilities.WarehouseCapability", b =>
@@ -3095,7 +5510,7 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("warehouse_capability_operations", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_warehouse_capability_operations_operation_type_valid", "operation_type IN ('Receiving', 'Issue', 'Transfer', 'Count', 'Return', 'Adjustment')");
+                            t.HasCheckConstraint("ck_warehouse_capability_operations_operation_type_valid", "operation_type IN ('Receiving', 'Issue', 'Transfer', 'Count', 'Return', 'Adjustment', 'Opening')");
                         });
                 });
 
@@ -3126,6 +5541,14 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(30)")
                         .HasColumnName("document_type");
 
+                    b.Property<DateOnly?>("OpeningAsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("opening_as_of_date");
+
+                    b.Property<bool>("OpeningIsZeroStock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("opening_is_zero_stock");
+
                     b.Property<string>("PaperDocumentNumber")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -3142,6 +5565,18 @@ namespace Infrastructure.Migrations
                     b.Property<Guid?>("PostedBy")
                         .HasColumnType("uuid")
                         .HasColumnName("posted_by");
+
+                    b.Property<int?>("ReferenceSequence")
+                        .HasColumnType("integer")
+                        .HasColumnName("reference_sequence");
+
+                    b.Property<Guid?>("ReferenceSiteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reference_site_id");
+
+                    b.Property<int?>("ReferenceYear")
+                        .HasColumnType("integer")
+                        .HasColumnName("reference_year");
 
                     b.Property<Guid?>("ReversalOfDocumentId")
                         .HasColumnType("uuid")
@@ -3195,6 +5630,11 @@ namespace Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_warehouse_documents_system_reference_number");
 
+                    b.HasIndex("ReferenceSiteId", "ReferenceYear", "ReferenceSequence")
+                        .IsUnique()
+                        .HasDatabaseName("ix_warehouse_documents_reference_site_id_reference_year_refere")
+                        .HasFilter("reference_site_id IS NOT NULL AND reference_year IS NOT NULL AND reference_sequence IS NOT NULL");
+
                     b.HasIndex("WarehouseId", "DocumentStatus", "CreatedAtUtc")
                         .HasDatabaseName("ix_warehouse_documents_warehouse_id_document_status_created_at");
 
@@ -3208,7 +5648,92 @@ namespace Infrastructure.Migrations
 
                             t.HasCheckConstraint("ck_warehouse_documents_posted_metadata", "(document_status IN ('Posted', 'Reversed') AND posted_by IS NOT NULL AND posted_at_utc IS NOT NULL AND signed_copy_attachment_id IS NOT NULL) OR (document_status NOT IN ('Posted', 'Reversed') AND posted_by IS NULL AND posted_at_utc IS NULL)");
 
+                            t.HasCheckConstraint("ck_warehouse_documents_reference_identity_complete", "(reference_site_id IS NULL AND reference_year IS NULL AND reference_sequence IS NULL) OR (reference_site_id IS NOT NULL AND reference_year IS NOT NULL AND reference_sequence IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_warehouse_documents_reference_identity_values_valid", "reference_year IS NULL OR reference_year BETWEEN 2000 AND 9999");
+
+                            t.HasCheckConstraint("ck_warehouse_documents_reference_sequence_positive", "reference_sequence IS NULL OR reference_sequence > 0");
+
                             t.HasCheckConstraint("ck_warehouse_documents_row_version_positive", "row_version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Domain.WarehouseDocuments.WarehouseInitializationState", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of_date");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at_utc");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTime>("InitializedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("initialized_at_utc");
+
+                    b.Property<Guid?>("InitializedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("initialized_by");
+
+                    b.Property<bool>("IsZeroStock")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_zero_stock");
+
+                    b.Property<DateTime?>("ReversedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reversed_at_utc");
+
+                    b.Property<Guid?>("ReversedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reversed_by");
+
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid?>("SourceDocumentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("source_document_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at_utc");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_warehouse_initialization_states");
+
+                    b.HasIndex("WarehouseId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_warehouse_initialization_states_warehouse_id");
+
+                    b.ToTable("warehouse_initialization_states", "public", t =>
+                        {
+                            t.HasCheckConstraint("ck_warehouse_initialization_state_status_valid", "status IN ('Initialized', 'Reversed')");
                         });
                 });
 
@@ -3312,6 +5837,10 @@ namespace Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("name");
 
+                    b.Property<Guid?>("OrganizationalUnitId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("organizational_unit_id");
+
                     b.Property<int>("RowVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
@@ -3347,6 +5876,9 @@ namespace Infrastructure.Migrations
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("ix_warehouses_code");
+
+                    b.HasIndex("OrganizationalUnitId")
+                        .HasDatabaseName("ix_warehouses_organizational_unit_id");
 
                     b.HasIndex("SiteId")
                         .HasDatabaseName("ix_warehouses_site_id");
@@ -3512,6 +6044,12 @@ namespace Infrastructure.Migrations
 
             modelBuilder.Entity("Domain.DocumentAttachments.DocumentAttachment", b =>
                 {
+                    b.HasOne("Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ArchivedBy")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_document_attachments_users_archived_by");
+
                     b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
                         .WithMany()
                         .HasForeignKey("DocumentId")
@@ -3519,12 +6057,34 @@ namespace Infrastructure.Migrations
                         .IsRequired()
                         .HasConstraintName("fk_document_attachments_warehouse_documents_document_id");
 
+                    b.HasOne("Domain.DocumentAttachments.DocumentAttachment", null)
+                        .WithMany()
+                        .HasForeignKey("ReplacesAttachmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_document_attachments_document_attachments_replaces_attachme");
+
                     b.HasOne("Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("UploadedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_document_attachments_users_uploaded_by");
+                });
+
+            modelBuilder.Entity("Domain.DocumentLifecycleEvents.DocumentLifecycleEvent", b =>
+                {
+                    b.HasOne("Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_document_lifecycle_events_users_actor_user_id");
+
+                    b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_lifecycle_events_warehouse_documents_document_id");
                 });
 
             modelBuilder.Entity("Domain.DocumentLineAssetSelections.DocumentLineAssetSelection", b =>
@@ -3581,6 +6141,23 @@ namespace Infrastructure.Migrations
                         .HasConstraintName("fk_document_lines_units_of_measure_unit_id");
                 });
 
+            modelBuilder.Entity("Domain.DocumentLines.DocumentLineAssetInput", b =>
+                {
+                    b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_line_asset_inputs_warehouse_documents_document_id");
+
+                    b.HasOne("Domain.DocumentLines.DocumentLine", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentLineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_document_line_asset_inputs_document_lines_document_line_id");
+                });
+
             modelBuilder.Entity("Domain.DocumentSequences.DocumentSequence", b =>
                 {
                     b.HasOne("Domain.Sites.Site", null)
@@ -3591,6 +6168,46 @@ namespace Infrastructure.Migrations
                         .HasConstraintName("fk_document_sequences_sites_site_id");
                 });
 
+            modelBuilder.Entity("Domain.DurableCustodies.DurableCustodyHistory", b =>
+                {
+                    b.HasOne("Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_durable_custody_histories_users_actor_id");
+
+                    b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_durable_custody_histories_warehouse_documents_document_id");
+                });
+
+            modelBuilder.Entity("Domain.DurableCustodyAllocations.DurableCustodyAllocation", b =>
+                {
+                    b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("IssueDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_durable_custody_allocations_warehouse_documents_issue_docum");
+
+                    b.HasOne("Domain.Materials.Material", null)
+                        .WithMany()
+                        .HasForeignKey("MaterialId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_durable_custody_allocations_materials_material_id");
+
+                    b.HasOne("Domain.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_durable_custody_allocations_warehouses_warehouse_id");
+                });
+
             modelBuilder.Entity("Domain.Employees.Employee", b =>
                 {
                     b.HasOne("Domain.OrganizationalUnits.OrganizationalUnit", null)
@@ -3599,6 +6216,16 @@ namespace Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_employees_organizational_units_org_unit_id");
+                });
+
+            modelBuilder.Entity("Domain.Idempotency.IdempotencyRecord", b =>
+                {
+                    b.HasOne("Domain.Users.User", null)
+                        .WithMany()
+                        .HasForeignKey("ActorUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_idempotency_records_users_actor_user_id");
                 });
 
             modelBuilder.Entity("Domain.InventoryAdjustments.AdjustmentLine", b =>
@@ -3743,13 +6370,6 @@ namespace Infrastructure.Migrations
 
             modelBuilder.Entity("Domain.MaterialFamilies.MaterialFamily", b =>
                 {
-                    b.HasOne("Domain.UnitsOfMeasure.UnitOfMeasure", null)
-                        .WithMany()
-                        .HasForeignKey("BaseUnitId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_material_families_units_of_measure_base_unit_id");
-
                     b.HasOne("Domain.MaterialCategories.MaterialCategory", null)
                         .WithMany()
                         .HasForeignKey("CategoryId")
@@ -3784,6 +6404,13 @@ namespace Infrastructure.Migrations
 
             modelBuilder.Entity("Domain.Materials.Material", b =>
                 {
+                    b.HasOne("Domain.UnitsOfMeasure.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("BaseUnitId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_materials_units_of_measure_base_unit_id");
+
                     b.HasOne("Domain.MaterialFamilies.MaterialFamily", null)
                         .WithMany()
                         .HasForeignKey("FamilyId")
@@ -3808,6 +6435,16 @@ namespace Infrastructure.Migrations
                         .HasConstraintName("fk_organizational_units_sites_site_id");
                 });
 
+            modelBuilder.Entity("Domain.Permissions.PermissionAllowedScopeType", b =>
+                {
+                    b.HasOne("Domain.Permissions.Permission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_permission_allowed_scope_types_permissions_permission_id");
+                });
+
             modelBuilder.Entity("Domain.ReceivingInfos.ReceivingInfo", b =>
                 {
                     b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
@@ -3816,6 +6453,12 @@ namespace Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_receiving_info_warehouse_documents_document_id");
+
+                    b.HasOne("Domain.ExternalParties.ExternalParty", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierPartyId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_receiving_info_external_parties_supplier_party_id");
                 });
 
             modelBuilder.Entity("Domain.ReturnInfos.ReturnInfo", b =>
@@ -3833,6 +6476,16 @@ namespace Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_return_info_warehouse_documents_original_issue_document_id");
+                });
+
+            modelBuilder.Entity("Domain.Roles.RoleAllowedScopeType", b =>
+                {
+                    b.HasOne("Domain.Roles.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_allowed_scope_types_roles_role_id");
                 });
 
             modelBuilder.Entity("Domain.Roles.RolePermission", b =>
@@ -3901,6 +6554,36 @@ namespace Infrastructure.Migrations
                         .HasConstraintName("fk_stock_movements_document_lines_line_id_document_id_material");
                 });
 
+            modelBuilder.Entity("Domain.TrackedMaterialUnits.TrackedMaterialUnit", b =>
+                {
+                    b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("IssueDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tracked_material_units_warehouse_documents_issue_document_id");
+
+                    b.HasOne("Domain.Materials.Material", null)
+                        .WithMany()
+                        .HasForeignKey("MaterialId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tracked_material_units_materials_material_id");
+
+                    b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
+                        .WithMany()
+                        .HasForeignKey("ReturnDocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_tracked_material_units_warehouse_documents_return_document_");
+
+                    b.HasOne("Domain.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_tracked_material_units_warehouses_warehouse_id");
+                });
+
             modelBuilder.Entity("Domain.TransferInfos.TransferInfo", b =>
                 {
                     b.HasOne("Domain.Warehouses.Warehouse", null)
@@ -3923,14 +6606,14 @@ namespace Infrastructure.Migrations
                     b.HasOne("Domain.Roles.Role", null)
                         .WithMany()
                         .HasForeignKey("RoleId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_user_role_scopes_roles_role_id");
 
                     b.HasOne("Domain.Users.User", null)
                         .WithMany()
                         .HasForeignKey("UserId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_user_role_scopes_users_user_id");
                 });
@@ -3996,6 +6679,12 @@ namespace Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_warehouse_documents_users_posted_by");
 
+                    b.HasOne("Domain.Sites.Site", null)
+                        .WithMany()
+                        .HasForeignKey("ReferenceSiteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_warehouse_documents_sites_reference_site_id");
+
                     b.HasOne("Domain.WarehouseDocuments.WarehouseDocument", null)
                         .WithMany()
                         .HasForeignKey("ReversalOfDocumentId")
@@ -4014,6 +6703,16 @@ namespace Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_warehouse_documents_warehouses_warehouse_id");
+                });
+
+            modelBuilder.Entity("Domain.WarehouseDocuments.WarehouseInitializationState", b =>
+                {
+                    b.HasOne("Domain.Warehouses.Warehouse", null)
+                        .WithMany()
+                        .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_warehouse_initialization_states_warehouses_warehouse_id");
                 });
 
             modelBuilder.Entity("Domain.WarehouseMaterialSettings.WarehouseMaterialSetting", b =>
@@ -4035,6 +6734,12 @@ namespace Infrastructure.Migrations
 
             modelBuilder.Entity("Domain.Warehouses.Warehouse", b =>
                 {
+                    b.HasOne("Domain.OrganizationalUnits.OrganizationalUnit", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationalUnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_warehouses_organizational_units_organizational_unit_id");
+
                     b.HasOne("Domain.Sites.Site", null)
                         .WithMany()
                         .HasForeignKey("SiteId")

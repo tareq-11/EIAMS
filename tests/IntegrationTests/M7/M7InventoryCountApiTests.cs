@@ -42,7 +42,7 @@ public sealed class M7InventoryCountApiTests : BaseIntegrationTest
             countType = "Scheduled",
             scopeType = "EntireWarehouse",
             materialIds = Array.Empty<Guid>(),
-            freezePolicy = "NoFreeze"
+            freezePolicy = "SoftFreeze"
         });
         HttpResponseMessage start = await HttpClient.PostAsJsonAsync(
             $"inventory-counts/{CountId}/start", new { expectedRowVersion = 1 });

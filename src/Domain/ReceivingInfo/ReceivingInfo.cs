@@ -10,6 +10,13 @@ public sealed class ReceivingInfo : Entity, IAuditableEntity
 
     /// <summary>The entity ID is also the parent WarehouseDocument ID.</summary>
     public string SupplierRef { get; private set; }
+    /// <summary>
+    /// Legacy link to <c>external_parties</c>. NULL for V1 free-text writes; never
+    /// written by the V1 write path and kept only so pre-V1 rows retain their supplier.
+    /// </summary>
+#pragma warning disable S1144 // EF reads and writes this legacy column; no V1 code path sets it.
+    public Guid? SupplierPartyId { get; private set; }
+#pragma warning restore S1144
     public string? SupplierInvoiceRef { get; private set; }
     public ReceivingType ReceivingType { get; private set; }
 
@@ -95,7 +102,7 @@ public sealed class ReceivingInfo : Entity, IAuditableEntity
             return Result.Failure<(string, string?)>(ReceivingInfoErrors.SupplierInvoiceRefTooLong);
         }
 
-        if (!Enum.IsDefined(receivingType))
+        if (receivingType != ReceivingType.Supplier)
         {
             return Result.Failure<(string, string?)>(ReceivingInfoErrors.ReceivingTypeInvalid);
         }

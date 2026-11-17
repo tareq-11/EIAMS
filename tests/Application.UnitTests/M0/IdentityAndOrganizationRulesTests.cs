@@ -115,12 +115,13 @@ public sealed class IdentityAndOrganizationRulesTests
     [Fact]
     public void Role_UpdateDetails_Should_RaiseUpdatedEvent()
     {
-        var role = Role.Create(Guid.NewGuid(), "Reader", "Can read");
+        var role = Role.Create(Guid.NewGuid(), "Reader", "قارئ", "Can read");
         role.ClearDomainEvents();
 
-        role.UpdateDetails("Manager", "Can manage");
+        role.UpdateDetails("Manager", "مدير", "Can manage");
 
         role.Name.ShouldBe("Manager");
+        role.NameAr.ShouldBe("مدير");
         role.Description.ShouldBe("Can manage");
         role.DomainEvents.ShouldContain(domainEvent => domainEvent is RoleUpdatedDomainEvent);
     }
@@ -128,6 +129,7 @@ public sealed class IdentityAndOrganizationRulesTests
     [Theory]
     [InlineData(ScopeType.Enterprise, false)]
     [InlineData(ScopeType.Site, true)]
+    [InlineData(ScopeType.OrganizationalUnit, true)]
     [InlineData(ScopeType.Warehouse, true)]
     public void UserRoleScope_Create_Should_PreserveRequestedScope(
         ScopeType scopeType,
@@ -145,6 +147,27 @@ public sealed class IdentityAndOrganizationRulesTests
         scope.ScopeType.ShouldBe(scopeType);
         scope.ScopeId.ShouldBe(scopeId);
         scope.DomainEvents.ShouldContain(domainEvent => domainEvent is UserRoleScopeGrantedDomainEvent);
+    }
+
+    [Fact]
+    public void UserRoleScope_ReplaceAssignment_Should_UpdateFieldsAndRaiseReplacedEvent()
+    {
+        var scope = UserRoleScope.Create(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            ScopeType.Enterprise,
+            null);
+        scope.ClearDomainEvents();
+
+        var newRoleId = Guid.NewGuid();
+        var newScopeId = Guid.NewGuid();
+        scope.ReplaceAssignment(newRoleId, ScopeType.OrganizationalUnit, newScopeId);
+
+        scope.RoleId.ShouldBe(newRoleId);
+        scope.ScopeType.ShouldBe(ScopeType.OrganizationalUnit);
+        scope.ScopeId.ShouldBe(newScopeId);
+        scope.DomainEvents.ShouldContain(domainEvent => domainEvent is UserRoleScopeReplacedDomainEvent);
     }
 
     [Fact]

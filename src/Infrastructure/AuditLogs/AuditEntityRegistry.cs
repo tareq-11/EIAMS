@@ -6,11 +6,16 @@ using Domain.CustodyHistories;
 using Domain.DocumentAttachments;
 using Domain.DocumentLineAssetSelections;
 using Domain.DocumentLines;
+using Domain.DocumentLifecycleEvents;
 using Domain.DocumentSequences;
+using Domain.DurableCustodies;
+using Domain.DurableCustodyAllocations;
 using Domain.Employees;
+using Domain.ExternalParties;
 using Domain.InventoryAdjustments;
 using Domain.InventoryBalances;
 using Domain.InventoryCounts;
+using Domain.Idempotency;
 using Domain.IssueTos;
 using Domain.MaterialCategories;
 using Domain.MaterialDomains;
@@ -25,6 +30,7 @@ using Domain.ReturnInfos;
 using Domain.Roles;
 using Domain.Sites;
 using Domain.StockMovements;
+using Domain.TrackedMaterialUnits;
 using Domain.TransferInfos;
 using Domain.UnitsOfMeasure;
 using Domain.UserRoleScopes;
@@ -63,8 +69,14 @@ internal sealed class AuditEntityRegistry
                 "Audit sink itself; excluded unconditionally to prevent recursive capture.",
             [typeof(AuditLogEntry)] =
                 "Audit sink itself; excluded unconditionally to prevent recursive capture.",
+            [typeof(DocumentLifecycleEvent)] =
+                "Dedicated immutable document lifecycle ledger; field-audit capture would duplicate the same evidence.",
             [typeof(RefreshToken)] =
                 "Holds bearer token secrets; login/refresh are captured as synthetic User-root Authenticate/TokenRefresh headers instead.",
+            [typeof(LoginFailureCounter)] =
+                "Technical anti-abuse state keyed by a pseudonymous username/IP digest; not business data and excluded to avoid audit-linkability of authentication attempts.",
+            [typeof(IdempotencyRecord)] =
+                "Technical replay cache; the protected business command and its effects are audited instead, and response payloads must not be duplicated into audit entries.",
             [typeof(PendingFileDeletion)] =
                 "Operational infrastructure queue backing attachment cleanup; not business data.",
             [typeof(DocumentSequence)] =
@@ -72,7 +84,13 @@ internal sealed class AuditEntityRegistry
             [typeof(AssetCurrentStatusView)] =
                 "Read-only database view; never mutated at runtime.",
             [typeof(Permission)] =
-                "Compiled-in reference data seeded by migration; not user-manageable at runtime."
+                "Compiled-in reference data seeded by migration; not user-manageable at runtime.",
+            [typeof(PermissionCodeMapping)] =
+                "Immutable migration/audit evidence; changes are rejected by a database trigger.",
+            [typeof(PermissionAllowedScopeType)] =
+                "Compiled-in permission scope policy seeded by migration; not user-manageable at runtime.",
+            [typeof(AuthorizationPolicyVersion)] =
+                "Migration-controlled authorization marker; changes are controlled by policy cutover, not business CRUD."
         };
 
     public bool TryGet(Type clrType, out Mapping mapping) =>
@@ -91,6 +109,7 @@ internal sealed class AuditEntityRegistry
         [typeof(Site)] = Self<Site>(),
         [typeof(OrganizationalUnit)] = Self<OrganizationalUnit>(),
         [typeof(Employee)] = Self<Employee>(),
+        [typeof(ExternalParty)] = Self<ExternalParty>(),
         [typeof(UnitOfMeasure)] = Self<UnitOfMeasure>(),
         [typeof(MaterialDomain)] = Self<MaterialDomain>(),
         [typeof(MaterialCategory)] = Self<MaterialCategory>(),
@@ -98,6 +117,11 @@ internal sealed class AuditEntityRegistry
         [typeof(Material)] = Self<Material>(),
         [typeof(MaterialUnitConversion)] = Self<MaterialUnitConversion>(),
         [typeof(Warehouse)] = Self<Warehouse>(),
+        [typeof(WarehouseInitializationState)] = new(
+            "WarehouseInitializationState",
+            "Warehouse",
+            e => ((WarehouseInitializationState)e).Id,
+            e => ((WarehouseInitializationState)e).WarehouseId),
         [typeof(WarehouseCapability)] = Self<WarehouseCapability>(),
         [typeof(WarehouseCapabilityOperation)] = Self<WarehouseCapabilityOperation>(),
         [typeof(WarehouseMaterialSetting)] = Self<WarehouseMaterialSetting>(),
@@ -105,6 +129,13 @@ internal sealed class AuditEntityRegistry
         [typeof(InventoryBalance)] = Self<InventoryBalance>(),
         [typeof(Asset)] = Self<Asset>(),
         [typeof(Custody)] = Self<Custody>(),
+        [typeof(TrackedMaterialUnit)] = Self<TrackedMaterialUnit>(),
+        [typeof(DurableCustodyAllocation)] = Self<DurableCustodyAllocation>(),
+        [typeof(DurableCustodyHistory)] = new(
+            "DurableCustodyHistory",
+            "DurableCustody",
+            e => ((DurableCustodyHistory)e).Id,
+            e => ((DurableCustodyHistory)e).SubjectId),
         [typeof(InventoryCount)] = Self<InventoryCount>(),
         [typeof(InventoryAdjustment)] = Self<InventoryAdjustment>(),
 
@@ -117,6 +148,8 @@ internal sealed class AuditEntityRegistry
             e => ((StockMovement)e).DocumentId),
         [typeof(DocumentLineAssetSelection)] = Detail<DocumentLineAssetSelection>(
             e => ((DocumentLineAssetSelection)e).DocumentId),
+        [typeof(DocumentLineAssetInput)] = Detail<DocumentLineAssetInput>(
+            e => ((DocumentLineAssetInput)e).DocumentId),
         [typeof(AdjustmentLine)] = Detail<AdjustmentLine>(
             e => ((AdjustmentLine)e).AdjustmentId),
 
@@ -155,7 +188,13 @@ internal sealed class AuditEntityRegistry
             "RolePermission",
             "Role",
             e => ((RolePermission)e).RoleId,
-            e => ((RolePermission)e).RoleId)
+            e => ((RolePermission)e).RoleId),
+
+        [typeof(RoleAllowedScopeType)] = new(
+            "RoleAllowedScopeType",
+            "Role",
+            e => ((RoleAllowedScopeType)e).RoleId,
+            e => ((RoleAllowedScopeType)e).RoleId)
     };
 
     private static Mapping Self<TEntity>() where TEntity : Entity =>

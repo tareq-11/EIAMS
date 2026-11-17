@@ -20,15 +20,16 @@ internal sealed class GetWarehousesQueryHandler(
         GetWarehousesQuery query,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.Warehouses.View, cancellationToken))
+        {
+            return Result.Failure<PagedResult<WarehouseResponse>>(WarehouseErrors.Forbidden);
+        }
+
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
             userContext.UserId,
             PermissionCodes.Warehouses.View,
             cancellationToken);
-
-        if (!access.HasEnterpriseAccess && access.WarehouseIds.Count == 0)
-        {
-            return Result.Failure<PagedResult<WarehouseResponse>>(WarehouseErrors.Forbidden);
-        }
 
         PagedResult<WarehouseResponse> warehouses = await context.Warehouses
             .Where(w => access.HasEnterpriseAccess || access.WarehouseIds.Contains(w.Id))
@@ -38,6 +39,7 @@ internal sealed class GetWarehousesQueryHandler(
             {
                 Id = w.Id,
                 SiteId = w.SiteId,
+                OrganizationalUnitId = w.OrganizationalUnitId,
                 Name = w.Name,
                 Code = w.Code,
                 WarehouseType = w.WarehouseType,

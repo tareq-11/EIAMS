@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Posting;
+using Application.Abstractions.Idempotency;
 using Domain.Common;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
@@ -22,6 +23,12 @@ internal sealed class PostDocumentCommandHandler(
         PostDocumentCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Post, cancellationToken))
+        {
+            return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments
             .AsNoTracking()
             .SingleOrDefaultAsync(d => d.Id == command.DocumentId, cancellationToken);
@@ -31,14 +38,14 @@ internal sealed class PostDocumentCommandHandler(
             return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
-        bool hasReview = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Review,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
+        if (command.RequiredDocumentType is not null &&
+            document.DocumentType != command.RequiredDocumentType)
+        {
+            return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
+        }
 
-        if (!hasReview)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
@@ -54,14 +61,8 @@ internal sealed class PostDocumentCommandHandler(
 
         foreach (Guid warehouseId in scopeResult.Value.Where(id => id != document.WarehouseId))
         {
-            bool canReviewDestination = await scopeAuthorizationService.HasPermissionInScopeAsync(
-                userContext.UserId,
-                PermissionCodes.WarehouseDocuments.Review,
-                ScopeType.Warehouse,
-                warehouseId,
-                cancellationToken);
-
-            if (!canReviewDestination)
+            if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                    userContext.UserId, warehouseId, cancellationToken))
             {
                 return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
             }
@@ -71,26 +72,34 @@ internal sealed class PostDocumentCommandHandler(
         // authorization to negate already-posted movements) - M3-PLAN.md §4.6.
         if (document.ReversalOfDocumentId is not null)
         {
+            if (!await scopeAuthorizationService.HasPermissionAsync(
+                    userContext.UserId, PermissionCodes.WarehouseDocuments.Reverse, cancellationToken))
+            {
+                return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.Forbidden);
+            }
+
             foreach (Guid warehouseId in scopeResult.Value)
             {
-                bool hasReverse = await scopeAuthorizationService.HasPermissionInScopeAsync(
-                    userContext.UserId,
-                    PermissionCodes.WarehouseDocuments.Reverse,
-                    ScopeType.Warehouse,
-                    warehouseId,
-                    cancellationToken);
-
-                if (!hasReverse)
+                if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                        userContext.UserId, warehouseId, cancellationToken))
                 {
                     return Result.Failure<PostDocumentResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
                 }
             }
         }
 
+        IdempotencyRequest? idempotencyRequest = command.IdempotencyKey.HasValue
+            ? IdempotencyRequest.Create(
+                command.IdempotencyKey.Value,
+                "warehouse-document.post",
+                $"{command.DocumentId:D}|{command.ExpectedRowVersion}|{command.RequiredDocumentType?.ToString() ?? "any"}")
+            : null;
+
         Result<PostingOutcome> postResult = await postingCoordinator.PostAsync(
             command.DocumentId,
             command.ExpectedRowVersion,
             userContext.UserId,
+            idempotencyRequest,
             cancellationToken);
 
         if (postResult.IsFailure)
@@ -103,6 +112,10 @@ internal sealed class PostDocumentCommandHandler(
             postResult.Value.Warnings
                 .Select(warning => new PostDocumentWarningResponse(
                     warning.Code,
+                    // The producing service (e.g. InventoryFreezePolicyService) already localized the
+                    // sentence onto the warning. Re-deriving it here from the code would need a
+                    // catalogue entry per warning code and silently degrade to the generic Unmapped
+                    // sentence whenever one is missing, so the service-owned text is passed through.
                     warning.Message,
                     warning.CountId,
                     warning.WarehouseId))

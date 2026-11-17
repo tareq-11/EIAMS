@@ -9,20 +9,21 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.Materials;
 
 [ApiController]
-[Route("materials")]
+[Route("catalog/materials")]
 [Tags(Tags.Materials)]
 public sealed class UpdateMaterialController(ICommandHandler<UpdateMaterialCommand> handler) : ControllerBase
 {
     public sealed record RequestBody(
         string NameAr,
         string? NameEn,
-        [property: JsonRequired] int MaterialKind,
-        [property: JsonRequired] int TrackingType,
+        [property: JsonRequired] MaterialKind MaterialKind,
+        [property: JsonRequired] TrackingType TrackingType,
         [property: JsonRequired] bool HasExpiry,
-        [property: JsonRequired] bool RequiresAssetNumber,
-        string? Attributes);
+        string? Attributes,
+        [property: JsonRequired] int ExpectedCatalogVersion);
 
     [HttpPut("{materialId:guid}")]
+    [ProducesResponseType<ApiResponse<EmptyResponse>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.Materials.Manage)]
     public async Task<IResult> Handle(Guid materialId, RequestBody request, CancellationToken cancellationToken)
     {
@@ -30,11 +31,11 @@ public sealed class UpdateMaterialController(ICommandHandler<UpdateMaterialComma
             materialId,
             request.NameAr,
             request.NameEn,
-            (MaterialKind)request.MaterialKind,
-            (TrackingType)request.TrackingType,
+            request.MaterialKind,
+            request.TrackingType,
             request.HasExpiry,
-            request.RequiresAssetNumber,
-            request.Attributes);
+            request.Attributes,
+            request.ExpectedCatalogVersion);
 
         Result result = await handler.Handle(command, cancellationToken);
 

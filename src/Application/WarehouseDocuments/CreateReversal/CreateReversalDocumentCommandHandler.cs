@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Numbering;
+using Application.Abstractions.Idempotency;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
@@ -18,11 +19,26 @@ internal sealed class CreateReversalDocumentCommandHandler(
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
     IReferenceNumberGenerator referenceNumberGenerator,
-    IDatabaseExceptionClassifier databaseExceptionClassifier)
+    IDatabaseExceptionClassifier databaseExceptionClassifier,
+    IApplicationTransaction transaction,
+    IIdempotencyService idempotencyService)
     : ICommandHandler<CreateReversalDocumentCommand, Guid>
 {
-    public async Task<Result<Guid>> Handle(CreateReversalDocumentCommand command, CancellationToken cancellationToken)
+    public Task<Result<Guid>> Handle(
+        CreateReversalDocumentCommand command,
+        CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(ct => HandleInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result<Guid>> HandleInTransactionAsync(
+        CreateReversalDocumentCommand command,
+        CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Reverse, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? source = await context.WarehouseDocuments
             .SingleOrDefaultAsync(d => d.Id == command.SourceDocumentId, cancellationToken);
 
@@ -31,16 +47,41 @@ internal sealed class CreateReversalDocumentCommandHandler(
             return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.SourceDocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Create,
-            ScopeType.Warehouse,
-            source.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (command.RequiredDocumentType is not null &&
+            source.DocumentType != command.RequiredDocumentType)
         {
             return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.SourceDocumentId));
+        }
+
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, source.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.SourceDocumentId));
+        }
+
+        IdempotencyRequest? idempotencyRequest = command.IdempotencyKey.HasValue
+            ? IdempotencyRequest.Create(
+                command.IdempotencyKey.Value,
+                "warehouse-document.create-reversal",
+                $"{command.SourceDocumentId:D}|{command.RequiredDocumentType?.ToString() ?? "any"}")
+            : null;
+
+        if (idempotencyRequest is not null)
+        {
+            Result<IdempotencyReplay<Guid>> beginResult = await idempotencyService.TryBeginAsync<Guid>(
+                idempotencyRequest,
+                userContext.UserId,
+                cancellationToken);
+
+            if (beginResult.IsFailure)
+            {
+                return Result.Failure<Guid>(beginResult.Error);
+            }
+
+            if (beginResult.Value.HasResponse)
+            {
+                return beginResult.Value.Response;
+            }
         }
 
         // Only a Posted, non-reversal document may be reversed (M3-PLAN.md §1.6): this single check
@@ -60,6 +101,17 @@ internal sealed class CreateReversalDocumentCommandHandler(
             {
                 return Result.Failure<Guid>(InventoryAdjustmentErrors.DisposalReversalNotAllowed(source.Id));
             }
+
+            if (string.IsNullOrWhiteSpace(command.Reason))
+            {
+                return Result.Failure<Guid>(InventoryAdjustmentErrors.ReasonRequired);
+            }
+        }
+
+        if (command.RowVersion.HasValue && source.RowVersion != command.RowVersion.Value)
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.RowVersionMismatch(
+                source.Id, command.RowVersion.Value, source.RowVersion));
         }
 
         bool alreadyReversed = await context.WarehouseDocuments
@@ -72,7 +124,7 @@ internal sealed class CreateReversalDocumentCommandHandler(
 
         Warehouse warehouse = await context.Warehouses.SingleAsync(w => w.Id == source.WarehouseId, cancellationToken);
 
-        Result<string> referenceResult = await referenceNumberGenerator.AllocateAsync(
+        Result<AllocatedDocumentReference> referenceResult = await referenceNumberGenerator.AllocateIdentityAsync(
             warehouse.SiteId,
             source.DocumentType,
             cancellationToken);
@@ -86,8 +138,13 @@ internal sealed class CreateReversalDocumentCommandHandler(
             Guid.NewGuid(),
             source.WarehouseId,
             source.DocumentType,
-            referenceResult.Value,
-            source.Id);
+            referenceResult.Value.ReferenceNumber,
+            source.Id,
+            referenceResult.Value.SiteId,
+            referenceResult.Value.Year,
+            referenceResult.Value.Sequence);
+
+        reversal.SetPendingLifecycleReason(command.Reason);
 
         context.WarehouseDocuments.Add(reversal);
 
@@ -111,7 +168,8 @@ internal sealed class CreateReversalDocumentCommandHandler(
                 sourceLine.BatchNumber,
                 sourceLine.ExpiryDate,
                 sourceLine.OpeningType,
-                sourceLine.Id);
+                sourceLine.Id,
+                sourceLine.Provenance);
 
             if (lineResult.IsFailure)
             {
@@ -123,6 +181,11 @@ internal sealed class CreateReversalDocumentCommandHandler(
 
         try
         {
+            if (idempotencyRequest is not null)
+            {
+                idempotencyService.Complete(idempotencyRequest, userContext.UserId, reversal.Id);
+            }
+
             await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (databaseExceptionClassifier.IsUniqueConstraintViolation(

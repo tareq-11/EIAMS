@@ -4,6 +4,10 @@ public sealed class WarehouseDocumentDetailsResponse
 {
     public Guid Id { get; init; }
     public Guid WarehouseId { get; init; }
+    public string WarehouseCode { get; init; } = string.Empty;
+    public string WarehouseName { get; init; } = string.Empty;
+    public DateTime CreatedAtUtc { get; init; }
+    public Guid? CreatedBy { get; init; }
     public string DocumentType { get; init; }
     public string? PaperDocumentNumber { get; init; }
     public int? PaperDocumentYear { get; init; }
@@ -29,6 +33,9 @@ public sealed class DocumentLineResponse
     public Guid Id { get; init; }
     public Guid? SourceLineId { get; init; }
     public Guid MaterialId { get; init; }
+    public string MaterialCode { get; init; } = string.Empty;
+    public string MaterialNameAr { get; init; } = string.Empty;
+    public string? UnitSymbol { get; init; }
     public string LineType { get; init; }
     public decimal Quantity { get; init; }
     public Guid? UnitId { get; init; }
@@ -54,6 +61,8 @@ public sealed class IssueToResponse
     public string RecipientType { get; init; }
     public Guid RecipientId { get; init; }
     public string IssueReason { get; init; }
+    public string? RecipientDisplayName { get; set; }
+    public string? RecipientStatus { get; set; }
 }
 
 public sealed class TransferInfoResponse
@@ -66,6 +75,10 @@ public sealed class ReturnInfoResponse
 {
     public Guid OriginalIssueDocumentId { get; init; }
     public string ReturnReason { get; init; }
+    public string? OriginalRecipientType { get; set; }
+    public Guid? OriginalRecipientId { get; set; }
+    public string? OriginalRecipientDisplayName { get; set; }
+    public string? OriginalRecipientStatus { get; set; }
 }
 
 public sealed class InventoryAdjustmentResponse
@@ -93,7 +106,7 @@ public sealed class DocumentLineSelectedAssetResponse
 public sealed class DocumentLineAssetResponse
 {
     public Guid Id { get; init; }
-    public Guid? WarehouseId { get; init; }
+    public Guid? WarehouseId { get; set; }
     public string AssetNumber { get; init; }
     public string? SerialNumber { get; init; }
     public DateOnly AcquisitionDate { get; init; }

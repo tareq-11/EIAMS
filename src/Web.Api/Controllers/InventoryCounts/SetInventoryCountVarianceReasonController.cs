@@ -15,7 +15,8 @@ public sealed class SetInventoryCountVarianceReasonController(ICommandHandler<Se
     public sealed record RequestBody(string? Reason, [property: JsonRequired] int ExpectedRowVersion);
 
     [HttpPut]
-    [HasPermission(PermissionCodes.InventoryCounts.Review)]
+    [ProducesResponseType<ApiResponse<EmptyResponse>>(StatusCodes.Status200OK)]
+    [HasPermission(PermissionCodes.InventoryCounts.EnterActual)]
     public async Task<IResult> Handle(Guid countId, Guid lineId, RequestBody request, CancellationToken cancellationToken)
     {
         Result result = await handler.Handle(new SetInventoryCountVarianceReasonCommand(

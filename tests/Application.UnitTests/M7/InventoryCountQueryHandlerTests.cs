@@ -25,7 +25,7 @@ public sealed class InventoryCountQueryHandlerTests : BaseHandlerTest
             warehouseId, Guid.NewGuid(), "Warehouse", "WH-QUERY", "General", true));
         InventoryCount count = InventoryCount.Plan(
             Guid.NewGuid(), warehouseId, userId, InventoryCountType.Cycle,
-            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, DateTime.UtcNow).Value;
+            InventoryCountScopeType.EntireWarehouse, null, FreezePolicy.NoFreeze, DateTime.UtcNow, "Unplanned audit sweep").Value;
         InventoryCountLine unchanged = InventoryCountLine.Create(
             Guid.NewGuid(), count.Id, Guid.NewGuid(), null, 2m).Value;
         unchanged.RecordActual(2m);
@@ -38,10 +38,16 @@ public sealed class InventoryCountQueryHandlerTests : BaseHandlerTest
         IUserContext userContext = Substitute.For<IUserContext>();
         userContext.UserId.Returns(userId);
         IScopeAuthorizationService authorization = Substitute.For<IScopeAuthorizationService>();
+        authorization.HasPermissionAsync(userId, PermissionCodes.InventoryCounts.View, Arg.Any<CancellationToken>())
+            .Returns(true);
         authorization.HasPermissionInScopeAsync(
                 userId, PermissionCodes.InventoryCounts.View, ScopeType.Warehouse,
                 warehouseId, Arg.Any<CancellationToken>())
             .Returns(true);
+        // The list handler resolves the warehouse scope once via GetWarehousePermissionScopeAsync.
+        authorization.GetWarehousePermissionScopeAsync(
+                userId, PermissionCodes.InventoryCounts.View, Arg.Any<CancellationToken>())
+            .Returns(new WarehousePermissionScope(false, new HashSet<Guid> { warehouseId }));
         var listHandler = new GetInventoryCountsQueryHandler(context, userContext, authorization);
         var linesHandler = new GetInventoryCountLinesQueryHandler(context, userContext, authorization);
         var detailsHandler = new GetInventoryCountByIdQueryHandler(context, userContext, authorization);

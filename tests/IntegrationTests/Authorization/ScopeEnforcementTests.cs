@@ -1,11 +1,16 @@
 using System.Net;
 using System.Net.Http.Json;
 using Domain.Common;
+using Domain.Employees;
+using Domain.OrganizationalUnits;
+using Domain.Organizations;
 using Domain.Permissions;
 using Domain.Roles;
+using Domain.Sites;
 using Domain.UserRoleScopes;
 using Domain.Users;
 using Domain.WarehouseDocuments;
+using Domain.Warehouses;
 using Infrastructure.Database;
 using IntegrationTests.Regression;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +53,7 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
         await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
         {
             ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await context.UserRoleScopes.Where(assignment => assignment.UserId == userId).ExecuteDeleteAsync();
             var userRole = UserRoleScope.Create(Guid.NewGuid(), userId, WellKnownRoles.WarehouseKeeperId, ScopeType.Warehouse, seed.WarehouseId);
             context.UserRoleScopes.Add(userRole);
             await context.SaveChangesAsync();
@@ -69,13 +75,15 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
         var roleId = Guid.NewGuid();
         var documentId = Guid.NewGuid();
         Guid capabilityId;
+        Guid destinationCapabilityId;
 
         await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
         {
             ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var role = Role.Create(roleId, $"Read only {roleId:N}", "Warehouse read-only integration role");
-            var warehouseGrant = RolePermission.Create(roleId, WellKnownPermissions.WarehousesViewId);
-            var inventoryGrant = RolePermission.Create(roleId, WellKnownPermissions.InventoryViewId);
+            var role = Role.Create(roleId, $"Read only {roleId:N}", "دور اختباري", "Warehouse read-only integration role");
+            var warehouseGrant = RolePermission.Create(roleId, WellKnownDottedPermissions.WarehouseViewId);
+            var inventoryGrant = RolePermission.Create(roleId, WellKnownDottedPermissions.InventoryViewId);
+            var allowedScope = RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse);
             var userScope = UserRoleScope.Create(
                 Guid.NewGuid(),
                 userId,
@@ -92,8 +100,13 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
                 .Where(item => item.WarehouseId == seed.WarehouseId)
                 .Select(item => item.Id)
                 .SingleAsync();
+            destinationCapabilityId = await context.WarehouseCapabilities
+                .Where(item => item.WarehouseId == seed.DestinationWarehouseId)
+                .Select(item => item.Id)
+                .SingleAsync();
 
-            context.AddRange(role, warehouseGrant, inventoryGrant, userScope, document);
+            await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
+            context.AddRange(role, allowedScope, warehouseGrant, inventoryGrant, userScope, document);
             await context.SaveChangesAsync();
         }
 
@@ -116,6 +129,33 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
             $"warehouse-documents/{documentId}/stock-movements");
         HttpResponseMessage inaccessibleWarehouseResponse = await HttpClient.GetAsync(
             $"warehouses/{seed.DestinationWarehouseId}");
+        HttpResponseMessage inaccessibleInitializationResponse = await HttpClient.GetAsync(
+            $"warehouses/{seed.DestinationWarehouseId}/initialization");
+        HttpResponseMessage inaccessibleCapabilitiesResponse = await HttpClient.GetAsync(
+            $"warehouses/{seed.DestinationWarehouseId}/capabilities");
+        HttpResponseMessage inaccessibleCapabilityOperationsResponse = await HttpClient.GetAsync(
+            $"warehouse-capabilities/{destinationCapabilityId}/operations");
+        HttpResponseMessage inaccessibleSettingsResponse = await HttpClient.GetAsync(
+            $"warehouses/{seed.DestinationWarehouseId}/material-settings");
+        HttpResponseMessage inaccessibleBalancesResponse = await HttpClient.GetAsync(
+            $"warehouses/{seed.DestinationWarehouseId}/balances");
+        HttpResponseMessage inaccessibleWarehouseMovementsResponse = await HttpClient.GetAsync(
+            $"warehouses/{seed.DestinationWarehouseId}/stock-movements");
+        HttpResponseMessage forbiddenUpdateResponse = await HttpClient.PutAsJsonAsync(
+            $"warehouses/{seed.WarehouseId}",
+            new
+            {
+                organizationalUnitId = seed.OrgUnitId,
+                name = "Read-only write attempt",
+                warehouseType = "Main",
+                canHoldStock = true,
+                expectedRowVersion = 1
+            });
+        HttpResponseMessage noPermissionCatalogResponse = await HttpClient.GetAsync("catalog/materials");
+        HttpResponseMessage noPermissionSiteResponse = await HttpClient.GetAsync("sites");
+        HttpResponseMessage noPermissionUnitResponse = await HttpClient.GetAsync("organizational-units");
+        HttpResponseMessage noPermissionSiteDetailResponse = await HttpClient.GetAsync($"sites/{Guid.NewGuid()}");
+        HttpResponseMessage noPermissionUnitDetailResponse = await HttpClient.GetAsync($"organizational-units/{Guid.NewGuid()}");
 
         // Assert
         listResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
@@ -131,7 +171,25 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
         balancesResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         movementsResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         documentMovementsResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
-        inaccessibleWarehouseResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        inaccessibleWarehouseResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        inaccessibleInitializationResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        inaccessibleCapabilitiesResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        inaccessibleCapabilityOperationsResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        inaccessibleSettingsResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        inaccessibleBalancesResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        inaccessibleWarehouseMovementsResponse.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        forbiddenUpdateResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        noPermissionCatalogResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        noPermissionSiteResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        noPermissionUnitResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        noPermissionSiteDetailResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        noPermissionUnitDetailResponse.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+
+        await using AsyncServiceScope verificationScope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext verificationContext = verificationScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Warehouse warehouse = await verificationContext.Warehouses.SingleAsync(item => item.Id == seed.WarehouseId);
+        warehouse.Name.ShouldNotBe("Read-only write attempt");
+        warehouse.RowVersion.ShouldBe(1);
     }
 
     [Fact]
@@ -145,15 +203,17 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
         await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
         {
             ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-            var role = Role.Create(roleId, $"Roles reader {roleId:N}", "Roles read-only integration role");
-            var permission = RolePermission.Create(roleId, WellKnownPermissions.RolesViewId);
+            var role = Role.Create(roleId, $"Roles reader {roleId:N}", "دور اختباري", "Roles read-only integration role");
+            var permission = RolePermission.Create(roleId, WellKnownDottedPermissions.AdminRoleViewId);
+            var allowedScope = RoleAllowedScopeType.Create(roleId, ScopeType.Enterprise);
             var userScope = UserRoleScope.Create(
                 Guid.NewGuid(),
                 userId,
                 roleId,
                 ScopeType.Enterprise,
                 null);
-            context.AddRange(role, permission, userScope);
+            await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
+            context.AddRange(role, allowedScope, permission, userScope);
             await context.SaveChangesAsync();
         }
 
@@ -161,11 +221,73 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
 
         // Act
         HttpResponseMessage response = await HttpClient.GetAsync(
-            $"users/{seed.AdminUserId}/role-scopes");
+            $"admin/users/{seed.AdminUserId}/role-scope");
 
         // Assert
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
+    [Fact]
+    public async Task WarehouseScopedUser_WithGlobalTreeAndCatalogRead_Should_ReadSharedReferencesOutsideWarehouseScope()
+    {
+        RegressionSeedData seed = await RegressionTestHelper.SeedAsync(factory.Services);
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        var siteId = Guid.NewGuid();
+        var unitId = Guid.NewGuid();
+        var outsideEmployeeId = Guid.NewGuid();
+
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var roleId = Guid.NewGuid();
+            var organization = Organization.Create(Guid.NewGuid(), $"Shared {Guid.NewGuid():N}", $"SH-{Guid.NewGuid():N}"[..12]);
+            var site = Site.Create(siteId, organization.Id, $"Shared site {Guid.NewGuid():N}", $"SS-{Guid.NewGuid():N}"[..12], "Other site");
+            var unit = OrganizationalUnit.Create(unitId, siteId, null, $"Shared unit {Guid.NewGuid():N}", "Department");
+            var outsideEmployee = Employee.Create(outsideEmployeeId, unitId, "Out of scope employee", $"EMP-{Guid.NewGuid():N}"[..12], "Test");
+            var role = Role.Create(roleId, $"Reference reader {roleId:N}", "قارئ", "Shared catalog and tree read role");
+            context.AddRange(
+                organization, site, unit, outsideEmployee, role,
+                RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse),
+                UserRoleScope.Create(Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, seed.WarehouseId),
+                RolePermission.Create(roleId, WellKnownDottedPermissions.CatalogViewId),
+                RolePermission.Create(roleId, WellKnownDottedPermissions.OrganizationViewId));
+            await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
+            await context.SaveChangesAsync();
+        }
+
+        Authenticate(tokens.AccessToken);
+
+        (await HttpClient.GetAsync("catalog/materials")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.GetAsync($"catalog/materials/{seed.NormalMaterialId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.GetAsync("catalog/domains")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.GetAsync("catalog/categories")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.GetAsync("catalog/families")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.GetAsync("catalog/units-of-measure")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await HttpClient.GetAsync("organizations")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage sitesResponse = await HttpClient.GetAsync("sites");
+        sitesResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        ApiEnvelope<List<SiteListItem>>? sites = await sitesResponse.Content.ReadFromJsonAsync<ApiEnvelope<List<SiteListItem>>>();
+        sites.ShouldNotBeNull();
+        sites.Data.Select(item => item.Id).ShouldContain(siteId);
+        (await HttpClient.GetAsync($"sites/{siteId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        HttpResponseMessage unitsResponse = await HttpClient.GetAsync("organizational-units");
+        unitsResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        ApiEnvelope<List<UnitListItem>>? units = await unitsResponse.Content.ReadFromJsonAsync<ApiEnvelope<List<UnitListItem>>>();
+        units.ShouldNotBeNull();
+        units.Data.Select(item => item.Id).ShouldContain(unitId);
+        (await HttpClient.GetAsync($"organizational-units/{unitId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        HttpResponseMessage employeesResponse = await HttpClient.GetAsync("employees");
+        employeesResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
+        ApiEnvelope<List<EmployeeListItem>>? employees = await employeesResponse.Content.ReadFromJsonAsync<ApiEnvelope<List<EmployeeListItem>>>();
+        employees.ShouldNotBeNull();
+        employees.Data.Select(item => item.Id).ShouldNotContain(outsideEmployeeId);
+        (await HttpClient.GetAsync("audit-logs")).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
     private sealed record WarehouseListItem(Guid Id);
+    private sealed record SiteListItem(Guid Id);
+    private sealed record UnitListItem(Guid Id);
+    private sealed record EmployeeListItem(Guid Id);
 }

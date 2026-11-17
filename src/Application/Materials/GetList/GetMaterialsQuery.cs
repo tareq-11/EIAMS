@@ -9,5 +9,6 @@ public sealed record GetMaterialsQuery(
     Guid? MaterialDomainId,
     MaterialStatus? Status,
     int Page,
-    int PageSize)
+    int PageSize,
+    string? Search)
     : IQuery<PagedResult<MaterialResponse>>;

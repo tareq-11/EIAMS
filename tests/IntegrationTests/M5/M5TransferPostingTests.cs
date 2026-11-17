@@ -99,7 +99,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         M5Seed seed = await SeedAsync(includeDestinationTransferCapability: true);
         await CreateAndPostOpeningAsync(seed, 5m);
         SubmittedDocument transfer = await CreateSubmittedTransferAsync(seed, 2m);
-        await StartHardFreezeAsync(seed.DestinationWarehouseId, seed.UserId);
+        await StartHardFreezeAsync(seed.DestinationWarehouseId, seed.UserId, seed.MaterialId);
 
         // Act
         Result<Guid> result = await PostAsync(transfer.Id, transfer.RowVersion, seed.UserId);
@@ -186,7 +186,8 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             seed.DestinationWarehouseId,
             seed.SourceWarehouseId,
             2m);
-        (await PostAsync(downstreamTransfer.Id, downstreamTransfer.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        Result<Guid> downstreamResult = await PostAsync(downstreamTransfer.Id, downstreamTransfer.RowVersion, seed.UserId);
+        downstreamResult.IsSuccess.ShouldBeTrue(downstreamResult.IsFailure ? downstreamResult.Error.ToString() : null);
         SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, originalTransfer.Id);
 
         // Act
@@ -230,7 +231,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             PostAsync(destinationToSource.Id, destinationToSource.RowVersion, seed.UserId));
 
         // Assert
-        results.All(result => result.IsSuccess).ShouldBeTrue();
+        results.All(result => result.IsSuccess).ShouldBeTrue(string.Join("; ", results.Where(result => result.IsFailure).Select(result => result.Error.ToString())));
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await GetBalanceAsync(dbContext, seed.SourceWarehouseId, seed.MaterialId)).ShouldBe(10m);
@@ -256,19 +257,24 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
 
         dbContext.Users.Add(User.Create(userId, $"m5-{suffix}@example.com", "M5", "Tester", "hash"));
         dbContext.Organizations.Add(Organization.Create(organizationId, $"Org {suffix}", $"O{suffix}"));
-        dbContext.Sites.Add(Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null));
+        // The cross-governorate transfer policy is enabled, so the seeded site carries a governorate
+        // code. Source and destination warehouse share this site and therefore the same governorate,
+        // so the policy is genuinely evaluated (and passes) instead of refusing the transfer.
+        Result<Site> site = Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null, "AMMAN");
+        site.IsSuccess.ShouldBeTrue();
+        dbContext.Sites.Add(site.Value);
         dbContext.Warehouses.AddRange(
             Warehouse.Create(sourceWarehouseId, siteId, $"Source {suffix}", $"WS{suffix}", "Main", true),
             Warehouse.Create(destinationWarehouseId, siteId, $"Dest {suffix}", $"WD{suffix}", "Main", true));
         dbContext.UnitsOfMeasure.Add(UnitOfMeasure.Create(unitId, $"Piece {suffix}", $"P{suffix}", "Count"));
         dbContext.MaterialDomains.Add(MaterialDomain.Create(domainId, $"Domain {suffix}", $"D{suffix}"));
         dbContext.MaterialCategories.Add(MaterialCategory.Create(categoryId, domainId, null, $"Category {suffix}", $"C{suffix}"));
-        dbContext.MaterialFamilies.Add(MaterialFamily.Create(familyId, categoryId, $"Family {suffix}", $"F{suffix}", unitId));
-        dbContext.Materials.Add(Material.Create(materialId, familyId, $"Material {suffix}", $"Material {suffix}", $"M{suffix}", MaterialKind.Consumable, TrackingType.Quantity, false, false, null));
-        AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer);
+        dbContext.MaterialFamilies.Add(MaterialFamily.Create(familyId, categoryId, $"Family {suffix}", $"F{suffix}"));
+        dbContext.Materials.Add(Material.Create(materialId, familyId, unitId, $"Material {suffix}", $"Material {suffix}", $"M{suffix}", MaterialKind.Consumable, TrackingType.Quantity, false, null));
+        AddCapability(dbContext, sourceWarehouseId, domainId, OperationType.Transfer, OperationType.Receiving, OperationType.Opening);
         if (includeDestinationTransferCapability)
         {
-            AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer);
+            AddCapability(dbContext, destinationWarehouseId, domainId, OperationType.Transfer, OperationType.Opening, OperationType.Receiving);
         }
         await dbContext.SaveChangesAsync();
         return new M5Seed(userId, sourceWarehouseId, destinationWarehouseId, unitId, materialId);
@@ -372,7 +378,22 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         string suffix = Guid.NewGuid().ToString("N")[..10];
         var document = WarehouseDocument.CreateDraft(Guid.NewGuid(), sourceWarehouseId, type, $"{type}-{suffix}");
-        Result<DocumentLine> line = DocumentLine.Create(Guid.NewGuid(), document.Id, seed.MaterialId, DocumentLineType.Normal, quantity, seed.UnitId, quantity, null, null, null, openingType);
+        if (type == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            document.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
+
+        Material material = await dbContext.Materials.SingleAsync(item => item.Id == seed.MaterialId);
+        DocumentLineProvenance provenance = DocumentLineProvenance.Create(
+            material.CatalogVersion,
+            material.MaterialKind,
+            material.TrackingType,
+            material.BaseUnitId).Value;
+        Result<DocumentLine> line = DocumentLine.Create(
+            Guid.NewGuid(), document.Id, seed.MaterialId, DocumentLineType.Normal, quantity, seed.UnitId,
+            quantity, null, null, null, openingType, provenance: provenance);
         line.IsSuccess.ShouldBeTrue();
         dbContext.WarehouseDocuments.Add(document);
         dbContext.DocumentLines.Add(line.Value);
@@ -416,7 +437,7 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             : result.Value.DocumentId;
     }
 
-    private async Task StartHardFreezeAsync(Guid warehouseId, Guid userId)
+    private async Task StartHardFreezeAsync(Guid warehouseId, Guid userId, Guid materialId)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -428,9 +449,12 @@ public sealed class M5TransferPostingTests(IntegrationTestWebAppFactory factory)
             InventoryCountScopeType.EntireWarehouse,
             null,
             FreezePolicy.HardFreeze,
-            DateTime.UtcNow).Value;
-        count.Start(DateTime.UtcNow.AddTicks(1)).IsSuccess.ShouldBeTrue();
+            DateTime.UtcNow, "Transfer freeze window").Value;
+        context.InventoryCountLines.Add(InventoryCountLine.Create(
+            Guid.NewGuid(), count.Id, materialId, null, 0m).Value);
         context.InventoryCounts.Add(count);
+        await context.SaveChangesAsync();
+        count.Start(DateTime.UtcNow.AddTicks(1)).IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
     }
 

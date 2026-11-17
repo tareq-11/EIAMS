@@ -2,6 +2,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
 using Application.InventoryBalances.GetByWarehouse;
+using Application.InventoryBalances.GetList;
 using Microsoft.AspNetCore.Mvc;
 using SharedKernel;
 using Web.Api.Infrastructure;
@@ -23,7 +24,7 @@ public sealed class GetInventoryBalancesByWarehouseController(
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public async Task<IResult> Handle(
-        Guid warehouseId,
+        [FromRoute] Guid warehouseId,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {

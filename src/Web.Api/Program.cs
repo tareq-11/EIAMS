@@ -1,8 +1,9 @@
 using System.IO.Compression;
 using Application;
-using HealthChecks.UI.Client;
 using Infrastructure;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.Http.Timeouts;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.ResponseCompression;
 using Serilog;
 using Web.Api;
@@ -11,12 +12,17 @@ using Web.Api.Infrastructure;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
+builder.Configuration.ValidateProductionSecurityConfiguration(builder.Environment);
+
 builder.Host.UseSerilog((context, loggerConfig) => loggerConfig.ReadFrom.Configuration(context.Configuration));
 
 builder.Services.AddSwaggerGenWithAuth();
 
 builder.Services
-    .AddApplication()
+    .AddApplication(options => options.SlowHandlerThresholdMilliseconds =
+        builder.Configuration.GetValue<int?>(
+            $"{Application.Abstractions.Behaviors.PerformanceMonitoringOptions.SectionName}:SlowHandlerThresholdMilliseconds")
+        ?? options.SlowHandlerThresholdMilliseconds)
     .AddPresentation(builder.Configuration)
     .AddInfrastructure(builder.Configuration);
 
@@ -24,9 +30,22 @@ builder.Services.AddObservability(builder.Configuration, builder.Environment.App
 
 builder.Services.AddRateLimitingInternal(builder.Configuration);
 
-builder.Services.AddCorsPolicy(builder.Configuration);
-
 builder.Services.AddForwardedHeaders(builder.Configuration);
+
+int requestTimeoutSeconds = builder.Configuration.GetValue<int?>("DatabasePerformance:RequestTimeoutSeconds") ?? 30;
+builder.Services.AddRequestTimeouts(options =>
+{
+    options.DefaultPolicy = new RequestTimeoutPolicy
+    {
+        Timeout = TimeSpan.FromSeconds(requestTimeoutSeconds),
+        TimeoutStatusCode = StatusCodes.Status504GatewayTimeout,
+        WriteTimeoutResponse = async context =>
+        {
+            IResult result = ApiResults.ErrorFromStatusCode(context, StatusCodes.Status504GatewayTimeout);
+            await result.ExecuteAsync(context);
+        }
+    };
+});
 
 builder.Services.AddResponseCompression(options =>
 {
@@ -51,21 +70,57 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwaggerWithUi();
 
-    app.ApplyMigrations();
+    // Applying migrations from every web-process startup is unsafe for long-running DDL.
+    // Local developers may opt in explicitly; deployed environments use one dedicated
+    // migration-owner job after the preflight script succeeds.
+    if (builder.Configuration.GetValue<bool>("DatabaseMigrations:ApplyOnStartup"))
+    {
+        app.ApplyMigrations();
+    }
 }
 
-app.MapHealthChecks("health", new HealthCheckOptions
-{
-    ResponseWriter = UIResponseWriter.WriteHealthCheckUIResponse
-});
-
 app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+    app.UseHttpsRedirection();
+}
+
+app.MapHealthChecks("api/v1/health", new HealthCheckOptions
+{
+    ResponseWriter = HealthCheckResponseWriter.WriteAsync
+})
+    .RequireRateLimiting(RateLimitingPolicies.Health)
+    .WithMetadata(new HttpMethodMetadata([HttpMethods.Get, HttpMethods.Head]));
+
+app.MapHealthChecks("api/v1/health/live", new HealthCheckOptions
+{
+    Predicate = registration => registration.Tags.Contains("live"),
+    ResponseWriter = HealthCheckResponseWriter.WriteAsync
+})
+    .RequireRateLimiting(RateLimitingPolicies.Health)
+    .WithMetadata(new HttpMethodMetadata([HttpMethods.Get, HttpMethods.Head]));
+
+app.MapHealthChecks("api/v1/health/ready", new HealthCheckOptions
+{
+    Predicate = registration => registration.Tags.Contains("ready"),
+    ResponseWriter = HealthCheckResponseWriter.WriteAsync
+})
+    .RequireRateLimiting(RateLimitingPolicies.Health)
+    .WithMetadata(new HttpMethodMetadata([HttpMethods.Get, HttpMethods.Head]));
 
 app.UseRequestContextLogging();
 
 app.UseSerilogRequestLogging();
 
+app.UseSecurityOutcomeMetrics();
+
 app.UseExceptionHandler();
+
+app.UseRequestTimeouts();
+
+app.UseSecurityHeaders();
 
 app.UseStatusCodePages(async statusCodeContext =>
 {
@@ -76,15 +131,17 @@ app.UseStatusCodePages(async statusCodeContext =>
     await result.ExecuteAsync(statusCodeContext.HttpContext);
 });
 
-app.UseCors(CorsExtensions.PolicyName);
-
-app.UseResponseCompression();
+// Browser requests arrive through the UI's same-origin /api/v1 proxy; there is deliberately
+// no CORS policy, since a deny-all policy still logs a failure for every request with Origin.
+app.UseWhen(
+    context => !context.Request.Path.StartsWithSegments("/api/v1/auth"),
+    branch => branch.UseResponseCompression());
 
 app.UseAuthentication();
 
-app.UseAuthorization();
-
 app.UseRateLimiter();
+
+app.UseAuthorization();
 
 app.MapControllers();
 

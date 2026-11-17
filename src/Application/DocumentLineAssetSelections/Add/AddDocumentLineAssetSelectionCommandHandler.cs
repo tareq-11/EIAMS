@@ -9,6 +9,7 @@ using Domain.DocumentLineAssetSelections;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.ReturnInfos;
+using Domain.TransferInfos;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -83,6 +84,9 @@ internal sealed class AddDocumentLineAssetSelectionCommandHandler(
         {
             DocumentType.Issue => await ValidateIssueAssetAsync(document, asset, cancellationToken),
             DocumentType.Return => await ValidateReturnAssetAsync(document, asset, cancellationToken),
+            // R11 (decision D-RAE-01): individual asset transfer is deferred to v2, so a Transfer
+            // line may not carry an asset selection at all.
+            DocumentType.Transfer => Result.Failure(TransferInfoErrors.AssetLineNotSupported(document.Id)),
             DocumentType.Adjustment => await ValidateDisposalAssetAsync(document, line, asset, cancellationToken),
             _ => Result.Failure(DocumentLineAssetSelectionErrors.UnsupportedDocumentType(document.Id))
         };
@@ -178,6 +182,13 @@ internal sealed class AddDocumentLineAssetSelectionCommandHandler(
         if (document.DocumentType is DocumentType.Issue or DocumentType.Return)
         {
             return Result.Success();
+        }
+
+        // R11 (decision D-RAE-01): individual asset transfer is deferred to v2, so a Transfer
+        // document may not carry an asset selection at all.
+        if (document.DocumentType == DocumentType.Transfer)
+        {
+            return Result.Failure(TransferInfoErrors.AssetLineNotSupported(document.Id));
         }
 
         if (document.DocumentType == DocumentType.Adjustment)

@@ -18,11 +18,23 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
     IWarehouseDocumentDraftFactory draftFactory,
-    IDatabaseExceptionClassifier databaseExceptionClassifier)
+    IDatabaseExceptionClassifier databaseExceptionClassifier,
+    IApplicationTransaction transaction)
     : ICommandHandler<CreateAdjustmentFromCountCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(CreateAdjustmentFromCountCommand command, CancellationToken cancellationToken)
+        => await transaction.ExecuteAsync(ct => CreateInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result<Guid>> CreateInTransactionAsync(
+        CreateAdjustmentFromCountCommand command,
+        CancellationToken cancellationToken)
     {
+        if (!await AdjustmentWriteAuthorization.HasCreateAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         InventoryCount? count = await context.InventoryCounts.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == command.CountId, cancellationToken);
         if (count is null)
@@ -30,10 +42,13 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId, PermissionCodes.WarehouseDocuments.Create,
-            ScopeType.Warehouse, count.WarehouseId, cancellationToken);
-        if (count.Status != InventoryCountStatus.Closed || !authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, count.WarehouseId, cancellationToken))
+        {
+            return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
+        }
+
+        if (count.Status != InventoryCountStatus.Closed)
         {
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
         }
@@ -46,15 +61,29 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
         var variances = await (
                 from countLine in context.InventoryCountLines.AsNoTracking()
                 join material in context.Materials.AsNoTracking() on countLine.MaterialId equals material.Id
-                join family in context.MaterialFamilies.AsNoTracking() on material.FamilyId equals family.Id
                 where countLine.CountId == count.Id && countLine.Difference != null && countLine.Difference != 0
-                select new { CountLine = countLine, material.MaterialKind, material.RequiresAssetNumber, family.BaseUnitId })
+                select new
+                {
+                    CountLine = countLine,
+                    material.MaterialKind,
+                    material.CatalogVersion,
+                    material.TrackingType,
+                    material.BaseUnitId
+                })
             .ToListAsync(cancellationToken);
 
-        if (variances.Count == 0 || variances.All(item =>
-                item.MaterialKind == Domain.Materials.MaterialKind.Asset || item.RequiresAssetNumber))
+        if (variances.Count == 0)
         {
             return Result.Failure<Guid>(InventoryCountErrors.SnapshotEmpty(count.Id));
+        }
+
+        // A9: a variance on an asset-tracked material cannot be settled by a quantity adjustment
+        // (its balance is 0/1 and asset movement documents settle it instead) and must never be
+        // silently dropped from a mixed variance set. The refusal is all-or-nothing: no
+        // adjustment, no document. A dedicated error replaces the old misleading SnapshotEmpty.
+        if (variances.Any(item => item.MaterialKind == Domain.Materials.MaterialKind.Asset))
+        {
+            return Result.Failure<Guid>(InventoryCountErrors.AssetVarianceNotSettleable);
         }
 
         Result<WarehouseDocument> document = await draftFactory.CreateAsync(
@@ -65,18 +94,27 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
         }
 
         Result<InventoryAdjustment> adjustment = InventoryAdjustment.Create(
-            document.Value.Id, count.Id, AdjustmentKind.Quantity, "Inventory count variance");
+            document.Value.Id, count.Id, AdjustmentKind.CountVariance, "تسوية فروقات جرد");
         context.WarehouseDocuments.Add(document.Value);
         context.InventoryAdjustments.Add(adjustment.Value);
 
-        foreach (var variance in variances.Where(item =>
-                     item.MaterialKind != Domain.Materials.MaterialKind.Asset && !item.RequiresAssetNumber))
+        foreach (var variance in variances.Where(item => item.MaterialKind != Domain.Materials.MaterialKind.Asset))
         {
             decimal difference = variance.CountLine.Difference!.Value;
             var lineId = Guid.NewGuid();
+            Result<DocumentLineProvenance> provenance = DocumentLineProvenance.Create(
+                variance.CatalogVersion,
+                variance.MaterialKind,
+                variance.TrackingType,
+                variance.BaseUnitId);
+            if (provenance.IsFailure)
+            {
+                return Result.Failure<Guid>(provenance.Error);
+            }
+
             Result<DocumentLine> line = DocumentLine.Create(lineId, document.Value.Id,
                 variance.CountLine.MaterialId, DocumentLineType.Normal, Math.Abs(difference),
-                variance.BaseUnitId, Math.Abs(difference), null, null, null);
+                variance.BaseUnitId, Math.Abs(difference), null, null, null, provenance: provenance.Value);
             Result<AdjustmentLine> adjustmentLine = AdjustmentLine.Create(lineId, document.Value.Id,
                 difference, variance.CountLine.VarianceReason!);
             if (line.IsFailure || adjustmentLine.IsFailure)

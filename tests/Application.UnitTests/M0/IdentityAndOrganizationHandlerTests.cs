@@ -80,7 +80,10 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
         context.OrganizationalUnits.Add(OrganizationalUnit.Create(parentId, otherSiteId, null, "Parent", "Department"));
         await context.SaveChangesAsync();
 
-        var handler = new CreateOrganizationalUnitCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+        var handler = new CreateOrganizationalUnitCommandHandler(
+            context,
+            CreateUserContext(),
+            CreateAuthorization(true));
         var command = new CreateOrganizationalUnitCommand(requestedSiteId, parentId, "Child", "Department");
 
         Result<Guid> result = await handler.Handle(command, CancellationToken.None);
@@ -146,6 +149,7 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
     [InlineData(ScopeType.Enterprise, true, false)]
     [InlineData(ScopeType.Site, false, false)]
     [InlineData(ScopeType.Warehouse, false, false)]
+    [InlineData(ScopeType.OrganizationalUnit, true, false)]
     [InlineData(ScopeType.Enterprise, false, true)]
     [InlineData(ScopeType.Site, true, true)]
     public void GrantUserRoleScopeValidator_Should_EnforceScopeIdContract(
@@ -169,10 +173,11 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
         var roleId = Guid.NewGuid();
         var missingSiteId = Guid.NewGuid();
         context.Users.Add(User.Create(userId, "user@example.com", "User", "One", "hash"));
-        context.Roles.Add(Role.Create(roleId, "Reader", null));
+        context.Roles.Add(Role.Create(roleId, "Reader", "قارئ", null));
+        context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Site));
         await context.SaveChangesAsync();
 
-        var handler = new GrantUserRoleScopeCommandHandler(context, CreateUserContext(), CreateAuthorization(true), CreateCache());
+        var handler = new GrantUserRoleScopeCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
         var command = new GrantUserRoleScopeCommand(userId, roleId, ScopeType.Site, missingSiteId);
 
         Result<Guid> result = await handler.Handle(command, CancellationToken.None);
@@ -189,10 +194,11 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
         var userId = Guid.NewGuid();
         var roleId = Guid.NewGuid();
         context.Users.Add(User.Create(userId, "user@example.com", "User", "One", "hash"));
-        context.Roles.Add(Role.Create(roleId, "Reader", null));
+        context.Roles.Add(Role.Create(roleId, "Reader", "قارئ", null));
+        context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Enterprise));
         await context.SaveChangesAsync();
 
-        var handler = new GrantUserRoleScopeCommandHandler(context, CreateUserContext(), CreateAuthorization(true), CreateCache());
+        var handler = new GrantUserRoleScopeCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
         var command = new GrantUserRoleScopeCommand(userId, roleId, ScopeType.Enterprise, null);
 
         Result<Guid> created = await handler.Handle(command, CancellationToken.None);
@@ -200,7 +206,7 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
 
         created.IsSuccess.ShouldBeTrue();
         duplicate.IsFailure.ShouldBeTrue();
-        duplicate.Error.ShouldBe(UserRoleScopeErrors.AlreadyGranted);
+        duplicate.Error.ShouldBe(UserRoleScopeErrors.UserAlreadyAssigned);
         (await context.UserRoleScopes.CountAsync()).ShouldBe(1);
     }
 

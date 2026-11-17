@@ -10,6 +10,11 @@
 *.userosscache
 *.sln.docstates
 
+# Ignore Markdown documentation files from Git tracking
+*.md
+*.MD
+*.markdown
+
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
 
@@ -17,6 +22,7 @@
 mono_crash.*
 
 # Build results
+.dotnet_cli/
 attachment-storage/
 [Dd]ebug/
 [Dd]ebugPublic/
@@ -395,10 +401,49 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+*.md
 
 # JetBrains Rider
 *.sln.iml
 
 .containers/
+----
+# Versioned architecture and API-contract governance artifacts.
+!AUTHORIZATION-SCOPE-DECISION.md
+!API-CONTRACT-RATIFICATION.md
+!FRONTEND-BACKEND-REMEDIATION-PLAN.md
+!AUTHORIZATION-MATRIX.md
+!docs/
+!docs/phase3a-material-base-unit-inventory.md
+!docs/phase7c-release-evidence.md
+!docs/testing/real-integration-default.md
+!prd_en.md
+!M0-ARCHITECTURE.md
+!M0-ARCHITECTURE.ar.md
+!V1-SIGNOFF-CHECKLIST.md
+!contracts/
+contracts/*
+!contracts/baseline/
+!contracts/baseline/phase0-baseline.json
+!contracts/openapi/
+!contracts/openapi/README.md
 
-*.md
+# ---------------------------------------------------------------------------
+# Local secrets. Never commit these; supply values via user-secrets or env.
+#   dotnet user-secrets --project src/Web.Api set "ConnectionStrings:Database" "..."
+# ---------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+!.env.sample
+
+# IDE metadata. dataSources.xml embeds a live database password.
+.idea/
+.vs/
+.vscode/
+
+# Local certificate/key material
+*.pem
+*.key
+secrets*.json
+secrets*.yaml

@@ -24,5 +24,5 @@ public static class ReceivingInfoErrors
 
     public static readonly Error ReceivingTypeInvalid = Error.Problem(
         "ReceivingInfo.ReceivingTypeInvalid",
-        "ReceivingType must be a known value.");
+        "Receiving type must be Supplier. Transfers and returns use their own document workflows.");
 }

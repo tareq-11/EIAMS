@@ -8,13 +8,14 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.UnitsOfMeasure;
 
 [ApiController]
-[Route("units-of-measure")]
+[Route("catalog/units-of-measure")]
 [Tags(Tags.UnitsOfMeasure)]
 public sealed class CreateController(ICommandHandler<CreateUnitOfMeasureCommand, Guid> handler) : ControllerBase
 {
     public sealed record RequestBody(string Name, string Symbol, string UnitType);
 
     [HttpPost]
+    [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.UnitsOfMeasure.Manage)]
     public async Task<IResult> Handle(RequestBody request, CancellationToken cancellationToken)
     {

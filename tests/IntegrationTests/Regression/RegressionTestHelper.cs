@@ -62,15 +62,24 @@ public static class RegressionTestHelper
         var org = Organization.Create(Guid.NewGuid(), $"Regression Org {Guid.NewGuid():N}", $"ORG-{Guid.NewGuid():N}"[..12]);
         context.Organizations.Add(org);
 
-        var site = Site.Create(Guid.NewGuid(), org.Id, $"Regression Site {Guid.NewGuid():N}", $"SITE-{Guid.NewGuid():N}"[..12], "Test Location");
+        // The cross-governorate transfer policy is enabled, so the seeded site carries a governorate
+        // code. Both seeded warehouses sit in this site and therefore in the same governorate, so the
+        // policy is genuinely evaluated (and passes) instead of refusing the transfer.
+        Result<Site> siteResult = Site.Create(Guid.NewGuid(), org.Id, $"Regression Site {Guid.NewGuid():N}", $"SITE-{Guid.NewGuid():N}"[..12], "Test Location", "AMMAN");
+        siteResult.IsSuccess.ShouldBeTrue();
+        Site site = siteResult.Value;
         context.Sites.Add(site);
-
-        var wh1 = Warehouse.Create(Guid.NewGuid(), site.Id, $"Warehouse 1 {Guid.NewGuid():N}", $"WH1-{Guid.NewGuid():N}"[..12], "Central", true);
-        var wh2 = Warehouse.Create(Guid.NewGuid(), site.Id, $"Warehouse 2 {Guid.NewGuid():N}", $"WH2-{Guid.NewGuid():N}"[..12], "Branch", true);
-        context.Warehouses.AddRange(wh1, wh2);
 
         var orgUnit = OrganizationalUnit.Create(Guid.NewGuid(), site.Id, null, "IT Department", "Department");
         context.OrganizationalUnits.Add(orgUnit);
+
+        var wh1 = Warehouse.Create(
+            Guid.NewGuid(), site.Id, $"Warehouse 1 {Guid.NewGuid():N}",
+            $"WH1-{Guid.NewGuid():N}"[..12], "Central", true, orgUnit.Id);
+        var wh2 = Warehouse.Create(
+            Guid.NewGuid(), site.Id, $"Warehouse 2 {Guid.NewGuid():N}",
+            $"WH2-{Guid.NewGuid():N}"[..12], "Branch", true, orgUnit.Id);
+        context.Warehouses.AddRange(wh1, wh2);
 
         var emp = Employee.Create(Guid.NewGuid(), orgUnit.Id, "John Doe", $"EMP-{Guid.NewGuid():N}"[..12], "Engineer");
         context.Employees.Add(emp);
@@ -84,31 +93,31 @@ public static class RegressionTestHelper
         var category = MaterialCategory.Create(Guid.NewGuid(), domain.Id, null, "Hardware", $"CAT-{Guid.NewGuid():N}"[..12]);
         context.MaterialCategories.Add(category);
 
-        var family = MaterialFamily.Create(Guid.NewGuid(), category.Id, "Laptops", $"FAM-{Guid.NewGuid():N}"[..12], uom.Id);
+        var family = MaterialFamily.Create(Guid.NewGuid(), category.Id, "Laptops", $"FAM-{Guid.NewGuid():N}"[..12]);
         context.MaterialFamilies.Add(family);
 
         var normalMat = Material.Create(
             Guid.NewGuid(),
             family.Id,
+            uom.Id,
             "Mouse Pad",
             "Mouse Pad EN",
             $"MAT-N-{Guid.NewGuid():N}"[..12],
             MaterialKind.Consumable,
             TrackingType.Quantity,
             false,
-            false,
             null);
 
         var assetMat = Material.Create(
             Guid.NewGuid(),
             family.Id,
+            uom.Id,
             "Laptop Core i7",
             "Laptop Core i7 EN",
             $"MAT-A-{Guid.NewGuid():N}"[..12],
             MaterialKind.Asset,
             TrackingType.Serial,
             false,
-            true,
             null);
 
         context.Materials.AddRange(normalMat, assetMat);
@@ -125,7 +134,9 @@ public static class RegressionTestHelper
                      OperationType.Transfer,
                      OperationType.Count,
                      OperationType.Return,
-                     OperationType.Adjustment
+                     OperationType.Adjustment,
+                     // Opening documents additionally require the dedicated Opening operation (D-OPEN-02).
+                     OperationType.Opening
                  })
         {
             context.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(Guid.NewGuid(), cap1.Id, op));
@@ -140,11 +151,21 @@ public static class RegressionTestHelper
         context.Users.AddRange(keeperUser, managerUser, adminUser);
 
         // Setup roles & scopes
-        context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), keeperUser.Id, WellKnownRoles.WarehouseKeeperId, ScopeType.Warehouse, wh1.Id));
-        context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), keeperUser.Id, WellKnownRoles.WarehouseKeeperId, ScopeType.Warehouse, wh2.Id));
+        context.UserRoleScopes.Add(UserRoleScope.Create(
+            Guid.NewGuid(),
+            keeperUser.Id,
+            WellKnownRoles.WarehouseKeeperId,
+            ScopeType.Warehouse,
+            wh1.Id));
 
-        context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), managerUser.Id, WellKnownRoles.WarehouseManagerId, ScopeType.Warehouse, wh1.Id));
-        context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), managerUser.Id, WellKnownRoles.WarehouseManagerId, ScopeType.Warehouse, wh2.Id));
+        // Site assignment covers the business resources in this site; OrganizationalUnit remains
+        // a resource/custody concept, not a user-assignment scope.
+        context.UserRoleScopes.Add(UserRoleScope.Create(
+            Guid.NewGuid(),
+            managerUser.Id,
+            WellKnownRoles.WarehouseManagerId,
+            ScopeType.Site,
+            site.Id));
 
         context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), adminUser.Id, WellKnownRoles.AdministratorId, ScopeType.Enterprise, null));
 
@@ -174,7 +195,8 @@ public static class RegressionTestHelper
         DocumentType documentType,
         Guid createdBy,
         IReadOnlyList<(Guid MaterialId, DocumentLineType LineType, decimal Quantity)> lines,
-        Action<WarehouseDocument, ApplicationDbContext>? petalSetup = null)
+        Action<WarehouseDocument, ApplicationDbContext>? petalSetup = null,
+        bool skipSubmit = false)
     {
         await using AsyncServiceScope scope = serviceProvider.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -186,11 +208,23 @@ public static class RegressionTestHelper
             $"SYS-{Guid.NewGuid():N}"[..15]);
 
         doc.UpdatePaperReference($"PAPER-{Guid.NewGuid():N}"[..10], DateTime.UtcNow.Year);
+        if (documentType == DocumentType.Opening)
+        {
+            // Opening documents must carry their cut-off date before leaving Draft
+            // (CHECK: document_type <> 'Opening' OR opening_as_of_date IS NOT NULL).
+            doc.SetOpeningAsOfDate(new DateOnly(2026, 1, 1)).IsSuccess.ShouldBeTrue();
+        }
 
         context.WarehouseDocuments.Add(doc);
 
         foreach ((Guid MaterialId, DocumentLineType LineType, decimal Quantity) line in lines)
         {
+            Material material = await context.Materials.SingleAsync(item => item.Id == line.MaterialId);
+            DocumentLineProvenance provenance = DocumentLineProvenance.Create(
+                material.CatalogVersion,
+                material.MaterialKind,
+                material.TrackingType,
+                material.BaseUnitId).Value;
             Result<DocumentLine> docLineResult = DocumentLine.Create(
                 Guid.NewGuid(),
                 doc.Id,
@@ -202,7 +236,8 @@ public static class RegressionTestHelper
                 null,
                 null,
                 null,
-                documentType == DocumentType.Opening ? OpeningType.Initial : null);
+                documentType == DocumentType.Opening ? OpeningType.Initial : null,
+                provenance: provenance);
 
             context.DocumentLines.Add(docLineResult.Value);
         }
@@ -235,7 +270,11 @@ public static class RegressionTestHelper
 
         context.DocumentAttachments.Add(signedAttachment);
         doc.SetSignedCopy(signedAttachment.Id);
-        doc.Submit();
+        // D-ADJ-01 (BDM v1.2.0): adjustments post straight from Draft — no Submitted step.
+        if (!skipSubmit)
+        {
+            doc.Submit();
+        }
 
         await context.SaveChangesAsync();
         return doc;

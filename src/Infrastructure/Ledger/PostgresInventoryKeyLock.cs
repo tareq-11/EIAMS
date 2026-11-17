@@ -28,7 +28,7 @@ internal sealed class PostgresInventoryKeyLock(ApplicationDbContext dbContext) :
         }
 
         await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) FROM unnest({sortedKeys}) AS k",
+            $"SELECT pg_advisory_xact_lock(hashtextextended(k, 0)) FROM unnest({sortedKeys}) AS k ORDER BY k",
             cancellationToken);
     }
 }

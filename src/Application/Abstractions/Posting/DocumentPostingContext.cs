@@ -1,3 +1,4 @@
+using Application.Abstractions.Assets;
 using Domain.DocumentLines;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
@@ -10,4 +11,5 @@ public sealed record DocumentPostingContext(
     Warehouse Warehouse,
     IReadOnlyList<DocumentLine> Lines,
     Guid PostedBy,
-    DateTime PostedAtUtc);
+    DateTime PostedAtUtc,
+    IReadOnlyList<CapturedAssetIdentity>? CapturedAssetIdentities = null);

@@ -1,10 +1,13 @@
+using Application.Abstractions.Authorization;
 using Infrastructure.Authentication;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.Extensions.DependencyInjection;
+using Microsoft.AspNetCore.Http;
 
 namespace Infrastructure.Authorization;
 
-internal sealed class PermissionAuthorizationHandler(IServiceScopeFactory serviceScopeFactory)
+internal sealed class PermissionAuthorizationHandler(
+    IEffectivePermissionService authorizationService,
+    IHttpContextAccessor httpContextAccessor)
     : AuthorizationHandler<PermissionRequirement>
 {
     protected override async Task HandleRequirementAsync(
@@ -16,15 +19,14 @@ internal sealed class PermissionAuthorizationHandler(IServiceScopeFactory servic
             return;
         }
 
-        using IServiceScope scope = serviceScopeFactory.CreateScope();
-
-        PermissionProvider permissionProvider = scope.ServiceProvider.GetRequiredService<PermissionProvider>();
-
         Guid userId = context.User.GetUserId();
+        CancellationToken cancellationToken =
+            httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
 
-        HashSet<string> permissions = await permissionProvider.GetForUserIdAsync(userId);
-
-        if (permissions.Contains(requirement.Permission))
+        if (await authorizationService.HasPermissionAsync(
+                userId,
+                requirement.Permission,
+                cancellationToken))
         {
             context.Succeed(requirement);
         }

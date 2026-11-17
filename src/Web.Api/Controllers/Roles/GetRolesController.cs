@@ -1,6 +1,7 @@
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
+using Application.Roles;
 using Application.Roles.GetList;
 using Microsoft.AspNetCore.Mvc;
 using SharedKernel;
@@ -9,7 +10,7 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.Roles;
 
 [ApiController]
-[Route("roles")]
+[Route("admin/roles")]
 [Tags(Tags.Roles)]
 public sealed class GetRolesController(IQueryHandler<GetRolesQuery, PagedResult<RoleResponse>> handler)
     : ControllerBase

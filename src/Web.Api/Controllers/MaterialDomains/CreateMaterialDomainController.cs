@@ -8,7 +8,7 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.MaterialDomains;
 
 [ApiController]
-[Route("material-domains")]
+[Route("catalog/domains")]
 [Tags(Tags.MaterialDomains)]
 public sealed class CreateMaterialDomainController(ICommandHandler<CreateMaterialDomainCommand, Guid> handler)
     : ControllerBase
@@ -16,6 +16,7 @@ public sealed class CreateMaterialDomainController(ICommandHandler<CreateMateria
     public sealed record RequestBody(string Name, string Code);
 
     [HttpPost]
+    [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.MaterialDomains.Manage)]
     public async Task<IResult> Handle(RequestBody request, CancellationToken cancellationToken)
     {

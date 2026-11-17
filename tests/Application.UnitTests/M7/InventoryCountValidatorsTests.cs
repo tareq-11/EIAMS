@@ -1,6 +1,7 @@
 using Application.InventoryCounts.Plan;
 using Application.InventoryCounts.RecordActualBatch;
 using Domain.Common;
+using Domain.InventoryCounts;
 using FluentValidation.TestHelper;
 
 namespace Application.UnitTests.M7;
@@ -18,11 +19,11 @@ public sealed class InventoryCountValidatorsTests
         PlanInventoryCountCommand[] commands =
         [
             new(warehouseId, InventoryCountType.Scheduled, InventoryCountScopeType.EntireWarehouse,
-                null, [], FreezePolicy.NoFreeze),
+                null, [], FreezePolicy.SoftFreeze),
             new(warehouseId, InventoryCountType.Cycle, InventoryCountScopeType.MaterialDomain,
                 domainId, [], FreezePolicy.SoftFreeze),
             new(warehouseId, InventoryCountType.Surprise, InventoryCountScopeType.SelectedMaterials,
-                null, [selectedMaterialId], FreezePolicy.HardFreeze)
+                null, [selectedMaterialId], FreezePolicy.SoftFreeze)
         ];
 
         // Act
@@ -32,6 +33,111 @@ public sealed class InventoryCountValidatorsTests
 
         // Assert
         results.ShouldAllBe(result => result.IsValid);
+    }
+
+    [Theory]
+    [InlineData(FreezePolicy.HardFreeze, "Stock is quarantined for recall")]
+    [InlineData(FreezePolicy.NoFreeze, "Quarter-end reconciliation window")]
+    public void PlanValidator_Should_AcceptHardAndNoFreeze_WithRequiredReason(
+        FreezePolicy freezePolicy,
+        string reason)
+    {
+        // Decision (a): all three freeze policies are plannable now.
+        var validator = new PlanInventoryCountCommandValidator();
+        var command = new PlanInventoryCountCommand(
+            Guid.NewGuid(),
+            InventoryCountType.Cycle,
+            InventoryCountScopeType.EntireWarehouse,
+            null,
+            [],
+            freezePolicy,
+            reason);
+
+        TestValidationResult<PlanInventoryCountCommand> result = validator.TestValidate(command);
+
+        result.ShouldNotHaveValidationErrorFor(item => item.FreezePolicy);
+        result.ShouldNotHaveValidationErrorFor(item => item.FreezePolicyReason);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void PlanValidator_Should_RequireNonBlankReason_ForNonSoftFreeze(string? reason)
+    {
+        // Decision (f): HardFreeze/NoFreeze require a non-blank reason pinned to the count row.
+        var validator = new PlanInventoryCountCommandValidator();
+        var command = new PlanInventoryCountCommand(
+            Guid.NewGuid(),
+            InventoryCountType.Cycle,
+            InventoryCountScopeType.EntireWarehouse,
+            null,
+            [],
+            FreezePolicy.HardFreeze,
+            reason);
+
+        TestValidationResult<PlanInventoryCountCommand> result = validator.TestValidate(command);
+
+        result.ShouldHaveValidationErrorFor(item => item.FreezePolicyReason)
+            .WithErrorCode(InventoryCountErrors.FreezePolicyReasonRequired.Code);
+        result.Errors.Single(error => error.PropertyName == nameof(PlanInventoryCountCommand.FreezePolicyReason))
+            .ErrorMessage.ShouldBe(InventoryCountErrors.FreezePolicyReasonRequired.Description);
+    }
+
+    [Fact]
+    public void PlanValidator_Should_RejectNonSoftFreeze_WhenReasonExceeds500Characters()
+    {
+        var validator = new PlanInventoryCountCommandValidator();
+        var command = new PlanInventoryCountCommand(
+            Guid.NewGuid(),
+            InventoryCountType.Cycle,
+            InventoryCountScopeType.EntireWarehouse,
+            null,
+            [],
+            FreezePolicy.NoFreeze,
+            new string('م', 501));
+
+        TestValidationResult<PlanInventoryCountCommand> result = validator.TestValidate(command);
+
+        result.ShouldHaveValidationErrorFor(item => item.FreezePolicyReason)
+            .WithErrorCode(InventoryCountErrors.ReasonTooLong.Code);
+    }
+
+    [Fact]
+    public void PlanValidator_Should_RejectReason_CarriedBySoftFreeze()
+    {
+        var validator = new PlanInventoryCountCommandValidator();
+        var command = new PlanInventoryCountCommand(
+            Guid.NewGuid(),
+            InventoryCountType.Surprise,
+            InventoryCountScopeType.EntireWarehouse,
+            null,
+            [],
+            FreezePolicy.SoftFreeze,
+            "Must not carry a reason");
+
+        TestValidationResult<PlanInventoryCountCommand> result = validator.TestValidate(command);
+
+        result.ShouldHaveValidationErrorFor(item => item.FreezePolicyReason)
+            .WithErrorCode(InventoryCountErrors.FreezePolicyReasonNotAllowed.Code);
+    }
+
+    [Fact]
+    public void PlanValidator_Should_AcceptSoftFreeze()
+    {
+        var validator = new PlanInventoryCountCommandValidator();
+        var command = new PlanInventoryCountCommand(
+            Guid.NewGuid(),
+            InventoryCountType.Surprise,
+            InventoryCountScopeType.EntireWarehouse,
+            null,
+            [],
+            FreezePolicy.SoftFreeze);
+
+        TestValidationResult<PlanInventoryCountCommand> result = validator.TestValidate(command);
+
+        result.ShouldNotHaveValidationErrorFor(item => item.FreezePolicy);
+        result.ShouldNotHaveValidationErrorFor(item => item.FreezePolicyReason);
     }
 
     [Fact]

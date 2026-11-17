@@ -6,7 +6,8 @@ using SharedKernel;
 
 namespace Application.OrganizationalUnits.GetById;
 
-internal sealed class GetOrganizationalUnitByIdQueryHandler(IApplicationDbContext context)
+internal sealed class GetOrganizationalUnitByIdQueryHandler(
+    IApplicationDbContext context)
     : IQueryHandler<GetOrganizationalUnitByIdQuery, OrganizationalUnitResponse>
 {
     public async Task<Result<OrganizationalUnitResponse>> Handle(

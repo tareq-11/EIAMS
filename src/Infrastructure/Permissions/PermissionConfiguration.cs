@@ -1,4 +1,3 @@
-using Application.Abstractions.Authorization;
 using Domain.Permissions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -15,234 +14,264 @@ internal sealed class PermissionConfiguration : IEntityTypeConfiguration<Permiss
 
         builder.Property(p => p.Code).HasMaxLength(100);
 
+        builder.Property(p => p.NameAr).IsRequired().HasMaxLength(Permission.NameArMaxLength);
+
+        builder.Property(p => p.DescriptionAr).HasMaxLength(Permission.DescriptionArMaxLength);
+
+        builder.ToTable(table =>
+            table.HasCheckConstraint(
+                "ck_permissions_name_ar_not_blank",
+                "length(btrim(name_ar)) > 0"));
+
+        // The dotted v1 catalogue is the only live one. The legacy colon catalogue was deleted by
+        // 20260922220000_CutoverToDottedOnlyPermissionVocabulary, whose Down migration states the rows
+        // are intentionally not recreated; keeping them seeded here meant the model claimed 67 rows
+        // while the database held 29, so any future InsertData against this table would have
+        // resurrected codes the cutover deliberately removed. PermissionCodeMapping retains the
+        // legacy-to-dotted history that audit and remediation rely on.
+        //
+        // NameAr and DescriptionAr are required by the Arabic-first role permission matrix
+        // (docs/route-permission-scope-matrix.md: the catalogue must expose nameAr/descriptionAr).
         builder.HasData(
             new
             {
-                Id = WellKnownPermissions.UsersAccessId,
-                Code = "users:access",
-                Description = (string?)"Access another user's profile."
+                Id = WellKnownDottedPermissions.AssetViewId,
+                Code = "asset.view",
+                NameAr = "عرض الأصول",
+                DescriptionAr = "عرض سجل الأصول وحالتها الحالية.",
+                Description = (string?)"View assets."
             },
             new
             {
-                Id = WellKnownPermissions.OrganizationsManageId,
-                Code = PermissionCodes.Organizations.Manage,
-                Description = (string?)"Create, update, and change the status of organizations."
+                Id = WellKnownDottedPermissions.AuditViewId,
+                Code = "audit.view",
+                NameAr = "عرض سجل التدقيق",
+                DescriptionAr = "عرض سجلات التدقيق وتفاصيل التغييرات على السجلات.",
+                Description = (string?)"View audit history."
             },
             new
             {
-                Id = WellKnownPermissions.SitesManageId,
-                Code = PermissionCodes.Sites.Manage,
-                Description = (string?)"Create, update, and change the status of sites."
+                Id = WellKnownDottedPermissions.CustodyAssignId,
+                Code = "custody.assign",
+                NameAr = "إسناد الحيازة",
+                DescriptionAr = "إسناد الأصول إلى حائزها وسحبها منه.",
+                Description = (string?)"Assign personal custody."
             },
             new
             {
-                Id = WellKnownPermissions.OrganizationalUnitsManageId,
-                Code = PermissionCodes.OrganizationalUnits.Manage,
-                Description = (string?)"Create, update, and change the status of organizational units."
+                Id = WellKnownDottedPermissions.OrganizationViewId,
+                Code = "organization.view",
+                NameAr = "عرض المنشآت",
+                DescriptionAr = "عرض المنشآت والمواقع التابعة لها.",
+                Description = (string?)"View organization structure."
             },
             new
             {
-                Id = WellKnownPermissions.EmployeesManageId,
-                Code = PermissionCodes.Employees.Manage,
-                Description = (string?)"Create, update, and change the status of employees."
+                Id = WellKnownDottedPermissions.OrganizationManageId,
+                Code = "organization.manage",
+                NameAr = "إدارة المنشآت",
+                DescriptionAr = "إنشاء المنشآت وتعديل بياناتها وحالتها.",
+                Description = (string?)"Manage organization structure."
             },
             new
             {
-                Id = WellKnownPermissions.RolesManageId,
-                Code = PermissionCodes.Roles.Manage,
-                Description = (string?)"Manage roles, role permissions, and user role scope grants."
-            },
-            new
-            {
-                Id = WellKnownPermissions.UnitsOfMeasureManageId,
-                Code = PermissionCodes.UnitsOfMeasure.Manage,
-                Description = (string?)"Create and update units of measure."
-            },
-            new
-            {
-                Id = WellKnownPermissions.MaterialDomainsManageId,
-                Code = PermissionCodes.MaterialDomains.Manage,
-                Description = (string?)"Create, update, and change the status of material domains."
-            },
-            new
-            {
-                Id = WellKnownPermissions.MaterialCategoriesManageId,
-                Code = PermissionCodes.MaterialCategories.Manage,
-                Description = (string?)"Create, update, and change the status of material categories."
-            },
-            new
-            {
-                Id = WellKnownPermissions.MaterialFamiliesManageId,
-                Code = PermissionCodes.MaterialFamilies.Manage,
-                Description = (string?)"Create, update, and change the status of material families."
-            },
-            new
-            {
-                Id = WellKnownPermissions.MaterialsManageId,
-                Code = PermissionCodes.Materials.Manage,
-                Description = (string?)"Create, update, and change the status of materials and their unit conversions."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehousesManageId,
-                Code = PermissionCodes.Warehouses.Manage,
-                Description = (string?)"Create, update, and change the status of warehouses."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseCapabilitiesManageId,
-                Code = PermissionCodes.WarehouseCapabilities.Manage,
-                Description = (string?)"Grant, revoke, and configure the operations of warehouse capabilities."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseMaterialSettingsManageId,
-                Code = PermissionCodes.WarehouseMaterialSettings.Manage,
-                Description = (string?)"Create, update, and change the status of warehouse material settings."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseDocumentsViewId,
-                Code = PermissionCodes.WarehouseDocuments.View,
-                Description = (string?)"View warehouse documents, lines, attachments, and the ledger."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseDocumentsCreateId,
-                Code = PermissionCodes.WarehouseDocuments.Create,
-                Description = (string?)"Create warehouse documents."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseDocumentsEditId,
-                Code = PermissionCodes.WarehouseDocuments.Edit,
-                Description = (string?)"Edit a Draft warehouse document: lines, paper reference, and attachments."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseDocumentsSubmitId,
-                Code = PermissionCodes.WarehouseDocuments.Submit,
-                Description = (string?)"Submit a Draft warehouse document for review."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseDocumentsCancelId,
-                Code = PermissionCodes.WarehouseDocuments.Cancel,
-                Description = (string?)"Cancel a warehouse document before it is posted."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseDocumentsReviewId,
-                Code = PermissionCodes.WarehouseDocuments.Review,
-                Description = (string?)"Post or reject a submitted warehouse document."
-            },
-            new
-            {
-                Id = WellKnownPermissions.WarehouseDocumentsReverseId,
-                Code = PermissionCodes.WarehouseDocuments.Reverse,
-                Description = (string?)"Authorize posting a reversal of a posted warehouse document."
-            },
-            new
-            {
-                Id = WellKnownPermissions.InventoryCountsViewId,
-                Code = PermissionCodes.InventoryCounts.View,
-                Description = (string?)"View warehouse inventory counts and freeze status."
-            },
-            new
-            {
-                Id = WellKnownPermissions.InventoryCountsPlanId,
-                Code = PermissionCodes.InventoryCounts.Plan,
-                Description = (string?)"Plan inventory counts and capture snapshots."
-            },
-            new
-            {
-                Id = WellKnownPermissions.InventoryCountsEnterActualId,
-                Code = PermissionCodes.InventoryCounts.EnterActual,
-                Description = (string?)"Enter actual quantities during inventory counts."
-            },
-            new
-            {
-                Id = WellKnownPermissions.InventoryCountsReviewId,
-                Code = PermissionCodes.InventoryCounts.Review,
-                Description = (string?)"Start, complete, explain, and close inventory counts."
-            },
-            new
-            {
-                Id = WellKnownPermissions.AuditLogsViewId,
-                Code = PermissionCodes.AuditLogs.View,
-                Description = (string?)"View the immutable audit trail of system activity."
-            },
-            new
-            {
-                Id = WellKnownPermissions.OrganizationsViewId,
-                Code = PermissionCodes.Organizations.View,
-                Description = (string?)"View organizations."
-            },
-            new
-            {
-                Id = WellKnownPermissions.SitesViewId,
-                Code = PermissionCodes.Sites.View,
-                Description = (string?)"View sites."
-            },
-            new
-            {
-                Id = WellKnownPermissions.OrganizationalUnitsViewId,
-                Code = PermissionCodes.OrganizationalUnits.View,
-                Description = (string?)"View organizational units."
-            },
-            new
-            {
-                Id = WellKnownPermissions.EmployeesViewId,
-                Code = PermissionCodes.Employees.View,
-                Description = (string?)"View employees."
-            },
-            new
-            {
-                Id = WellKnownPermissions.RolesViewId,
-                Code = PermissionCodes.Roles.View,
+                Id = WellKnownDottedPermissions.AdminRoleViewId,
+                Code = "admin.role.view",
+                NameAr = "عرض الأدوار",
+                DescriptionAr = "عرض الأدوار وصلاحياتها دون تعديل.",
                 Description = (string?)"View roles and permissions."
             },
             new
             {
-                Id = WellKnownPermissions.UnitsOfMeasureViewId,
-                Code = PermissionCodes.UnitsOfMeasure.View,
-                Description = (string?)"View units of measure."
+                Id = WellKnownDottedPermissions.AdminRoleManageId,
+                Code = "admin.role.manage",
+                NameAr = "إدارة الأدوار",
+                DescriptionAr = "إنشاء الأدوار وتعديل بياناتها واستبدال صلاحياتها.",
+                Description = (string?)"Manage roles and permissions."
             },
             new
             {
-                Id = WellKnownPermissions.MaterialsViewId,
-                Code = PermissionCodes.Materials.View,
-                Description = (string?)"View the material catalog and unit conversions."
+                Id = WellKnownDottedPermissions.CatalogManageId,
+                Code = "catalog.manage",
+                NameAr = "إدارة الفهرس",
+                DescriptionAr = "إدارة النطاقات والفئات والعائلات والمواد ووحدات القياس.",
+                Description = (string?)"Manage the material catalog."
             },
             new
             {
-                Id = WellKnownPermissions.WarehousesViewId,
-                Code = PermissionCodes.Warehouses.View,
-                Description = (string?)"View warehouses, capabilities, and material settings."
+                Id = WellKnownDottedPermissions.CatalogViewId,
+                Code = "catalog.view",
+                NameAr = "عرض الفهرس",
+                DescriptionAr = "عرض فهرس المواد والوحدات دون تعديل.",
+                Description = (string?)"View the material catalog."
             },
             new
             {
-                Id = WellKnownPermissions.InventoryViewId,
-                Code = PermissionCodes.Inventory.View,
-                Description = (string?)"View inventory balances and stock movements."
+                Id = WellKnownDottedPermissions.WarehouseManageId,
+                Code = "warehouse.manage",
+                NameAr = "إدارة المستودعات",
+                DescriptionAr = "إنشاء المستودعات وتعديل بياناتها وقدراتها.",
+                Description = (string?)"Manage warehouses and capabilities."
             },
             new
             {
-                Id = WellKnownPermissions.AssetsViewId,
-                Code = PermissionCodes.Assets.View,
-                Description = (string?)"View asset status."
+                Id = WellKnownDottedPermissions.WarehouseViewId,
+                Code = "warehouse.view",
+                NameAr = "عرض المستودعات",
+                DescriptionAr = "عرض المستودعات وقدراتها وإعدادات المواد فيها.",
+                Description = (string?)"View warehouses and settings."
             },
             new
             {
-                Id = WellKnownPermissions.CustodiesViewId,
-                Code = PermissionCodes.Custodies.View,
-                Description = (string?)"View custody state and history."
+                Id = WellKnownDottedPermissions.InventoryViewId,
+                Code = "inventory.view",
+                NameAr = "عرض المخزون",
+                DescriptionAr = "عرض أرصدة المخزون وحركاته.",
+                Description = (string?)"View inventory."
             },
             new
             {
-                Id = WellKnownPermissions.CustodiesManageId,
-                Code = PermissionCodes.Custodies.Manage,
-                Description = (string?)"Assign and manage asset custody."
+                Id = WellKnownDottedPermissions.DocumentViewId,
+                Code = "document.view",
+                NameAr = "عرض السندات",
+                DescriptionAr = "عرض سندات المستودعات وتفاصيلها.",
+                Description = (string?)"View warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentCreateId,
+                Code = "document.create",
+                NameAr = "إنشاء السند",
+                DescriptionAr = "إنشاء مسودات سندات المستودعات وإضافة بنودها.",
+                Description = (string?)"Create warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentUpdateId,
+                Code = "document.update",
+                NameAr = "تعديل السند",
+                DescriptionAr = "تعديل بيانات السند قبل اعتماده.",
+                Description = (string?)"Update warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentSubmitId,
+                Code = "document.submit",
+                NameAr = "إرسال السند",
+                DescriptionAr = "إرسال السند للترحيل بعد اكتماله.",
+                Description = (string?)"Submit warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentPostId,
+                Code = "document.post",
+                NameAr = "ترحيل السند",
+                DescriptionAr = "ترحيل السند وتسجيل أثره على المخزون.",
+                Description = (string?)"Post warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentRejectId,
+                Code = "document.reject",
+                NameAr = "رفض السند",
+                DescriptionAr = "رفض السند وإعادته إلى المسودة.",
+                Description = (string?)"Reject warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentCancelId,
+                Code = "document.cancel",
+                NameAr = "إلغاء السند",
+                DescriptionAr = "إلغاء السند قبل اعتماده.",
+                Description = (string?)"Cancel warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentReverseId,
+                Code = "document.reverse",
+                NameAr = "عكس السند",
+                DescriptionAr = "عكس أثر سند تم ترحيله.",
+                Description = (string?)"Reverse warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.DocumentReviseId,
+                Code = "document.revise",
+                NameAr = "مراجعة السند",
+                DescriptionAr = "تعديل السند الذي طُلبت مراجعته.",
+                Description = (string?)"Revise rejected warehouse documents."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.CountViewId,
+                Code = "count.view",
+                NameAr = "عرض الجرد",
+                DescriptionAr = "عرض الجرد الحالي وجلساته ونتائجه.",
+                Description = (string?)"View inventory counts."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.CountPlanId,
+                Code = "count.plan",
+                NameAr = "التخطيط للجرد",
+                DescriptionAr = "إنشاء جلسة جرد وتحديد نطاقها.",
+                Description = (string?)"Plan inventory counts."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.CountEnterId,
+                Code = "count.enter",
+                NameAr = "إدخال الجرد",
+                DescriptionAr = "إدخال الأعداد الفعلية أثناء الجرد.",
+                Description = (string?)"Enter count actuals."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.CountCompleteId,
+                Code = "count.complete",
+                NameAr = "إتمام الجرد",
+                DescriptionAr = "اعتماد نتائج الجرد بعد إدخال جميع الأعداد الفعلية.",
+                Description = (string?)"Complete inventory counts."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.CountCloseId,
+                Code = "count.close",
+                NameAr = "إقفال الجرد",
+                DescriptionAr = "إقفال جلسة الجرد واعتماد نتائجها.",
+                Description = (string?)"Close inventory counts."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.CountAbortId,
+                Code = "count.abort",
+                NameAr = "إلغاء الجرد",
+                DescriptionAr = "إلغاء جلسة جرد جارية مع تسجيل سبب الإلغاء.",
+                Description = (string?)"Abort in-progress inventory counts."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.AdminUserViewId,
+                Code = "admin.user.view",
+                NameAr = "عرض المستخدمين",
+                DescriptionAr = "عرض بيانات المستخدمين وإسنادياتهم دون تعديل.",
+                Description = (string?)"View users."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.AdminUserManageId,
+                Code = "admin.user.manage",
+                NameAr = "إدارة المستخدمين",
+                DescriptionAr = "إنشاء المستخدمين وتعديل بياناتهم وإسناد أدوارهم ونطاقاتهم.",
+                Description = (string?)"Manage users."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.ReportViewId,
+                Code = "report.view",
+                NameAr = "عرض التقارير",
+                DescriptionAr = "عرض التقارير ولوحات المؤشرات.",
+                Description = (string?)"View operational reports."
             });
     }
 }

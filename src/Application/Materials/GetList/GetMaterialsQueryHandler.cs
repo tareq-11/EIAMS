@@ -1,6 +1,9 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
+using Application.Abstractions.Searching;
+using Domain.Materials;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Application.Materials.GetList;
@@ -12,6 +15,7 @@ internal sealed class GetMaterialsQueryHandler(IApplicationDbContext context)
         GetMaterialsQuery query,
         CancellationToken cancellationToken)
     {
+        string? search = SqlLikePattern.CreateContains(query.Search, normalizeToUpper: true);
         PagedResult<MaterialResponse> materials = await (
                 from m in context.Materials
                 where query.FamilyId == null || m.FamilyId == query.FamilyId
@@ -19,8 +23,13 @@ internal sealed class GetMaterialsQueryHandler(IApplicationDbContext context)
                 join family in context.MaterialFamilies on m.FamilyId equals family.Id
                 join category in context.MaterialCategories on family.CategoryId equals category.Id
                 join domain in context.MaterialDomains on category.MaterialDomainId equals domain.Id
-                join unit in context.UnitsOfMeasure on family.BaseUnitId equals unit.Id
+                join unit in context.UnitsOfMeasure on m.BaseUnitId equals unit.Id
                 where query.MaterialDomainId == null || domain.Id == query.MaterialDomainId
+#pragma warning disable CA1304, CA1311 // Translated by EF Core into SQL UPPER.
+                where search == null ||
+                    EF.Functions.Like(m.NameAr.ToUpper(), search, SqlLikePattern.EscapeCharacter) ||
+                    EF.Functions.Like(m.Code.ToUpper(), search, SqlLikePattern.EscapeCharacter)
+#pragma warning restore CA1304, CA1311
                 select new MaterialResponse
                 {
                     Id = m.Id,
@@ -31,7 +40,8 @@ internal sealed class GetMaterialsQueryHandler(IApplicationDbContext context)
                     MaterialKind = m.MaterialKind.ToString(),
                     TrackingType = m.TrackingType.ToString(),
                     HasExpiry = m.HasExpiry,
-                    RequiresAssetNumber = m.RequiresAssetNumber,
+                    RequiresAssetNumber = MaterialClassification.RequiresAssetNumber(m.MaterialKind),
+                    CatalogVersion = m.CatalogVersion,
                     Attributes = m.Attributes,
                     Status = m.Status.ToString(),
                     MaterialDomainId = domain.Id,

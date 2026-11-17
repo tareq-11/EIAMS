@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Domain.AssetMovementHistories;
 using Domain.Assets;
@@ -213,6 +214,35 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
     }
 
     [Fact]
+    public async Task CompleteDraftIssue_ShouldPersistEligibleSerializedAssetSelection()
+    {
+        M6Seed seed = await SeedAsync();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage response = await HttpClient.PostAsJsonAsync("warehouse-documents/complete-draft", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Issue",
+            lines = new[]
+            {
+                new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId, assetIds = new[] { seed.AssetId } }
+            },
+            issueTo = new { recipientType = "Employee", recipientId = seed.EmployeeId, issueReason = "Operational need" }
+        });
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        JsonElement line = body.RootElement.GetProperty("data").GetProperty("lines")[0];
+        line.GetProperty("selectedAssets").GetArrayLength().ShouldBe(1);
+        line.GetProperty("selectedAssets")[0].GetProperty("assetId").GetGuid().ShouldBe(seed.AssetId);
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.DocumentLineAssetSelections.CountAsync(selection => selection.AssetId == seed.AssetId)).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task RemoveDocumentLine_Should_ReturnDomainErrorRatherThanServerFailure_WhenLineHasAssetSelection()
     {
         // Arrange
@@ -295,14 +325,14 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
         Custody first = CreateCustody(
             seed.AssetId,
             seed.OriginalIssueDocumentId,
-            PartyType.Employee,
-            seed.EmployeeId,
+            PartyType.OrganizationalUnit,
+            seed.OrganizationalUnitId,
             CustodyKind.Operational);
         Custody second = CreateCustody(
             seed.AssetId,
             seed.OriginalIssueDocumentId,
-            PartyType.Employee,
-            seed.EmployeeId,
+            PartyType.OrganizationalUnit,
+            seed.OrganizationalUnitId,
             CustodyKind.Operational);
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -462,24 +492,28 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
         context.AddRange(
             Organization.Create(organizationId, $"M6 organization {suffix}", $"M6O{suffix}"),
             Site.Create(siteId, organizationId, $"M6 site {suffix}", $"M6S{suffix}", null),
-            Warehouse.Create(warehouseId, siteId, $"M6 warehouse {suffix}", $"M6W{suffix}", "Main", true),
-            Warehouse.Create(otherWarehouseId, siteId, $"M6 other {suffix}", $"M6X{suffix}", "Other", true),
+            Warehouse.Create(
+                warehouseId, siteId, $"M6 warehouse {suffix}", $"M6W{suffix}",
+                "Main", true, organizationalUnitId),
+            Warehouse.Create(
+                otherWarehouseId, siteId, $"M6 other {suffix}", $"M6X{suffix}",
+                "Other", true, organizationalUnitId),
             OrganizationalUnit.Create(organizationalUnitId, siteId, null, "M6 Operations", "Department"),
             Employee.Create(employeeId, organizationalUnitId, "M6 Employee", $"M6E{suffix}", null),
             UnitOfMeasure.Create(unitId, $"M6 piece {suffix}", $"M6P{suffix}", "Count"),
             MaterialDomain.Create(domainId, $"M6 domain {suffix}", $"M6D{suffix}"),
             MaterialCategory.Create(categoryId, domainId, null, $"M6 category {suffix}", $"M6C{suffix}"),
-            MaterialFamily.Create(familyId, categoryId, $"M6 family {suffix}", $"M6F{suffix}", unitId),
+            MaterialFamily.Create(familyId, categoryId, $"M6 family {suffix}", $"M6F{suffix}"),
             Material.Create(
                 materialId,
                 familyId,
+                unitId,
                 $"M6 asset material {suffix}",
                 null,
                 $"M6M{suffix}",
                 MaterialKind.Asset,
                 TrackingType.Serial,
                 false,
-                true,
                 null),
             User.Create(seedUserId, $"m6-seed-{suffix}@example.com", "M6", "Seed", "hash"));
 
@@ -534,6 +568,7 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
         return new M6Seed(
             warehouseId,
             otherWarehouseId,
+            organizationalUnitId,
             employeeId,
             materialId,
             unitId,
@@ -589,13 +624,11 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
-        (await context.Employees.AnyAsync(item =>
-            item.Id == seed.EmployeeId && item.Status == Status.Active)).ShouldBeTrue();
         context.Custodies.Add(CreateCustody(
             assetId,
             seed.OriginalIssueDocumentId,
-            PartyType.Employee,
-            seed.EmployeeId,
+            PartyType.OrganizationalUnit,
+            seed.OrganizationalUnitId,
             CustodyKind.Operational,
             fromUtc));
         await context.SaveChangesAsync();
@@ -640,13 +673,15 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         var roleId = Guid.NewGuid();
-        context.Roles.Add(Role.Create(roleId, $"M6 role {roleId:N}", null));
+        context.Roles.Add(Role.Create(roleId, $"M6 role {roleId:N}", "دور اختباري", null));
+        context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Warehouse));
         context.RolePermissions.AddRange(
-            RolePermission.Create(roleId, WellKnownPermissions.WarehouseDocumentsEditId),
-            RolePermission.Create(roleId, WellKnownPermissions.WarehouseDocumentsViewId),
-            RolePermission.Create(roleId, WellKnownPermissions.AssetsViewId),
-            RolePermission.Create(roleId, WellKnownPermissions.CustodiesViewId),
-            RolePermission.Create(roleId, WellKnownPermissions.CustodiesManageId));
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentCreateId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentUpdateId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.DocumentViewId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.AssetViewId),
+            RolePermission.Create(roleId, WellKnownDottedPermissions.CustodyAssignId));
+        await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
         context.UserRoleScopes.Add(UserRoleScope.Create(
             Guid.NewGuid(), userId, roleId, ScopeType.Warehouse, warehouseId));
         await context.SaveChangesAsync();
@@ -655,6 +690,7 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
     private sealed record M6Seed(
         Guid WarehouseId,
         Guid OtherWarehouseId,
+        Guid OrganizationalUnitId,
         Guid EmployeeId,
         Guid MaterialId,
         Guid UnitId,

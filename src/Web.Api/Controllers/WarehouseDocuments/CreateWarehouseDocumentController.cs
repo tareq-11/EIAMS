@@ -14,7 +14,7 @@ namespace Web.Api.Controllers.WarehouseDocuments;
 public sealed class CreateWarehouseDocumentController(ICommandHandler<CreateWarehouseDocumentCommand, Guid> handler)
     : ControllerBase
 {
-    public sealed record RequestBody([property: JsonRequired] Guid WarehouseId, [property: JsonRequired] int DocumentType);
+    public sealed record RequestBody([property: JsonRequired] Guid WarehouseId, [property: JsonRequired] DocumentType DocumentType);
 
     [HttpPost]
     [HasPermission(PermissionCodes.WarehouseDocuments.Create)]
@@ -23,12 +23,17 @@ public sealed class CreateWarehouseDocumentController(ICommandHandler<CreateWare
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
-    public async Task<IResult> Handle(RequestBody request, CancellationToken cancellationToken)
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
+    /// <param name="idempotencyKey">GUID key, retained for 24 hours. Optional until WarehouseDocuments:Idempotency:RequireKey is enabled after consumer rollout; malformed or empty GUIDs are rejected.</param>
+    public async Task<IResult> Handle(
+        RequestBody request,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        var command = new CreateWarehouseDocumentCommand(request.WarehouseId, (DocumentType)request.DocumentType);
+        var command = new CreateWarehouseDocumentCommand(request.WarehouseId, request.DocumentType, idempotencyKey);
 
         Result<Guid> result = await handler.Handle(command, cancellationToken);
 
-        return result.ToCreatedApiResponse(HttpContext, documentId => $"/warehouse-documents/{documentId}");
+        return result.ToCreatedApiResponse(HttpContext, documentId => $"/api/v1/warehouse-documents/{documentId}");
     }
 }

@@ -9,7 +9,7 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.Roles;
 
 [ApiController]
-[Route("roles")]
+[Route("admin/roles")]
 [Tags(Tags.Roles)]
 public sealed class GetPermissionsController(
     IQueryHandler<GetRolePermissionsQuery, PagedResult<PermissionResponse>> handler)
@@ -20,7 +20,7 @@ public sealed class GetPermissionsController(
     [ProducesResponseType<ApiResponse<IReadOnlyList<PermissionResponse>>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
     public async Task<IResult> Handle(
-        Guid roleId,
+        [FromRoute] Guid roleId,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {

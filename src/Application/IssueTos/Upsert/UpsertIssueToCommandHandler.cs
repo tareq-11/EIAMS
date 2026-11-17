@@ -1,10 +1,11 @@
-using Application.Abstractions.Authentication;
+﻿using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Recipients;
 using Domain.Common;
 using Domain.IssueTos;
+using Domain.UserRoleScopes;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -82,6 +83,17 @@ internal sealed class UpsertIssueToCommandHandler(
         if (recipientResult.IsFailure)
         {
             return recipientResult;
+        }
+
+        bool recipientInsideScope = await scopeAuthorizationService.CanAccessPartyAsync(
+            userContext.UserId,
+            command.RecipientType,
+            command.RecipientId,
+            cancellationToken);
+
+        if (!recipientInsideScope)
+        {
+            return Result.Failure(UserRoleScopeErrors.ResourceOutsideScope);
         }
 
         IssueTo? issueTo = await context.IssueTos
@@ -171,7 +183,8 @@ internal sealed class UpsertIssueToCommandHandler(
                 IssueToErrors.RecipientNotFound(recipientType, recipientId)),
             ActivePartyLookupStatus.Inactive => Result.Failure(
                 IssueToErrors.RecipientInactive(recipientType, recipientId)),
-            _ => Result.Failure(IssueToErrors.ExternalRecipientNotSupported)
+            ActivePartyLookupStatus.UnsupportedType => Result.Failure(IssueToErrors.RecipientTypeInvalid),
+            _ => Result.Failure(IssueToErrors.RecipientTypeInvalid)
         };
     }
 
@@ -192,3 +205,6 @@ internal sealed class UpsertIssueToCommandHandler(
             currentRowVersion));
     }
 }
+
+
+

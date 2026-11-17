@@ -5,27 +5,28 @@ namespace Domain.Materials;
 /// <summary>
 /// A material, defined once centrally. Domain is derived via FamilyId -> Category -> MaterialDomain
 /// (D-CAT-01) - there is deliberately no direct MaterialDomainId on this entity.
+/// BaseUnitId directly specifies the stock and inventory base unit of measure for this material.
 /// </summary>
 public sealed class Material : Entity, IAuditableEntity
 {
     private Material() { }
 
     public Guid FamilyId { get; private set; }
+    public Guid BaseUnitId { get; private set; }
     public string NameAr { get; private set; }
     public string? NameEn { get; private set; }
     public string Code { get; private set; }
     public MaterialKind MaterialKind { get; private set; }
     public TrackingType TrackingType { get; private set; }
     public bool HasExpiry { get; private set; }
-    public bool RequiresAssetNumber { get; private set; }
     public string? Attributes { get; private set; }
     public MaterialStatus Status { get; private set; }
 
-    /// <summary>
-    /// True when each received base unit must become an individually numbered Asset. Both fields
-    /// are authoritative according to PRD 6.1/12.2; callers must not inspect MaterialKind alone.
-    /// </summary>
-    public bool IsAssetTracked => MaterialKind == MaterialKind.Asset || RequiresAssetNumber;
+    public int CatalogVersion { get; private set; }
+
+    public bool RequiresAssetNumber => MaterialKind == MaterialKind.Asset;
+
+    public bool IsAssetTracked => RequiresAssetNumber;
 
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
@@ -35,28 +36,29 @@ public sealed class Material : Entity, IAuditableEntity
     public static Material Create(
         Guid id,
         Guid familyId,
+        Guid baseUnitId,
         string nameAr,
         string? nameEn,
         string code,
         MaterialKind materialKind,
         TrackingType trackingType,
         bool hasExpiry,
-        bool requiresAssetNumber,
         string? attributes)
     {
         var material = new Material
         {
             Id = id,
             FamilyId = familyId,
+            BaseUnitId = baseUnitId,
             NameAr = nameAr,
             NameEn = nameEn,
             Code = code,
             MaterialKind = materialKind,
             TrackingType = trackingType,
             HasExpiry = hasExpiry,
-            RequiresAssetNumber = requiresAssetNumber,
             Attributes = attributes,
-            Status = MaterialStatus.Active
+            Status = MaterialStatus.Active,
+            CatalogVersion = 1
         };
 
         material.Raise(new MaterialCreatedDomainEvent(material.Id, material.FamilyId));
@@ -70,16 +72,22 @@ public sealed class Material : Entity, IAuditableEntity
         MaterialKind materialKind,
         TrackingType trackingType,
         bool hasExpiry,
-        bool requiresAssetNumber,
         string? attributes)
     {
+        bool classificationChanged = MaterialKind != materialKind || TrackingType != trackingType;
+
         NameAr = nameAr;
         NameEn = nameEn;
         MaterialKind = materialKind;
         TrackingType = trackingType;
         HasExpiry = hasExpiry;
-        RequiresAssetNumber = requiresAssetNumber;
         Attributes = attributes;
+
+        if (classificationChanged)
+        {
+            CatalogVersion++;
+        }
+
         Raise(new MaterialUpdatedDomainEvent(Id));
     }
 

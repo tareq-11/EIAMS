@@ -3,6 +3,9 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
+using Application.WarehouseDocuments;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
@@ -20,7 +23,9 @@ internal sealed class UpdateDocumentLineCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IOptions<AssetCreationOptions> assetCreationOptions)
+    IOptions<AssetCreationOptions> assetCreationOptions,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<UpdateDocumentLineCommand>
 {
     public async Task<Result> Handle(UpdateDocumentLineCommand command, CancellationToken cancellationToken)
@@ -92,6 +97,13 @@ internal sealed class UpdateDocumentLineCommandHandler(
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
 
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return capabilityResult;
+        }
+
         Result openingTypeResult = OpeningLineRules.Validate(
             document.DocumentType,
             document.Id,
@@ -106,7 +118,7 @@ internal sealed class UpdateDocumentLineCommandHandler(
             line.MaterialId,
             command.Quantity,
             command.UnitId,
-            catalog.Family.BaseUnitId,
+            catalog.BaseUnitId,
             catalog.Conversion);
 
         if (baseQuantityResult.IsFailure)
@@ -151,6 +163,15 @@ internal sealed class UpdateDocumentLineCommandHandler(
             return documentLimitResult;
         }
 
+        Result<DocumentLineProvenance> provenanceResult = catalog.CaptureProvenance();
+
+        if (provenanceResult.IsFailure)
+        {
+            return Result.Failure(provenanceResult.Error);
+        }
+
+        DocumentLineProvenance capturedProvenance = provenanceResult.Value;
+
         bool hasChanges = line.LineType != expectedLineType ||
             line.Quantity != command.Quantity ||
             line.UnitId != command.UnitId ||
@@ -158,12 +179,15 @@ internal sealed class UpdateDocumentLineCommandHandler(
             line.UnitPrice != command.UnitPrice ||
             line.BatchNumber != command.BatchNumber ||
             line.ExpiryDate != command.ExpiryDate ||
-            line.OpeningType != command.OpeningType;
+            line.OpeningType != command.OpeningType ||
+            line.Provenance != capturedProvenance;
 
         if (!hasChanges)
         {
             return Result.Success();
         }
+
+        decimal previousBaseQuantity = line.BaseQuantity;
 
         Result updateResult = line.Update(
             expectedLineType,
@@ -173,11 +197,22 @@ internal sealed class UpdateDocumentLineCommandHandler(
             command.UnitPrice,
             command.BatchNumber,
             command.ExpiryDate,
-            command.OpeningType);
+            command.OpeningType,
+            capturedProvenance);
 
         if (updateResult.IsFailure)
         {
             return updateResult;
+        }
+
+        if (line.BaseQuantity != previousBaseQuantity)
+        {
+            // Captured identities are addressed by unit index, so a changed unit count invalidates
+            // them. Dropping them keeps the draft honest: posting then numbers every unit itself.
+            List<DocumentLineAssetInput> staleIdentities = await context.DocumentLineAssetInputs
+                .Where(input => input.DocumentLineId == line.Id)
+                .ToListAsync(cancellationToken);
+            context.DocumentLineAssetInputs.RemoveRange(staleIdentities);
         }
 
         Result detailMutationResult = document.RegisterDetailMutation();

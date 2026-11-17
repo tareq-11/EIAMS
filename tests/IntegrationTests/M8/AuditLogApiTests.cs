@@ -8,6 +8,7 @@ using Domain.Permissions;
 using Domain.Roles;
 using Domain.UserRoleScopes;
 using Infrastructure.Database;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SharedKernel;
 
@@ -44,7 +45,12 @@ public sealed class AuditLogApiTests : BaseIntegrationTest
     public async Task ReadRoutes_Should_ReturnForbidden_WhenPermissionIsMissing()
     {
         // Arrange
-        (_, AccessTokens tokens) = await RegisterAndLoginAsync();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await context.UserRoleScopes.Where(item => item.UserId == userId).ExecuteDeleteAsync();
+        }
         Authenticate(tokens.AccessToken);
 
         // Act
@@ -167,10 +173,13 @@ public sealed class AuditLogApiTests : BaseIntegrationTest
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+
         var roleId = Guid.NewGuid();
 
-        context.Roles.Add(Role.Create(roleId, $"AuditViewer-{roleId:N}", null));
-        context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownPermissions.AuditLogsViewId));
+        await context.UserRoleScopes.Where(assignment => assignment.UserId == userId).ExecuteDeleteAsync();
+        context.Roles.Add(Role.Create(roleId, $"AuditViewer-{roleId:N}", "دور اختباري", null));
+        context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(roleId, ScopeType.Enterprise));
+        context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.AuditViewId));
         context.UserRoleScopes.Add(UserRoleScope.Create(
             Guid.NewGuid(), userId, roleId, ScopeType.Enterprise, null));
         await context.SaveChangesAsync();

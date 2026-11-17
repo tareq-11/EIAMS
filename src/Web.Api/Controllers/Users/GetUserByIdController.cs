@@ -1,3 +1,4 @@
+using Application.Abstractions.Authorization;
 using Application.Abstractions.Messaging;
 using Application.Users.GetById;
 using Microsoft.AspNetCore.Mvc;
@@ -7,12 +8,16 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.Users;
 
 [ApiController]
-[Route("users")]
+[Route("admin/users")]
 [Tags(Tags.Users)]
 public sealed class GetUserByIdController(IQueryHandler<GetUserByIdQuery, UserResponse> handler) : ControllerBase
 {
-    [HttpGet("{userId}")]
-    [HasPermission(Permissions.UsersAccess)]
+    [HttpGet("{userId:guid}")]
+    [HasPermission(PermissionCodes.Users.Access)]
+    [ProducesResponseType<ApiResponse<UserResponse>>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     public async Task<IResult> Handle(Guid userId, CancellationToken cancellationToken)
     {
         var query = new GetUserByIdQuery(userId);

@@ -26,6 +26,31 @@ public sealed class ReceivingAndOpeningRulesTests
     }
 
     [Fact]
+    public void ReceivingInfo_Should_StoreFreeTextSupplierNameAndKeepTheLegacyPartyLink()
+    {
+        var documentId = Guid.NewGuid();
+        Result<ReceivingInfo> created = ReceivingInfo.Create(
+            documentId,
+            "  شركة الأثاث للتوريدات  ",
+            null,
+            ReceivingType.Supplier);
+
+        created.IsSuccess.ShouldBeTrue();
+        created.Value.SupplierRef.ShouldBe("شركة الأثاث للتوريدات");
+        created.Value.SupplierPartyId.ShouldBeNull();
+
+        var legacyPartyId = Guid.NewGuid();
+        typeof(ReceivingInfo).GetProperty(nameof(ReceivingInfo.SupplierPartyId))!
+            .SetValue(created.Value, legacyPartyId);
+
+        Result updated = created.Value.Update("شركة الأثاث المحدثة", null, ReceivingType.Supplier);
+
+        updated.IsSuccess.ShouldBeTrue();
+        created.Value.SupplierRef.ShouldBe("شركة الأثاث المحدثة");
+        created.Value.SupplierPartyId.ShouldBe(legacyPartyId);
+    }
+
+    [Fact]
     public void ReceivingInfo_Should_RejectBlankSupplierReference()
     {
         Result<ReceivingInfo> result = ReceivingInfo.Create(
@@ -46,6 +71,16 @@ public sealed class ReceivingAndOpeningRulesTests
             "Supplier A",
             null,
             (ReceivingType)999);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(ReceivingInfoErrors.ReceivingTypeInvalid);
+    }
+
+    [Fact]
+    public void ReceivingInfo_Should_RejectLegacyTransferType()
+    {
+        Result<ReceivingInfo> result = ReceivingInfo.Create(
+            Guid.NewGuid(), "Supplier", null, (ReceivingType)1);
 
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(ReceivingInfoErrors.ReceivingTypeInvalid);

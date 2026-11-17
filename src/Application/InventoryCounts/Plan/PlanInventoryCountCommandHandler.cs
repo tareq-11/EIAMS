@@ -3,12 +3,12 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
-using Application.Abstractions.Warehouses;
 using Domain.Common;
 using Domain.InventoryCounts;
-using Domain.Materials;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Application.Warehouses;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryCounts.Plan;
@@ -17,10 +17,10 @@ internal sealed class PlanInventoryCountCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    ICapabilityCheckService capabilityCheckService,
     IApplicationTransaction transaction,
     IWarehouseOperationLock warehouseOperationLock,
-    IDateTimeProvider dateTimeProvider)
+    IDateTimeProvider dateTimeProvider,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<PlanInventoryCountCommand, Guid>
 {
     public Task<Result<Guid>> Handle(PlanInventoryCountCommand command, CancellationToken cancellationToken) =>
@@ -30,6 +30,12 @@ internal sealed class PlanInventoryCountCommandHandler(
         PlanInventoryCountCommand command,
         CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.InventoryCounts.Plan, cancellationToken))
+        {
+            return Result.Failure<Guid>(InventoryCountErrors.Forbidden);
+        }
+
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
             PermissionCodes.InventoryCounts.Plan,
@@ -51,61 +57,13 @@ internal sealed class PlanInventoryCountCommandHandler(
             return Result.Failure<Guid>(WarehouseErrors.NotFound(command.WarehouseId));
         }
 
-        if (warehouse.Status != Status.Active || !warehouse.CanHoldStock)
+        if (warehouse.Status != Status.Active ||
+            !migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             return Result.Failure<Guid>(WarehouseErrors.CannotHoldStock(command.WarehouseId));
         }
 
         await warehouseOperationLock.AcquireAsync([command.WarehouseId], cancellationToken);
-
-        Guid[] heldMaterialIds = (await context.InventoryBalances.AsNoTracking()
-                .Where(item => item.WarehouseId == command.WarehouseId && item.Quantity > 0)
-                .Select(item => item.MaterialId)
-                .ToListAsync(cancellationToken))
-            .Concat(await context.AssetCurrentStatuses.AsNoTracking()
-                .Where(item => item.WarehouseId == command.WarehouseId && item.CurrentStatus == AssetCurrentStatus.InStock)
-                .Select(item => item.MaterialId)
-                .ToListAsync(cancellationToken))
-            .Distinct()
-            .ToArray();
-
-        var materialQuery =
-            from material in context.Materials.AsNoTracking()
-            join family in context.MaterialFamilies.AsNoTracking() on material.FamilyId equals family.Id
-            join category in context.MaterialCategories.AsNoTracking() on family.CategoryId equals category.Id
-            select new
-            {
-                Material = material,
-                DomainId = category.MaterialDomainId
-            };
-
-        materialQuery = command.ScopeType switch
-        {
-            InventoryCountScopeType.MaterialDomain => materialQuery.Where(item =>
-                item.DomainId == command.MaterialDomainId && heldMaterialIds.Contains(item.Material.Id)),
-            InventoryCountScopeType.SelectedMaterials => materialQuery.Where(item =>
-                command.MaterialIds.Contains(item.Material.Id)),
-            _ => materialQuery.Where(item => heldMaterialIds.Contains(item.Material.Id))
-        };
-
-        var materials = await materialQuery.ToListAsync(cancellationToken);
-        if (command.ScopeType == InventoryCountScopeType.SelectedMaterials &&
-            materials.Count != command.MaterialIds.Distinct().Count())
-        {
-            return Result.Failure<Guid>(InventoryCountErrors.ScopeReferenceInvalid);
-        }
-
-        Guid[] domainIds = materials.Select(item => item.DomainId).Distinct().ToArray();
-        Result capability = await capabilityCheckService.EnsureAllowedBatchAsync(
-            command.WarehouseId,
-            domainIds,
-            OperationType.Count,
-            cancellationToken);
-
-        if (capability.IsFailure)
-        {
-            return Result.Failure<Guid>(capability.Error);
-        }
 
         var countId = Guid.NewGuid();
         Result<InventoryCount> countResult = InventoryCount.Plan(
@@ -116,58 +74,43 @@ internal sealed class PlanInventoryCountCommandHandler(
             command.ScopeType,
             command.MaterialDomainId,
             command.FreezePolicy,
-            dateTimeProvider.UtcNow);
+            dateTimeProvider.UtcNow,
+            command.FreezePolicyReason);
 
         if (countResult.IsFailure)
         {
             return Result.Failure<Guid>(countResult.Error);
         }
 
-        Guid[] materialIds = materials.Select(item => item.Material.Id).ToArray();
-        Dictionary<Guid, decimal> balances = await context.InventoryBalances
-            .AsNoTracking()
-            .Where(item => item.WarehouseId == command.WarehouseId && materialIds.Contains(item.MaterialId))
-            .ToDictionaryAsync(item => item.MaterialId, item => item.Quantity, cancellationToken);
-
-        var assetRows = await context.AssetCurrentStatuses
-            .AsNoTracking()
-            .Where(item => item.WarehouseId == command.WarehouseId &&
-                materialIds.Contains(item.MaterialId) &&
-                item.CurrentStatus == AssetCurrentStatus.InStock)
-            .Select(item => new { item.AssetId, item.MaterialId })
-            .ToListAsync(cancellationToken);
-
-        var lines = new List<InventoryCountLine>();
-        foreach (var item in materials)
+        // The scope references must exist before the count is written: an unknown material or
+        // domain id would otherwise surface as a foreign-key violation (a 500) at SaveChanges
+        // instead of the designed 400.
+        if (command.ScopeType == InventoryCountScopeType.SelectedMaterials)
         {
-            if (item.Material.IsAssetTracked)
+            int knownMaterials = await context.Materials
+                .AsNoTracking()
+                .CountAsync(item => command.MaterialIds.Contains(item.Id), cancellationToken);
+            if (knownMaterials != command.MaterialIds.Distinct().Count())
             {
-                foreach (var asset in assetRows.Where(asset => asset.MaterialId == item.Material.Id))
-                {
-                    Result<InventoryCountLine> lineResult = InventoryCountLine.Create(
-                        Guid.NewGuid(), countId, item.Material.Id, asset.AssetId, 1m);
-                    lines.Add(lineResult.Value);
-                }
-            }
-            else
-            {
-                balances.TryGetValue(item.Material.Id, out decimal quantity);
-                Result<InventoryCountLine> lineResult = InventoryCountLine.Create(
-                    Guid.NewGuid(), countId, item.Material.Id, null, quantity);
-                lines.Add(lineResult.Value);
+                return Result.Failure<Guid>(InventoryCountErrors.ScopeReferenceInvalid);
             }
         }
-
-        if (lines.Count == 0)
+        else if (command.ScopeType == InventoryCountScopeType.MaterialDomain
+            && command.MaterialDomainId is { } materialDomainId)
         {
-            return Result.Failure<Guid>(InventoryCountErrors.SnapshotEmpty(countId));
+            bool domainExists = await context.MaterialDomains
+                .AsNoTracking()
+                .AnyAsync(item => item.Id == materialDomainId, cancellationToken);
+            if (!domainExists)
+            {
+                return Result.Failure<Guid>(InventoryCountErrors.ScopeReferenceInvalid);
+            }
         }
 
         context.InventoryCounts.Add(countResult.Value);
-        context.InventoryCountLines.AddRange(lines);
         if (command.ScopeType == InventoryCountScopeType.SelectedMaterials)
         {
-            context.InventoryCountScopeMaterials.AddRange(materialIds.Select(materialId =>
+            context.InventoryCountScopeMaterials.AddRange(command.MaterialIds.Select(materialId =>
                 InventoryCountScopeMaterial.Create(Guid.NewGuid(), countId, materialId)));
         }
         await context.SaveChangesAsync(cancellationToken);

@@ -10,7 +10,7 @@ using Web.Api.Infrastructure;
 namespace Web.Api.Controllers.MaterialCategories;
 
 [ApiController]
-[Route("material-categories")]
+[Route("catalog/categories")]
 [Tags(Tags.MaterialCategories)]
 public sealed class GetMaterialCategoriesController(
     IQueryHandler<GetMaterialCategoriesQuery, PagedResult<MaterialCategoryResponse>> handler) : ControllerBase
@@ -20,10 +20,10 @@ public sealed class GetMaterialCategoriesController(
     [ProducesResponseType<ApiResponse<IReadOnlyList<MaterialCategoryResponse>>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
     public async Task<IResult> Handle(
-        Guid? materialDomainId,
-        Guid? parentCategoryId,
+        [FromQuery] Guid? materialDomainId,
+        [FromQuery] Guid? parentCategoryId,
         bool rootOnly,
-        Status? status,
+        [FromQuery] Status? status,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {

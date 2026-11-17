@@ -17,6 +17,12 @@ internal sealed class RejectDocumentCommandHandler(
 {
     public async Task<Result> Handle(RejectDocumentCommand command, CancellationToken cancellationToken)
     {
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.Reject, cancellationToken))
+        {
+            return Result.Failure(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments
             .SingleOrDefaultAsync(d => d.Id == command.DocumentId, cancellationToken);
 
@@ -25,14 +31,8 @@ internal sealed class RejectDocumentCommandHandler(
             return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.Review,
-            ScopeType.Warehouse,
-            document.WarehouseId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
@@ -45,7 +45,7 @@ internal sealed class RejectDocumentCommandHandler(
                 document.RowVersion));
         }
 
-        Result rejectResult = document.Reject();
+        Result rejectResult = document.Reject(command.Reason);
 
         if (rejectResult.IsFailure)
         {

@@ -20,40 +20,29 @@ internal sealed class GetWarehouseDocumentsQueryHandler(
         GetWarehouseDocumentsQuery query,
         CancellationToken cancellationToken)
     {
-        ScopeType requiredScopeType;
-        Guid? requiredScopeId;
-
-        if (query.WarehouseId is not null)
-        {
-            requiredScopeType = ScopeType.Warehouse;
-            requiredScopeId = query.WarehouseId;
-        }
-        else if (query.SiteId is not null)
-        {
-            requiredScopeType = ScopeType.Site;
-            requiredScopeId = query.SiteId;
-        }
-        else
-        {
-            requiredScopeType = ScopeType.Enterprise;
-            requiredScopeId = null;
-        }
-
-        bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId,
-            PermissionCodes.WarehouseDocuments.View,
-            requiredScopeType,
-            requiredScopeId,
-            cancellationToken);
-
-        if (!authorized)
+        if (!await scopeAuthorizationService.HasPermissionAsync(
+                userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
         {
             return Result.Failure<PagedResult<WarehouseDocumentResponse>>(WarehouseDocumentErrors.Forbidden);
         }
 
+        // The scope the user holds must narrow the result, never be inferred from the query. A
+        // Warehouse-scoped keeper sending no filter previously landed in the Enterprise branch and
+        // received 403, which made the whole document surface unreachable to the only role that
+        // prepares documents.
+        WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(
+            userContext.UserId,
+            PermissionCodes.WarehouseDocuments.View,
+            cancellationToken);
+
+        Guid[] allowedWarehouseIds = access.WarehouseIds.ToArray();
+
+        // An explicitly requested warehouse is honoured only when it is inside the effective scope,
+        // so a keeper cannot widen the read by naming another warehouse.
         PagedResult<WarehouseDocumentResponse> documents = await (
                 from document in context.WarehouseDocuments
                 join warehouse in context.Warehouses on document.WarehouseId equals warehouse.Id
+                where access.HasEnterpriseAccess || allowedWarehouseIds.Contains(document.WarehouseId)
                 where query.WarehouseId == null || document.WarehouseId == query.WarehouseId
                 where query.SiteId == null || warehouse.SiteId == query.SiteId
                 where query.DocumentType == null || document.DocumentType == query.DocumentType
@@ -64,7 +53,7 @@ internal sealed class GetWarehouseDocumentsQueryHandler(
                       document.PaperDocumentNumber != null &&
                       document.PaperDocumentNumber.Contains(query.PaperDocumentNumber)
                 where query.FromDateUtc == null || document.CreatedAtUtc >= query.FromDateUtc
-                where query.ToDateUtc == null || document.CreatedAtUtc <= query.ToDateUtc
+                where query.ToDateUtc == null || document.CreatedAtUtc < query.ToDateUtc
                 select new WarehouseDocumentResponse
                 {
                     Id = document.Id,

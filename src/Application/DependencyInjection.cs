@@ -11,8 +11,16 @@ namespace Application;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddApplication(this IServiceCollection services)
+    public static IServiceCollection AddApplication(
+        this IServiceCollection services,
+        Action<PerformanceMonitoringOptions>? configurePerformance = null)
     {
+        services.AddOptions<PerformanceMonitoringOptions>()
+            .Configure(options => configurePerformance?.Invoke(options))
+            .Validate(options => options.SlowHandlerThresholdMilliseconds > 0,
+                "PerformanceMonitoring:SlowHandlerThresholdMilliseconds must be greater than zero.")
+            .ValidateOnStart();
+
         services.Scan(scan => scan.FromAssembliesOf(typeof(DependencyInjection))
             .AddClasses(classes => classes.AssignableTo(typeof(IQueryHandler<,>)), publicOnly: false)
                 .AsImplementedInterfaces()
@@ -31,6 +39,7 @@ public static class DependencyInjection
 
         services.Decorate(typeof(ICommandHandler<,>), typeof(ValidationDecorator.CommandHandler<,>));
         services.Decorate(typeof(ICommandHandler<>), typeof(ValidationDecorator.CommandBaseHandler<>));
+        services.Decorate(typeof(IQueryHandler<,>), typeof(ValidationDecorator.QueryHandler<,>));
 
         services.Decorate(typeof(IQueryHandler<,>), typeof(PerformanceDecorator.QueryHandler<,>));
         services.Decorate(typeof(ICommandHandler<,>), typeof(PerformanceDecorator.CommandHandler<,>));

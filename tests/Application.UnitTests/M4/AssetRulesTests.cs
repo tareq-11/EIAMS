@@ -12,17 +12,17 @@ public sealed class AssetRulesTests
     [Fact]
     public void IsAssetTracked_Should_BeTrue_WhenMaterialKindIsAsset()
     {
-        Material material = CreateMaterial(MaterialKind.Asset, requiresAssetNumber: false);
+        Material material = CreateMaterial(MaterialKind.Asset);
 
         material.IsAssetTracked.ShouldBeTrue();
     }
 
     [Fact]
-    public void IsAssetTracked_Should_BeTrue_WhenAssetNumberIsRequired()
+    public void IsAssetTracked_Should_BeFalse_WhenMaterialKindIsDurable()
     {
-        Material material = CreateMaterial(MaterialKind.Durable, requiresAssetNumber: true);
+        Material material = CreateMaterial(MaterialKind.Durable);
 
-        material.IsAssetTracked.ShouldBeTrue();
+        material.IsAssetTracked.ShouldBeFalse();
     }
 
     [Fact]
@@ -123,16 +123,82 @@ public sealed class AssetRulesTests
         result.Error.ShouldBe(AssetErrors.WarrantyBeforeAcquisition);
     }
 
-    private static Material CreateMaterial(MaterialKind materialKind, bool requiresAssetNumber) =>
+    [Fact]
+    public void MoveToWarehouse_Should_RelocateRowAndPreserveIdentity_WhenDestinationDiffers()
+    {
+        var assetId = Guid.NewGuid();
+        var receiptLineId = Guid.NewGuid();
+        var sourceWarehouseId = Guid.NewGuid();
+        Asset asset = Asset.CreateReceived(
+            assetId,
+            Guid.NewGuid(),
+            sourceWarehouseId,
+            receiptLineId,
+            "AST-MOVE-1",
+            new DateOnly(2026, 1, 1),
+            serialNumber: "SN-MOVE-1").Value;
+        var destinationWarehouseId = Guid.NewGuid();
+
+        Result result = asset.MoveToWarehouse(destinationWarehouseId);
+
+        result.IsSuccess.ShouldBeTrue();
+        asset.Id.ShouldBe(assetId);
+        asset.WarehouseId.ShouldBe(destinationWarehouseId);
+        asset.RowVersion.ShouldBe(2);
+        asset.AssetNumber.ShouldBe("AST-MOVE-1");
+        asset.SerialNumber.ShouldBe("SN-MOVE-1");
+        asset.ReceiptLineId.ShouldBe(receiptLineId);
+    }
+
+    [Fact]
+    public void MoveToWarehouse_Should_RejectEmptyDestination_AndLeaveAssetUntouched()
+    {
+        Asset asset = Asset.CreateReceived(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            "AST-MOVE-2",
+            new DateOnly(2026, 1, 1)).Value;
+        Guid originalWarehouseId = asset.WarehouseId!.Value;
+
+        Result result = asset.MoveToWarehouse(Guid.Empty);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(AssetErrors.WarehouseIdRequired);
+        asset.WarehouseId.ShouldBe(originalWarehouseId);
+        asset.RowVersion.ShouldBe(1);
+    }
+
+    [Fact]
+    public void MoveToWarehouse_Should_BeNoOp_WhenAlreadyInDestination()
+    {
+        var warehouseId = Guid.NewGuid();
+        Asset asset = Asset.CreateReceived(
+            Guid.NewGuid(),
+            Guid.NewGuid(),
+            warehouseId,
+            Guid.NewGuid(),
+            "AST-MOVE-3",
+            new DateOnly(2026, 1, 1)).Value;
+
+        Result result = asset.MoveToWarehouse(warehouseId);
+
+        result.IsSuccess.ShouldBeTrue();
+        asset.WarehouseId.ShouldBe(warehouseId);
+        asset.RowVersion.ShouldBe(1);
+    }
+
+    private static Material CreateMaterial(MaterialKind materialKind) =>
         Material.Create(
+            Guid.NewGuid(),
             Guid.NewGuid(),
             Guid.NewGuid(),
             "مادة",
             "Material",
             $"MAT-{Guid.NewGuid():N}",
             materialKind,
-            TrackingType.Quantity,
+            materialKind == MaterialKind.Asset ? TrackingType.Serial : TrackingType.Quantity,
             hasExpiry: false,
-            requiresAssetNumber,
             attributes: null);
 }

@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Storage;
+using Application.DocumentAttachments.GetList;
 using Domain.Common;
 using Domain.DocumentAttachments;
 using Domain.WarehouseDocuments;
@@ -16,21 +17,25 @@ internal sealed class UploadDocumentAttachmentCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
+    IAttachmentMalwareScanner malwareScanner,
     IFileStorage fileStorage,
     IAttachmentFileCleanup fileCleanup,
     IDatabaseExceptionClassifier databaseExceptionClassifier,
     IDateTimeProvider dateTimeProvider,
-    IOptions<AttachmentStorageOptions> storageOptions)
-    : ICommandHandler<UploadDocumentAttachmentCommand, Guid>
+    IOptions<AttachmentStorageOptions> storageOptions,
+    IOptions<AttachmentMalwareScanOptions> malwareScanOptions)
+    : ICommandHandler<UploadDocumentAttachmentCommand, AttachmentMutationResponse>
 {
-    public async Task<Result<Guid>> Handle(UploadDocumentAttachmentCommand command, CancellationToken cancellationToken)
+    public async Task<Result<AttachmentMutationResponse>> Handle(
+        UploadDocumentAttachmentCommand command,
+        CancellationToken cancellationToken)
     {
         WarehouseDocument? document = await context.WarehouseDocuments
             .SingleOrDefaultAsync(d => d.Id == command.DocumentId, cancellationToken);
 
         if (document is null)
         {
-            return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.DocumentId));
+            return Result.Failure<AttachmentMutationResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
@@ -42,12 +47,12 @@ internal sealed class UploadDocumentAttachmentCommandHandler(
 
         if (!authorized)
         {
-            return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.DocumentId));
+            return Result.Failure<AttachmentMutationResponse>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
         if (document.RowVersion != command.ExpectedRowVersion)
         {
-            return Result.Failure<Guid>(WarehouseDocumentErrors.RowVersionMismatch(
+            return Result.Failure<AttachmentMutationResponse>(WarehouseDocumentErrors.RowVersionMismatch(
                 command.DocumentId,
                 command.ExpectedRowVersion,
                 document.RowVersion));
@@ -55,43 +60,61 @@ internal sealed class UploadDocumentAttachmentCommandHandler(
 
         if (document.DocumentStatus != DocumentStatus.Draft)
         {
-            return Result.Failure<Guid>(DocumentAttachmentErrors.NotEditable);
+            return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.NotEditable);
         }
 
         AttachmentStorageOptions options = storageOptions.Value;
 
         if (command.ContentLength <= 0)
         {
-            return Result.Failure<Guid>(DocumentAttachmentErrors.FileEmpty);
+            return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.FileEmpty);
         }
 
         if (command.ContentLength > options.MaxFileSizeInBytes)
         {
-            return Result.Failure<Guid>(DocumentAttachmentErrors.FileTooLarge(options.MaxFileSizeInBytes));
+            return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.FileTooLarge(options.MaxFileSizeInBytes));
         }
 
         if (!options.IsMimeTypeAllowed(command.MimeType))
         {
-            return Result.Failure<Guid>(DocumentAttachmentErrors.MimeTypeNotAllowed(command.MimeType));
+            return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.MimeTypeNotAllowed(command.MimeType));
         }
 
-        if (command.AttachmentType == AttachmentType.SignedOriginal)
+        if (!await FileSignatureValidator.MatchesMimeTypeAsync(
+                command.Content,
+                command.MimeType,
+                cancellationToken))
         {
-            bool alreadyHasSignedOriginal = await context.DocumentAttachments.AnyAsync(
-                a => a.DocumentId == command.DocumentId && a.AttachmentType == AttachmentType.SignedOriginal,
-                cancellationToken);
+            return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.FileSignatureMismatch);
+        }
 
-            if (alreadyHasSignedOriginal)
+        if (malwareScanOptions.Value.Policy == AttachmentMalwareScanPolicy.Required)
+        {
+            AttachmentMalwareScanVerdict verdict = await malwareScanner.ScanAsync(command.Content, cancellationToken);
+            if (verdict == AttachmentMalwareScanVerdict.Infected)
             {
-                return Result.Failure<Guid>(DocumentAttachmentErrors.SignedOriginalAlreadyExists(command.DocumentId));
+                return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.MalwareScanRejected);
+            }
+
+            if (verdict != AttachmentMalwareScanVerdict.Clean)
+            {
+                return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.MalwareScannerUnavailable);
             }
         }
+
+        DocumentAttachment? activeSignedOriginal = command.AttachmentType == AttachmentType.SignedOriginal
+            ? await context.DocumentAttachments.SingleOrDefaultAsync(
+                a => a.DocumentId == command.DocumentId &&
+                     a.AttachmentType == AttachmentType.SignedOriginal &&
+                     a.IsActive,
+                cancellationToken)
+            : null;
 
         Result<StoredFile> storageResult = await fileStorage.SaveAsync(command.Content, cancellationToken);
 
         if (storageResult.IsFailure)
         {
-            return Result.Failure<Guid>(storageResult.Error);
+            return Result.Failure<AttachmentMutationResponse>(storageResult.Error);
         }
 
         StoredFile storedFile = storageResult.Value;
@@ -107,18 +130,41 @@ internal sealed class UploadDocumentAttachmentCommandHandler(
             storedFile.FileSize,
             storedFile.Checksum,
             userContext.UserId,
-            nowUtc);
+            nowUtc,
+            activeSignedOriginal?.Id,
+            malwareScanOptions.Value.Policy == AttachmentMalwareScanPolicy.Required);
 
         context.DocumentAttachments.Add(attachment);
 
-        Result detailMutationResult = command.AttachmentType == AttachmentType.SignedOriginal
-            ? document.SetSignedCopy(attachment.Id)
-            : document.RegisterDetailMutation();
+        Result detailMutationResult;
+
+        if (command.AttachmentType == AttachmentType.SignedOriginal)
+        {
+            if (activeSignedOriginal is not null)
+            {
+                Result archiveResult = activeSignedOriginal.ArchiveAsReplacedBy(
+                    attachment.Id,
+                    userContext.UserId,
+                    nowUtc);
+
+                if (archiveResult.IsFailure)
+                {
+                    await fileCleanup.DeleteOrEnqueueAsync(storedFile.StorageKey, CancellationToken.None);
+                    return Result.Failure<AttachmentMutationResponse>(archiveResult.Error);
+                }
+            }
+
+            detailMutationResult = document.SetSignedCopy(attachment.Id);
+        }
+        else
+        {
+            detailMutationResult = document.RegisterDetailMutation();
+        }
 
         if (detailMutationResult.IsFailure)
         {
             await fileCleanup.DeleteOrEnqueueAsync(storedFile.StorageKey, CancellationToken.None);
-            return Result.Failure<Guid>(detailMutationResult.Error);
+            return Result.Failure<AttachmentMutationResponse>(detailMutationResult.Error);
         }
 
         try
@@ -135,7 +181,7 @@ internal sealed class UploadDocumentAttachmentCommandHandler(
                 .Select(d => (int?)d.RowVersion)
                 .SingleOrDefaultAsync(cancellationToken);
 
-            return Result.Failure<Guid>(WarehouseDocumentErrors.RowVersionMismatch(
+            return Result.Failure<AttachmentMutationResponse>(WarehouseDocumentErrors.RowVersionMismatch(
                 command.DocumentId,
                 command.ExpectedRowVersion,
                 currentRowVersion));
@@ -151,27 +197,49 @@ internal sealed class UploadDocumentAttachmentCommandHandler(
                     exception,
                     "ux_document_attachments_signed_original"))
             {
-                return Result.Failure<Guid>(DocumentAttachmentErrors.SignedOriginalAlreadyExists(command.DocumentId));
+                return Result.Failure<AttachmentMutationResponse>(DocumentAttachmentErrors.SignedOriginalAlreadyExists(command.DocumentId));
             }
 
             throw;
         }
 
-        return attachment.Id;
+        var attachmentResponse = new DocumentAttachmentResponse(
+            attachment.Id,
+            attachment.AttachmentType.ToString(),
+            attachment.OriginalFilename,
+            attachment.MimeType,
+            attachment.FileSize,
+            attachment.Checksum,
+            attachment.UploadedBy,
+            attachment.UploadedAtUtc,
+            attachment.IsActive,
+            attachment.ArchivedAtUtc,
+            attachment.ArchivedBy,
+            attachment.ReplacesAttachmentId,
+            ReplacedByAttachmentId: null);
+
+        return new AttachmentMutationResponse(
+            attachment.Id,
+            Removed: false,
+            document.RowVersion,
+            malwareScanOptions.Value.Policy.ToString(),
+            attachment.MalwareScanClean,
+            attachmentResponse);
     }
 
     private static string SanitizeFilename(string filename)
     {
-        string name = Path.GetFileName(filename);
+        string name = Path.GetFileName(filename.Replace('\\', '/'));
         char[] invalidChars = Path.GetInvalidFileNameChars();
         Span<char> buffer = name.Length <= 300 ? stackalloc char[name.Length] : new char[300];
         int length = Math.Min(name.Length, buffer.Length);
 
         for (int i = 0; i < length; i++)
         {
-            buffer[i] = invalidChars.Contains(name[i]) ? '_' : name[i];
+            buffer[i] = invalidChars.Contains(name[i]) || char.IsControl(name[i]) ? '_' : name[i];
         }
 
-        return new string(buffer[..length]);
+        string sanitized = new(buffer[..length]);
+        return string.IsNullOrWhiteSpace(sanitized) ? "attachment" : sanitized;
     }
 }

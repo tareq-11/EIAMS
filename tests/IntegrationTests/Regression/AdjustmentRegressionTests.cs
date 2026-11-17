@@ -50,14 +50,15 @@ public sealed class AdjustmentRegressionTests : BaseIntegrationTest
             [(seed.NormalMaterialId, DocumentLineType.Normal, 3m)],
             (document, context) =>
             {
-                InventoryAdjustment adj = InventoryAdjustment.Create(document.Id, null, AdjustmentKind.Quantity, "Found extra stock").Value;
+                InventoryAdjustment adj = InventoryAdjustment.Create(document.Id, null, AdjustmentKind.DirectCorrection, "Found extra stock").Value;
                 context.InventoryAdjustments.Add(adj);
 
                 // Line ID must match DocumentLine ID
                 DocumentLine docLine = context.DocumentLines.Local.Single(l => l.DocumentId == document.Id);
                 AdjustmentLine adjLine = AdjustmentLine.Create(docLine.Id, document.Id, 3m, "Found extra stock").Value;
                 context.AdjustmentLines.Add(adjLine);
-            });
+            },
+            skipSubmit: true);
 
         // 3. Post Adjustment
         await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())

@@ -86,6 +86,14 @@ internal sealed class RemoveDocumentLineCommandHandler(
         line.MarkAsRemoved();
         context.DocumentLines.Remove(line);
 
+        // Captured per-unit identities are draft scratch data owned solely by this line (they are
+        // not an Asset and nothing else references them), so they go with it rather than blocking
+        // the edit the way an asset selection - which points at a real asset - does.
+        List<DocumentLineAssetInput> capturedIdentities = await context.DocumentLineAssetInputs
+            .Where(input => input.DocumentLineId == line.Id)
+            .ToListAsync(cancellationToken);
+        context.DocumentLineAssetInputs.RemoveRange(capturedIdentities);
+
         Result detailMutationResult = document.RegisterDetailMutation();
 
         if (detailMutationResult.IsFailure)

@@ -2,12 +2,16 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Warehouses;
+using Application.WarehouseDocuments;
+using Application.Warehouses;
 using Application.DocumentLines;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryAdjustments.AddLine;
@@ -15,16 +19,29 @@ namespace Application.InventoryAdjustments.AddLine;
 internal sealed class AddAdjustmentLineCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
     : ICommandHandler<AddAdjustmentLineCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(AddAdjustmentLineCommand command, CancellationToken cancellationToken)
     {
+        if (!await AdjustmentWriteAuthorization.HasEditAndPostPermissionsAsync(
+                scopeAuthorizationService, userContext.UserId, cancellationToken))
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.Forbidden);
+        }
+
         WarehouseDocument? document = await context.WarehouseDocuments.SingleOrDefaultAsync(
             item => item.Id == command.DocumentId, cancellationToken);
-        if (document is null || !await scopeAuthorizationService.HasPermissionInScopeAsync(
-            userContext.UserId, PermissionCodes.WarehouseDocuments.Edit,
-            ScopeType.Warehouse, document.WarehouseId, cancellationToken))
+        if (document is null)
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.DocumentId));
+        }
+
+        // Same manager-only gate as the create/update-draft paths (D-ADJ-01).
+        if (!await scopeAuthorizationService.CanAccessWarehouseAsync(
+                userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
@@ -52,6 +69,12 @@ internal sealed class AddAdjustmentLineCommandHandler(
         }
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return Result.Failure<Guid>(capabilityResult.Error);
+        }
         if (catalog.Material.IsAssetTracked)
         {
             return Result.Failure<Guid>(AdjustmentLineErrors.AssetQuantityAdjustmentNotSupported);
@@ -59,7 +82,7 @@ internal sealed class AddAdjustmentLineCommandHandler(
 
         Result<decimal> baseQuantity = BaseQuantityCalculator.Calculate(
             command.MaterialId, Math.Abs(command.Difference), command.UnitId,
-            catalog.Family.BaseUnitId, catalog.Conversion);
+            catalog.BaseUnitId, catalog.Conversion);
         if (baseQuantity.IsFailure)
         {
             return Result.Failure<Guid>(baseQuantity.Error);
@@ -67,10 +90,16 @@ internal sealed class AddAdjustmentLineCommandHandler(
 
         decimal signedBaseDifference = Math.Sign(command.Difference) * baseQuantity.Value;
         var lineId = Guid.NewGuid();
+        Result<DocumentLineProvenance> provenance = catalog.CaptureProvenance();
+        if (provenance.IsFailure)
+        {
+            return Result.Failure<Guid>(provenance.Error);
+        }
+
         Result<DocumentLine> line = DocumentLine.Create(
             lineId, document.Id, command.MaterialId, DocumentLineType.Normal,
             Math.Abs(command.Difference), command.UnitId, baseQuantity.Value,
-            null, null, null);
+            null, null, null, provenance: provenance.Value);
         Result<AdjustmentLine> adjustmentLine = AdjustmentLine.Create(
             lineId, document.Id, signedBaseDifference, command.Reason);
         if (line.IsFailure || adjustmentLine.IsFailure)

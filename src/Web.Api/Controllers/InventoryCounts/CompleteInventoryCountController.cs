@@ -17,7 +17,8 @@ public sealed class CompleteInventoryCountController(
     public sealed record RequestBody([property: JsonRequired] int ExpectedRowVersion);
 
     [HttpPost]
-    [HasPermission(PermissionCodes.InventoryCounts.Review)]
+    [ProducesResponseType<ApiResponse<EmptyResponse>>(StatusCodes.Status200OK)]
+    [HasPermission(PermissionCodes.InventoryCounts.Complete)]
     public async Task<IResult> Handle(Guid countId, RequestBody request, CancellationToken cancellationToken)
     {
         Result result = await handler.Handle(new ChangeInventoryCountStatusCommand(
