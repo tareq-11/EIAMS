@@ -6,10 +6,37 @@ services:
       context: .
       dockerfile: src/Web.Api/Dockerfile
     ports:
-      - 5000:8080
-      - 5001:8081
+      # The API binds to loopback like the database and Seq services; a real
+      # deployment terminates TLS in front of it.
+      - "${API_BIND_ADDRESS:-127.0.0.1}:5000:8080"
+      - "${API_BIND_ADDRESS:-127.0.0.1}:5001:8081"
     environment:
       - ConnectionStrings__Database=Host=postgres;Port=5432;Database=${POSTGRES_DB:-clean-architecture-template};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env};Include Error Detail=false
+      # Development is the default because the refresh cookie is marked Secure in
+      # Production (Web.Api/Infrastructure/AuthCookies.cs). A Production default
+      # over this plain-HTTP local stack would make browsers drop the refresh
+      # cookie. A real deployment must set Production, terminate TLS and set an
+      # explicit AllowedHosts.
+      - ASPNETCORE_ENVIRONMENT=${ASPNETCORE_ENVIRONMENT:-Development}
+      # An explicit host name (never a wildcard) so the production host guard passes
+      # even when ASPNETCORE_ENVIRONMENT is overridden to Production.
+      - AllowedHosts=${ALLOWED_HOSTS:-localhost}
+      - Jwt__Secret=${JWT_SECRET:?Set JWT_SECRET in .env}
+      - Jwt__Issuer=${JWT_ISSUER:-CleanArchitecture.Api}
+      - Jwt__Audience=${JWT_AUDIENCE:-CleanArchitecture.Client}
+      - Jwt__ExpirationInMinutes=${JWT_EXPIRATION_IN_MINUTES:-60}
+      # The local stack is plain HTTP, so HTTPS metadata enforcement stays off.
+      - Jwt__RequireHttpsMetadata=${JWT_REQUIRE_HTTPS_METADATA:-false}
+      # A fresh Compose database has no schema; the Development environment applies it.
+      - DatabaseMigrations__ApplyOnStartup=${DATABASE_MIGRATIONS_APPLY_ON_STARTUP:-true}
+      - BootstrapAdministrator__Enabled=${BOOTSTRAP_ADMIN_ENABLED:-true}
+      - BootstrapAdministrator__Email=${BOOTSTRAP_ADMIN_EMAIL:-admin@example.invalid}
+      - BootstrapAdministrator__Username=${BOOTSTRAP_ADMIN_USERNAME:-admin}
+      - BootstrapAdministrator__FirstName=${BOOTSTRAP_ADMIN_FIRST_NAME:-Local}
+      - BootstrapAdministrator__LastName=${BOOTSTRAP_ADMIN_LAST_NAME:-Administrator}
+      - BootstrapAdministrator__Password=${BOOTSTRAP_ADMIN_PASSWORD:?Set BOOTSTRAP_ADMIN_PASSWORD in .env}
+      # Cors__AllowedOrigins and Authentication__RefreshTokenTransport__AllowedCookieOrigins
+      # must stay unset: the application refuses to start when either one is non-empty.
 
   postgres:
     image: postgres:17
