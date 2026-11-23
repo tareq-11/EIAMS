@@ -2,8 +2,10 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Domain.AuditLogs;
 using Domain.Common;
 using Domain.Employees;
+using Domain.OrganizationalUnits;
 using Domain.Users;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -26,23 +28,34 @@ internal sealed class LinkUserToEmployeeCommandHandler(
             return Result.Failure(UserErrors.NotFound(command.UserId));
         }
 
-        Guid? siteId = await (
-                from employee in context.Employees
-                where employee.Id == command.EmployeeId
-                join orgUnit in context.OrganizationalUnits on employee.OrgUnitId equals orgUnit.Id
-                select (Guid?)orgUnit.SiteId)
-            .SingleOrDefaultAsync(cancellationToken);
+        // LDR-04 (application guard): the domain also rejects a second link, but reporting it
+        // here keeps the HTTP surface a normal conflict instead of an unhandled exception.
+        if (user.EmployeeId.HasValue)
+        {
+            return Result.Failure(UserErrors.AlreadyLinkedToEmployee);
+        }
 
-        if (siteId is null)
+        Employee? employee = await context.Employees
+            .SingleOrDefaultAsync(candidate => candidate.Id == command.EmployeeId, cancellationToken);
+
+        if (employee is null)
         {
             return Result.Failure(EmployeeErrors.NotFound(command.EmployeeId));
+        }
+
+        OrganizationalUnit? orgUnit = await context.OrganizationalUnits
+            .SingleOrDefaultAsync(unit => unit.Id == employee.OrgUnitId, cancellationToken);
+
+        if (orgUnit is null)
+        {
+            return Result.Failure(EmployeeErrors.OrganizationalUnitNotFound(employee.OrgUnitId));
         }
 
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
             PermissionCodes.Employees.Manage,
             ScopeType.Site,
-            siteId.Value,
+            orgUnit.SiteId,
             cancellationToken);
 
         if (!authorized)
@@ -59,7 +72,56 @@ internal sealed class LinkUserToEmployeeCommandHandler(
             return Result.Failure(UserErrors.EmployeeAlreadyLinked);
         }
 
+        // Permanent re-link ban. The unlink handler writes one append-only AuditLog row whose
+        // subject is (Employee, EmployeeId, Unlink); the audit table is immutable, so this
+        // structured query is a reliable tombstone without a second table or a new migration.
+        bool permanentlyUnlinked = await context.AuditLogs.AnyAsync(
+            audit => audit.Action == AuditActions.Unlink &&
+                     audit.EntityType == "Employee" &&
+                     audit.EntityId == command.EmployeeId,
+            cancellationToken);
+
+        if (permanentlyUnlinked)
+        {
+            return Result.Failure(UserErrors.EmployeeRelinkForbidden);
+        }
+
+        // Two-way synchronisation at link time (decision E7/G1): whoever already carries an
+        // e-mail wins, and the other side adopts it in the SAME SaveChanges as the link.
+        string? employeeEmail = EmployeeContactRules.NormalizeEmail(employee.Email);
+        if (employeeEmail is not null)
+        {
+            bool userEmailInUse = await context.Users.AnyAsync(
+                candidate => candidate.Id != user.Id && candidate.Email == employeeEmail,
+                cancellationToken);
+
+            if (userEmailInUse)
+            {
+                return Result.Failure(UserErrors.EmailNotUnique);
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            bool employeeEmailInUse = await context.Employees.AnyAsync(
+                candidate => candidate.Id != employee.Id && candidate.Email == user.Email,
+                cancellationToken);
+
+            if (employeeEmailInUse)
+            {
+                return Result.Failure(EmployeeErrors.EmailNotUnique);
+            }
+        }
+
         user.LinkToEmployee(command.EmployeeId);
+
+        if (employeeEmail is not null)
+        {
+            user.SyncEmailFromEmployee(employeeEmail);
+        }
+        else if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            employee.SyncEmailFromUser(user.Email);
+        }
 
         await context.SaveChangesAsync(cancellationToken);
 

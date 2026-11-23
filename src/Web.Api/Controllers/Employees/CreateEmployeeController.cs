@@ -12,7 +12,13 @@ namespace Web.Api.Controllers.Employees;
 [Tags(Tags.Employees)]
 public sealed class CreateEmployeeController(ICommandHandler<CreateEmployeeCommand, Guid> handler) : ControllerBase
 {
-    public sealed record RequestBody([property: JsonRequired] Guid OrgUnitId, string FullName, string EmployeeNumber, string? JobTitle);
+    public sealed record RequestBody(
+        [property: JsonRequired] Guid OrgUnitId,
+        string FullName,
+        string EmployeeNumber,
+        string? JobTitle,
+        string? Email,
+        string Phone);
 
     [HttpPost]
     [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status200OK)]
@@ -23,7 +29,9 @@ public sealed class CreateEmployeeController(ICommandHandler<CreateEmployeeComma
             request.OrgUnitId,
             request.FullName,
             request.EmployeeNumber,
-            request.JobTitle);
+            request.JobTitle,
+            request.Email,
+            request.Phone);
 
         Result<Guid> result = await handler.Handle(command, cancellationToken);
 

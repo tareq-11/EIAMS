@@ -498,8 +498,8 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
             Warehouse.Create(
                 otherWarehouseId, siteId, $"M6 other {suffix}", $"M6X{suffix}",
                 "Other", true, organizationalUnitId),
-            OrganizationalUnit.Create(organizationalUnitId, siteId, null, "M6 Operations", "Department"),
-            Employee.Create(employeeId, organizationalUnitId, "M6 Employee", $"M6E{suffix}", null),
+            OrganizationalUnit.Create(organizationalUnitId, siteId, null, "M6 Operations", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department),
+            Employee.Create(employeeId, organizationalUnitId, "M6 Employee", $"M6E{suffix}", null, null, "+963931234567"),
             UnitOfMeasure.Create(unitId, $"M6 piece {suffix}", $"M6P{suffix}", "Count"),
             MaterialDomain.Create(domainId, $"M6 domain {suffix}", $"M6D{suffix}"),
             MaterialCategory.Create(categoryId, domainId, null, $"M6 category {suffix}", $"M6C{suffix}"),

@@ -56,6 +56,31 @@ public static class UserErrors
         "Users.EmployeeAlreadyLinked",
         "The employee is already linked to another user account");
 
+    /// <summary>
+    /// LDR-04: an account may be linked at most once, even to the same employee again.
+    /// </summary>
+    public static readonly Error AlreadyLinkedToEmployee = Error.Conflict(
+        "Users.AlreadyLinkedToEmployee",
+        "The user is already linked to an employee; re-linking is not permitted.");
+
+    public static readonly Error NotLinkedToEmployee = Error.Conflict(
+        "Users.NotLinkedToEmployee",
+        "The user is not linked to the specified employee.");
+
+    /// <summary>
+    /// Unlink is only legal after the employee has been deactivated AND the account suspended.
+    /// </summary>
+    public static readonly Error UnlinkPreconditionsNotMet = Error.Conflict(
+        "Users.UnlinkPreconditionsNotMet",
+        "Unlink requires an inactive employee and a suspended user account.");
+
+    /// <summary>
+    /// Permanent ban: once unlinked, that employee record can never be linked again.
+    /// </summary>
+    public static readonly Error EmployeeRelinkForbidden = Error.Conflict(
+        "Users.EmployeeRelinkForbidden",
+        "This employee was unlinked before and cannot be linked to any user again.");
+
     public static readonly Error Suspended = Error.Forbidden(
         "Users.Suspended",
         "The user account is suspended.");

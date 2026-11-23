@@ -347,7 +347,7 @@ public sealed class WarehouseAndCapabilityApiTests : BaseIntegrationTest
         var organization = Organization.Create(Guid.NewGuid(), $"Organization {suffix}", $"ORG{suffix}");
         var site = Site.Create(Guid.NewGuid(), organization.Id, $"Site {suffix}", $"S{suffix}", null);
         var organizationalUnit = OrganizationalUnit.Create(
-            Guid.NewGuid(), site.Id, null, $"Unit {suffix}", "Directorate");
+            Guid.NewGuid(), site.Id, null, $"Unit {suffix}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Directorate);
         dbContext.Organizations.Add(organization);
         dbContext.Sites.Add(site);
         dbContext.OrganizationalUnits.Add(organizationalUnit);

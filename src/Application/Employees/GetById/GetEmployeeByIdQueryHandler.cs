@@ -51,6 +51,8 @@ internal sealed class GetEmployeeByIdQueryHandler(
                     FullName = e.FullName,
                     EmployeeNumber = e.EmployeeNumber,
                     JobTitle = e.JobTitle,
+                    Email = e.Email,
+                    Phone = e.Phone,
                     Status = e.Status.ToString()
                 })
                 .SingleOrDefaultAsync(ct),

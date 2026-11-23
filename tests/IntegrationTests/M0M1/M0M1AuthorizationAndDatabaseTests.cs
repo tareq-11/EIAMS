@@ -18,6 +18,7 @@ using Domain.Warehouses;
 using Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Domain.OrganizationalUnits;
 
 namespace IntegrationTests.M0M1;
 
@@ -142,8 +143,8 @@ public sealed class M0M1AuthorizationAndDatabaseTests : BaseIntegrationTest
         {
             ApplicationDbContext context = setupScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
             context.OrganizationalUnits.AddRange(
-                Domain.OrganizationalUnits.OrganizationalUnit.Create(descendantUnitId, seed.SiteId, seed.OrganizationalUnitId, "Descendant", "Department"),
-                Domain.OrganizationalUnits.OrganizationalUnit.Create(siblingUnitId, seed.SiteId, null, "Sibling", "Department"));
+                Domain.OrganizationalUnits.OrganizationalUnit.Create(descendantUnitId, seed.SiteId, seed.OrganizationalUnitId, "Descendant", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department),
+                Domain.OrganizationalUnits.OrganizationalUnit.Create(siblingUnitId, seed.SiteId, null, "Sibling", $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Department));
             context.Warehouses.AddRange(
                 Warehouse.Create(descendantWarehouseId, seed.SiteId, "Descendant warehouse", $"D-{descendantWarehouseId:N}"[..20], "Main", true, descendantUnitId),
                 Warehouse.Create(siblingWarehouseId, seed.SiteId, "Sibling warehouse", $"S-{siblingWarehouseId:N}"[..20], "Main", true, siblingUnitId));
@@ -334,10 +335,10 @@ public sealed class M0M1AuthorizationAndDatabaseTests : BaseIntegrationTest
             seed.SiteId,
             null,
             "Finance",
-            "Department"));
-        context.Employees.Add(Employee.Create(Guid.NewGuid(), unitId, "First", employeeNumber, null));
+            $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Department));
+        context.Employees.Add(Employee.Create(Guid.NewGuid(), unitId, "First", employeeNumber, null, null, "+963931234567"));
         await context.SaveChangesAsync();
-        context.Employees.Add(Employee.Create(Guid.NewGuid(), unitId, "Duplicate", employeeNumber, null));
+        context.Employees.Add(Employee.Create(Guid.NewGuid(), unitId, "Duplicate", employeeNumber, null, null, "+963931234567"));
 
         // Act
         Task act() => context.SaveChangesAsync();
@@ -535,7 +536,7 @@ private static async Task<Guid> SeedRoleAsync(ApplicationDbContext context)
         context.Organizations.Add(Organization.Create(organizationId, $"Organization-{organizationId:N}", $"ORG-{organizationId:N}"));
         context.Sites.Add(Site.Create(siteId, organizationId, $"Site-{siteId:N}", $"SITE-{siteId:N}", null));
         context.OrganizationalUnits.Add(Domain.OrganizationalUnits.OrganizationalUnit.Create(
-            organizationalUnitId, siteId, null, $"Unit-{organizationalUnitId:N}", "Directorate"));
+            organizationalUnitId, siteId, null, $"Unit-{organizationalUnitId:N}", $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Directorate));
         context.Warehouses.Add(Warehouse.Create(
             warehouseId,
             siteId,

@@ -1,3 +1,5 @@
+using Application.Abstractions.Authentication;
+using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Domain.Organizations;
@@ -9,6 +11,8 @@ namespace Application.Organizations.GetById;
 
 internal sealed class GetOrganizationByIdQueryHandler(
     IApplicationDbContext context,
+    IUserContext userContext,
+    IScopeAuthorizationService scopeAuthorizationService,
     HybridCache hybridCache)
     : IQueryHandler<GetOrganizationByIdQuery, OrganizationResponse>
 {
@@ -16,6 +20,21 @@ internal sealed class GetOrganizationByIdQueryHandler(
         GetOrganizationByIdQuery query,
         CancellationToken cancellationToken)
     {
+        // Resolve scope BEFORE the cache: an out-of-scope id must be a 404 even when a cached
+        // copy of that organization exists for another caller.
+        Guid[]? allowedOrganizationIds = await OrganizationReadScope.ResolveAsync(
+            context,
+            scopeAuthorizationService,
+            userContext.UserId,
+            cancellationToken);
+
+        if (allowedOrganizationIds is not null &&
+            !allowedOrganizationIds.Contains(query.OrganizationId))
+        {
+            return Result.Failure<OrganizationResponse>(
+                OrganizationErrors.NotFound(query.OrganizationId));
+        }
+
         OrganizationResponse? organization = await hybridCache.GetOrCreateAsync(
             $"organizations:by-id:{query.OrganizationId}",
             async ct => await context.Organizations

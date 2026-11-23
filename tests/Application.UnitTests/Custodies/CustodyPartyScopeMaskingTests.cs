@@ -334,8 +334,8 @@ public sealed class CustodyPartyScopeMaskingTests : BaseHandlerTest
             Guid.NewGuid(),
             null,
             "Unit",
-            "Department"));
-        var employee = Employee.Create(employeeId, organizationalUnitId, "Holder", "EMP-1", null);
+            $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department));
+        var employee = Employee.Create(employeeId, organizationalUnitId, "Holder", "EMP-1", null, null, "+963931234567");
         employee.SetStatus(status);
         context.Employees.Add(employee);
         await context.SaveChangesAsync();

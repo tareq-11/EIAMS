@@ -8,6 +8,7 @@ public sealed record GetOrganizationalUnitsQuery(
     Guid? SiteId,
     Guid? ParentId,
     Status? Status,
+    string? Search,
     int Page,
     int PageSize)
     : IQuery<PagedResult<OrganizationalUnitResponse>>;

@@ -21,6 +21,7 @@ public sealed class AuditOperationDescriptor(
     private readonly Lock _lock = new();
     private readonly Dictionary<string, string> _actionOverrides = new(StringComparer.Ordinal);
     private readonly Dictionary<string, AggregateOverride> _aggregateOverrides = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _suppressedEntityTypes = new(StringComparer.Ordinal);
     private readonly List<AuditSyntheticSubject> _syntheticSubjects = [];
 
     public Guid OperationId { get; } = operationId;
@@ -59,6 +60,22 @@ public sealed class AuditOperationDescriptor(
         }
     }
 
+    /// <summary>
+    /// Snapshot of the entity types whose field-level capture is suppressed for THIS operation only.
+    /// Synthetic subjects are unaffected; this is deliberately operation-scoped rather than a global
+    /// technical exclusion so other commands still audit the same entity type normally.
+    /// </summary>
+    public IReadOnlySet<string> SuppressedEntityTypes
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return new HashSet<string>(_suppressedEntityTypes, StringComparer.Ordinal);
+            }
+        }
+    }
+
     /// <summary>Snapshot of the queued synthetic subjects.</summary>
     public IReadOnlyList<AuditSyntheticSubject> SyntheticSubjects
     {
@@ -91,6 +108,20 @@ public sealed class AuditOperationDescriptor(
         lock (_lock)
         {
             _aggregateOverrides[entityType] = new AggregateOverride(aggregateType, aggregateId);
+        }
+    }
+
+    /// <summary>
+    /// Additively suppresses field-level audit capture for a canonical entity type in the current
+    /// operation. Repeated calls accumulate; they never remove a previously suppressed type.
+    /// </summary>
+    public void SuppressEntityType(string entityType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(entityType);
+
+        lock (_lock)
+        {
+            _suppressedEntityTypes.Add(entityType);
         }
     }
 

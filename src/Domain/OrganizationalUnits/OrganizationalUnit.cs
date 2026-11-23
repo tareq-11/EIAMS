@@ -7,10 +7,13 @@ public sealed class OrganizationalUnit : Entity, IAuditableEntity
 {
     private OrganizationalUnit() { }
 
+    public const int MaxCodeLength = 20;
+
     public Guid SiteId { get; private set; }
     public Guid? ParentId { get; private set; }
     public string Name { get; private set; }
-    public string UnitType { get; private set; }
+    public string Code { get; private set; }
+    public OrganizationalUnitType UnitType { get; private set; }
     public Status Status { get; private set; }
 
     public DateTime CreatedAtUtc { get; set; }
@@ -18,7 +21,7 @@ public sealed class OrganizationalUnit : Entity, IAuditableEntity
     public Guid? CreatedBy { get; set; }
     public Guid? UpdatedBy { get; set; }
 
-    public static OrganizationalUnit Create(Guid id, Guid siteId, Guid? parentId, string name, string unitType)
+    public static OrganizationalUnit Create(Guid id, Guid siteId, Guid? parentId, string name, string code, OrganizationalUnitType unitType)
     {
         var unit = new OrganizationalUnit
         {
@@ -26,6 +29,7 @@ public sealed class OrganizationalUnit : Entity, IAuditableEntity
             SiteId = siteId,
             ParentId = parentId,
             Name = name,
+            Code = code.Trim(),
             UnitType = unitType,
             Status = Status.Active
         };
@@ -35,7 +39,7 @@ public sealed class OrganizationalUnit : Entity, IAuditableEntity
         return unit;
     }
 
-    public void UpdateDetails(string name, string unitType)
+    public void UpdateDetails(string name, OrganizationalUnitType unitType)
     {
         Name = name;
         UnitType = unitType;

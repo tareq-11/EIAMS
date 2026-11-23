@@ -55,11 +55,58 @@ public sealed class User : Entity, IAuditableEntity
         return user;
     }
 
+    /// <summary>
+    /// LDR-04: the link is a one-shot operation. A second call — including re-linking the
+    /// same employee — is rejected at the domain boundary, independently of any handler guard.
+    /// </summary>
     public void LinkToEmployee(Guid employeeId)
     {
+        if (EmployeeId.HasValue)
+        {
+            throw new InvalidOperationException(UserErrors.AlreadyLinkedToEmployee.Description);
+        }
+
+        if (employeeId == Guid.Empty)
+        {
+            throw new ArgumentException("An employee id is required.", nameof(employeeId));
+        }
+
         EmployeeId = employeeId;
 
         Raise(new UserLinkedToEmployeeDomainEvent(Id, employeeId));
+    }
+
+    /// <summary>
+    /// Permanently severs the employee link. Callers must have verified the lifecycle
+    /// preconditions (inactive employee, suspended account) and the permanent-ban rules.
+    /// </summary>
+    public void UnlinkFromEmployee(Guid employeeId)
+    {
+        if (EmployeeId != employeeId)
+        {
+            throw new InvalidOperationException(UserErrors.NotLinkedToEmployee.Description);
+        }
+
+        EmployeeId = null;
+        RowVersion++;
+
+        Raise(new UserUnlinkedFromEmployeeDomainEvent(Id, employeeId));
+    }
+
+    /// <summary>
+    /// Reflects a change made on the linked employee's contact e-mail onto this account. The reverse
+    /// half of the two-way synchronisation; both writes are committed in a single SaveChanges.
+    /// </summary>
+    public void SyncEmailFromEmployee(string email)
+    {
+        string normalized = NormalizeEmail(email);
+        if (Email == normalized)
+        {
+            return;
+        }
+
+        Email = normalized;
+        RowVersion++;
     }
 
     public void UpdateProfile(string email, string firstName, string lastName)

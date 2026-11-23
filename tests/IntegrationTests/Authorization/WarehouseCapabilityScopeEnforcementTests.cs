@@ -10,6 +10,7 @@ using Infrastructure.Authorization;
 using Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Domain.OrganizationalUnits;
 
 namespace IntegrationTests.Authorization;
 
@@ -291,7 +292,7 @@ public sealed class WarehouseCapabilityScopeEnforcementTests : BaseIntegrationTe
             Guid.NewGuid(), $"Org {suffix}", $"ORG{suffix}");
         var site = Domain.Sites.Site.Create(Guid.NewGuid(), organization.Id, $"Site {suffix}", $"S{suffix}", null);
         var unit = Domain.OrganizationalUnits.OrganizationalUnit.Create(
-            Guid.NewGuid(), site.Id, null, $"Unit {suffix}", "Directorate");
+            Guid.NewGuid(), site.Id, null, $"Unit {suffix}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Directorate);
         var warehouse = Domain.Warehouses.Warehouse.Create(
             Guid.NewGuid(), site.Id, $"Warehouse {suffix}", $"WH{suffix}"[..12], "General", true, unit.Id);
 

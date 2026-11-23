@@ -23,6 +23,7 @@ public sealed class GetOrganizationalUnitsController(
         [FromQuery] Guid? siteId,
         [FromQuery] Guid? parentId,
         [FromQuery] Status? status,
+        [FromQuery] string? search,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {
@@ -30,6 +31,7 @@ public sealed class GetOrganizationalUnitsController(
             siteId,
             parentId,
             status,
+            search,
             pagination.Page,
             pagination.PageSize);
 

@@ -13,9 +13,21 @@ internal sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
 
         builder.HasIndex(e => e.EmployeeNumber).IsUnique();
 
+        // Email is optional and globally unique among the NON-EMPTY values; NULL may repeat.
+        builder.HasIndex(e => e.Email)
+            .HasDatabaseName("ix_employees_email")
+            .IsUnique()
+            .HasFilter("email IS NOT NULL");
+
         builder.HasIndex(e => new { e.OrgUnitId, e.Status, e.FullName });
 
         builder.Property(e => e.FullName).HasMaxLength(200);
+
+        builder.Property(e => e.Email).HasMaxLength(EmployeeContactRules.EmailMaxLength);
+
+        builder.Property(e => e.Phone)
+            .HasMaxLength(EmployeeContactRules.PhoneMaxLength)
+            .IsRequired();
 
         builder.Property(e => e.EmployeeNumber).HasMaxLength(50);
 

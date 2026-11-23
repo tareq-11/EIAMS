@@ -18,8 +18,11 @@ public static class AuditActions
     public const string Move = "Move";
     public const string Activate = "Activate";
     public const string Deactivate = "Deactivate";
+    public const string Reactivate = "Reactivate";
     public const string Add = "Add";
     public const string Remove = "Remove";
+    /// <summary>Permanent severance of a User → Employee link (SYSFIX group B).</summary>
+    public const string Unlink = "Unlink";
     public const string RecordActual = "RecordActual";
     public const string Start = "Start";
     public const string Complete = "Complete";
@@ -45,8 +48,10 @@ public static class AuditActions
         Move,
         Activate,
         Deactivate,
+        Reactivate,
         Add,
         Remove,
+        Unlink,
         RecordActual,
         Start,
         Complete,

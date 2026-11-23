@@ -13,7 +13,7 @@ namespace Web.Api.Controllers.OrganizationalUnits;
 public sealed class CreateOrganizationalUnitController(ICommandHandler<CreateOrganizationalUnitCommand, Guid> handler)
     : ControllerBase
 {
-    public sealed record RequestBody([property: JsonRequired] Guid SiteId, Guid? ParentId, string Name, string UnitType);
+    public sealed record RequestBody([property: JsonRequired] Guid SiteId, Guid? ParentId, string Name, string Code, string UnitType);
 
     [HttpPost]
     [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status200OK)]
@@ -24,6 +24,7 @@ public sealed class CreateOrganizationalUnitController(ICommandHandler<CreateOrg
             request.SiteId,
             request.ParentId,
             request.Name,
+            request.Code,
             request.UnitType);
 
         Result<Guid> result = await handler.Handle(command, cancellationToken);

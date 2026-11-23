@@ -242,8 +242,8 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
             var roleId = Guid.NewGuid();
             var organization = Organization.Create(Guid.NewGuid(), $"Shared {Guid.NewGuid():N}", $"SH-{Guid.NewGuid():N}"[..12]);
             var site = Site.Create(siteId, organization.Id, $"Shared site {Guid.NewGuid():N}", $"SS-{Guid.NewGuid():N}"[..12], "Other site");
-            var unit = OrganizationalUnit.Create(unitId, siteId, null, $"Shared unit {Guid.NewGuid():N}", "Department");
-            var outsideEmployee = Employee.Create(outsideEmployeeId, unitId, "Out of scope employee", $"EMP-{Guid.NewGuid():N}"[..12], "Test");
+            var unit = OrganizationalUnit.Create(unitId, siteId, null, $"Shared unit {Guid.NewGuid():N}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
+            var outsideEmployee = Employee.Create(outsideEmployeeId, unitId, "Out of scope employee", $"EMP-{Guid.NewGuid():N}"[..12], "Test", null, "+963931234567");
             var role = Role.Create(roleId, $"Reference reader {roleId:N}", "قارئ", "Shared catalog and tree read role");
             context.AddRange(
                 organization, site, unit, outsideEmployee, role,
@@ -270,14 +270,16 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
         ApiEnvelope<List<SiteListItem>>? sites = await sitesResponse.Content.ReadFromJsonAsync<ApiEnvelope<List<SiteListItem>>>();
         sites.ShouldNotBeNull();
         sites.Data.Select(item => item.Id).ShouldContain(siteId);
-        (await HttpClient.GetAsync($"sites/{siteId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        // Sites GetList is intentionally unscoped, but the by-id read is: a warehouse-scoped
+        // caller gets 404 for a site outside the bound warehouse's site.
+        (await HttpClient.GetAsync($"sites/{siteId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         HttpResponseMessage unitsResponse = await HttpClient.GetAsync("organizational-units");
         unitsResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         ApiEnvelope<List<UnitListItem>>? units = await unitsResponse.Content.ReadFromJsonAsync<ApiEnvelope<List<UnitListItem>>>();
         units.ShouldNotBeNull();
-        units.Data.Select(item => item.Id).ShouldContain(unitId);
-        (await HttpClient.GetAsync($"organizational-units/{unitId}")).StatusCode.ShouldBe(HttpStatusCode.OK);
+        units.Data.Select(item => item.Id).ShouldNotContain(unitId);
+        (await HttpClient.GetAsync($"organizational-units/{unitId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
         HttpResponseMessage employeesResponse = await HttpClient.GetAsync("employees");
         employeesResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         ApiEnvelope<List<EmployeeListItem>>? employees = await employeesResponse.Content.ReadFromJsonAsync<ApiEnvelope<List<EmployeeListItem>>>();

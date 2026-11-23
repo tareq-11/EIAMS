@@ -56,7 +56,7 @@ public sealed class IdentityAndOrganizationRulesTests
             siteId,
             parentId,
             "Finance",
-            "Department");
+            $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
 
         unit.SiteId.ShouldBe(siteId);
         unit.ParentId.ShouldBe(parentId);
@@ -72,10 +72,12 @@ public sealed class IdentityAndOrganizationRulesTests
             Guid.NewGuid(),
             "Old Name",
             "EMP-001",
-            "Clerk");
+            "Clerk",
+            null,
+            "+963931234567");
         employee.ClearDomainEvents();
 
-        employee.UpdateDetails("New Name", "Supervisor");
+        employee.UpdateDetails("New Name", "Supervisor", null, "+963931234567");
 
         employee.FullName.ShouldBe("New Name");
         employee.JobTitle.ShouldBe("Supervisor");
@@ -91,7 +93,9 @@ public sealed class IdentityAndOrganizationRulesTests
             Guid.NewGuid(),
             "Employee",
             "EMP-001",
-            null);
+            null,
+            null,
+            "+963931234567");
         employee.ClearDomainEvents();
 
         employee.SetStatus(Status.Active);

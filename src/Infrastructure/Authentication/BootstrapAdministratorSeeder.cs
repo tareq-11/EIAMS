@@ -95,6 +95,8 @@ internal sealed class BootstrapAdministratorSeeder(
 
                 string normalizedEmail = User.NormalizeEmail(settings.Email);
                 string normalizedUsername = User.NormalizeUsername(settings.Username);
+                // Contact-sync audit: the bootstrap account is created without an employee
+                // link by design, so no Employee.Email synchronisation applies at seeding.
                 var user = User.Create(
                     Guid.NewGuid(),
                     normalizedEmail,

@@ -26,6 +26,7 @@ using Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SharedKernel;
+using Domain.OrganizationalUnits;
 
 namespace IntegrationTests.M5;
 
@@ -292,8 +293,8 @@ public sealed class M5IssueTests : BaseIntegrationTest
         site.IsSuccess.ShouldBeTrue();
         context.Sites.Add(site.Value);
         context.OrganizationalUnits.Add(Domain.OrganizationalUnits.OrganizationalUnit.Create(
-            organizationalUnitId, siteId, null, "Operations", "Department"));
-        context.Employees.Add(Employee.Create(employeeId, organizationalUnitId, "Issue Recipient", $"E{suffix}", null));
+            organizationalUnitId, siteId, null, "Operations", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department));
+        context.Employees.Add(Employee.Create(employeeId, organizationalUnitId, "Issue Recipient", $"E{suffix}", null, null, "+963931234567"));
         context.Warehouses.Add(Warehouse.Create(
             warehouseId,
             siteId,

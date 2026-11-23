@@ -35,11 +35,7 @@ internal sealed class CounterpartResolver(
                 .Select(item => new CounterpartResolution(
                     type, item.Id, item.FullName, item.JobTitle, item.Status))
                 .SingleOrDefaultAsync(cancellationToken),
-            PartyType.OrganizationalUnit => await context.OrganizationalUnits.AsNoTracking()
-                .Where(item => item.Id == id)
-                .Select(item => new CounterpartResolution(
-                    type, item.Id, item.Name, item.UnitType, item.Status))
-                .SingleOrDefaultAsync(cancellationToken),
+            PartyType.OrganizationalUnit => await ResolveOrganizationalUnitAsync(type, id, cancellationToken),
             PartyType.Site => await context.Sites.AsNoTracking()
                 .Where(item => item.Id == id)
                 .Select(item => new CounterpartResolution(
@@ -84,12 +80,13 @@ internal sealed class CounterpartResolver(
         Guid[] organizationalUnitIds = GetIds(PartyType.OrganizationalUnit);
         if (organizationalUnitIds.Length > 0)
         {
-            List<CounterpartResolution> organizationalUnits = await context.OrganizationalUnits.AsNoTracking()
+            List<OrganizationalUnit> organizationalUnits = await context.OrganizationalUnits.AsNoTracking()
                 .Where(item => organizationalUnitIds.Contains(item.Id))
-                .Select(item => new CounterpartResolution(
-                    PartyType.OrganizationalUnit, item.Id, item.Name, item.UnitType, item.Status))
                 .ToListAsync(cancellationToken);
-            AddToDictionary(organizationalUnits);
+            AddToDictionary(organizationalUnits
+                .Select(item => new CounterpartResolution(
+                    PartyType.OrganizationalUnit, item.Id, item.Name, OrganizationalUnitTypes.ToArabic(item.UnitType), item.Status))
+                .ToList());
         }
 
         Guid[] siteIds = GetIds(PartyType.Site);
@@ -270,7 +267,8 @@ internal sealed class CounterpartResolver(
                     Type = PartyType.OrganizationalUnit,
                     Id = item.Id,
                     DisplayName = item.Name,
-                    SecondaryLabelAr = item.UnitType,
+                    SecondaryLabelAr = null,
+                    UnitType = item.UnitType,
                     Status = item.Status
                 });
             candidates = Append(candidates, organizationalUnits);
@@ -328,25 +326,43 @@ internal sealed class CounterpartResolver(
         }
 
         int totalCount = await candidates.CountAsync(cancellationToken);
-        List<CounterpartResolution> items = await candidates
+        List<CounterpartSearchRow> rows = await candidates
             .OrderBy(item => item.DisplayName)
             .ThenBy(item => item.Type)
             .ThenBy(item => item.Id)
             .Skip(offset)
             .Take(normalizedPageSize)
-            .Select(item => new CounterpartResolution(
-                item.Type,
-                item.Id,
-                item.DisplayName,
-                item.SecondaryLabelAr,
-                item.Status))
             .ToListAsync(cancellationToken);
+
+        var items = rows.Select(item => new CounterpartResolution(
+            item.Type,
+            item.Id,
+            item.DisplayName,
+            item.UnitType is { } unitType ? OrganizationalUnitTypes.ToArabic(unitType) : item.SecondaryLabelAr,
+            item.Status)).ToList();
 
         return new PagedResult<CounterpartResolution>(
             items,
             normalizedPage,
             normalizedPageSize,
             totalCount);
+    }
+
+    private async Task<CounterpartResolution?> ResolveOrganizationalUnitAsync(
+        PartyType type,
+        Guid id,
+        CancellationToken cancellationToken)
+    {
+        OrganizationalUnit? unit = await context.OrganizationalUnits.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+
+        if (unit is null)
+        {
+            return null;
+        }
+
+        return new CounterpartResolution(
+            type, unit.Id, unit.Name, OrganizationalUnitTypes.ToArabic(unit.UnitType), unit.Status);
     }
 
     private static IQueryable<CounterpartSearchRow> Append(
@@ -363,6 +379,8 @@ internal sealed class CounterpartResolver(
         public string DisplayName { get; init; } = string.Empty;
 
         public string? SecondaryLabelAr { get; init; }
+
+        public OrganizationalUnitType? UnitType { get; init; }
 
         public Status Status { get; init; }
     }

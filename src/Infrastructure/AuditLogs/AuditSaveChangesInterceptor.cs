@@ -115,6 +115,10 @@ internal sealed class AuditSaveChangesInterceptor(
         AuditOperationDescriptor descriptor =
             auditContext.Current ?? CreateSystemDescriptor();
 
+        // Operation-scoped field-capture suppression. Synthetic subjects registered on the same
+        // descriptor are still generated below; only per-entity diffs are skipped here.
+        IReadOnlySet<string> suppressedEntityTypes = descriptor.SuppressedEntityTypes;
+
         Dictionary<object, HeaderDraft> draftsByInstance = new(ReferenceEqualityComparer.Instance);
 
         foreach (EntityEntry entry in context.ChangeTracker.Entries())
@@ -128,6 +132,14 @@ internal sealed class AuditSaveChangesInterceptor(
 
             // Unmapped types - including AuditLog/AuditLogEntry - are skipped unconditionally.
             if (!registry.TryGet(entry.Entity.GetType(), out AuditEntityRegistry.Mapping? mapping))
+            {
+                continue;
+            }
+
+            // A handler may suppress field capture for a canonical entity type for its own save
+            // (e.g. a bulk status change recorded as a single synthetic subject). Synthetic
+            // headers are generated independently below and are unaffected by this check.
+            if (suppressedEntityTypes.Contains(mapping.EntityType))
             {
                 continue;
             }

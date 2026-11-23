@@ -454,8 +454,8 @@ public sealed class M6AssetLifecyclePostingTests : BaseIntegrationTest
         context.Organizations.Add(Organization.Create(organizationId, $"Organization {suffix}", $"O{suffix}"));
         context.Sites.Add(Site.Create(siteId, organizationId, $"Site {suffix}", $"S{suffix}", null));
         context.OrganizationalUnits.Add(OrganizationalUnit.Create(
-            organizationalUnitId, siteId, null, $"Operations {suffix}", "Department"));
-        context.Employees.Add(Employee.Create(employeeId, organizationalUnitId, $"Employee {suffix}", $"E{suffix}", null));
+            organizationalUnitId, siteId, null, $"Operations {suffix}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department));
+        context.Employees.Add(Employee.Create(employeeId, organizationalUnitId, $"Employee {suffix}", $"E{suffix}", null, null, "+963931234567"));
         context.Warehouses.Add(Warehouse.Create(
             warehouseId,
             siteId,

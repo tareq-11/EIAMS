@@ -158,7 +158,7 @@ public sealed class CustodyTransferScopeMaskingApiTests : BaseIntegrationTest
         var organization = Organization.Create(Guid.NewGuid(), $"Organization {suffix}", $"O{suffix}");
         var site = Site.Create(Guid.NewGuid(), organization.Id, $"Site {suffix}", $"S{suffix}", null);
         var organizationalUnit = OrganizationalUnit.Create(
-            Guid.NewGuid(), site.Id, null, $"Operations {suffix}", "Department");
+            Guid.NewGuid(), site.Id, null, $"Operations {suffix}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
         var inScopeWarehouse = Warehouse.Create(
             Guid.NewGuid(), site.Id, $"Warehouse {suffix}", $"W{suffix}", "Main", true);
         var custodyWarehouse = Warehouse.Create(

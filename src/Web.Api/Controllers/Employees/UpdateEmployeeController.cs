@@ -12,14 +12,15 @@ namespace Web.Api.Controllers.Employees;
 [Tags(Tags.Employees)]
 public sealed class UpdateEmployeeController(ICommandHandler<UpdateEmployeeCommand> handler) : ControllerBase
 {
-    public sealed record RequestBody(string FullName, string? JobTitle);
+    public sealed record RequestBody(string FullName, string? JobTitle, string? Email, string Phone);
 
     [HttpPut("{employeeId:guid}")]
     [ProducesResponseType<ApiResponse<EmptyResponse>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.Employees.Manage)]
     public async Task<IResult> Handle(Guid employeeId, RequestBody request, CancellationToken cancellationToken)
     {
-        var command = new UpdateEmployeeCommand(employeeId, request.FullName, request.JobTitle);
+        var command = new UpdateEmployeeCommand(
+            employeeId, request.FullName, request.JobTitle, request.Email, request.Phone);
 
         Result result = await handler.Handle(command, cancellationToken);
 

@@ -70,6 +70,9 @@ internal sealed class CreateUserCommandHandler(
             return Result.Failure<CreateUserResponse>(UserRoleScopeErrors.AssignmentOutsideAdministratorScope);
         }
 
+        // Contact-sync audit: a freshly created account has no EmployeeId (linking is a
+        // separate, optional operation), so there is no employee e-mail to synchronise here.
+        // LinkUserToEmployeeCommandHandler performs the two-way sync when a link is made.
         var user = User.Create(
             Guid.NewGuid(),
             email,

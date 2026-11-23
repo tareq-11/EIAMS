@@ -61,6 +61,8 @@ internal sealed class RecoverAdministratorCommandHandler(
             return Result.Failure<Guid>(UserErrors.UsernameNotUnique);
         }
 
+        // Contact-sync audit: recovery provisions a brand-new account with no employee link,
+        // so there is no employee contact row to keep in step with this e-mail.
         var administrator = User.Create(
             Guid.NewGuid(),
             email,

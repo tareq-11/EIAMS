@@ -69,6 +69,24 @@ internal sealed class UpdateUserCommandHandler(
         // creation, so this operation cannot silently rename an account.
         user.UpdateProfile(email, user.Username, command.FirstName, command.LastName);
 
+        // Two-way synchronisation (decision E7/E8): an e-mail change on a linked account is
+        // written to the employee contact in the same SaveChanges, so the two never diverge.
+        if (user.EmployeeId is Guid employeeId)
+        {
+            Domain.Employees.Employee? linkedEmployee = await context.Employees
+                .SingleOrDefaultAsync(item => item.Id == employeeId, cancellationToken);
+
+            bool employeeEmailInUse = await context.Employees.AnyAsync(
+                item => item.Id != employeeId && item.Email == email, cancellationToken);
+
+            if (employeeEmailInUse)
+            {
+                return Result.Failure(Domain.Employees.EmployeeErrors.EmailNotUnique);
+            }
+
+            linkedEmployee?.SyncEmailFromUser(email);
+        }
+
         await context.SaveChangesAsync(cancellationToken);
         return Result.Success();
     }

@@ -70,7 +70,7 @@ public static class RegressionTestHelper
         Site site = siteResult.Value;
         context.Sites.Add(site);
 
-        var orgUnit = OrganizationalUnit.Create(Guid.NewGuid(), site.Id, null, "IT Department", "Department");
+        var orgUnit = OrganizationalUnit.Create(Guid.NewGuid(), site.Id, null, "IT Department", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
         context.OrganizationalUnits.Add(orgUnit);
 
         var wh1 = Warehouse.Create(
@@ -81,7 +81,7 @@ public static class RegressionTestHelper
             $"WH2-{Guid.NewGuid():N}"[..12], "Branch", true, orgUnit.Id);
         context.Warehouses.AddRange(wh1, wh2);
 
-        var emp = Employee.Create(Guid.NewGuid(), orgUnit.Id, "John Doe", $"EMP-{Guid.NewGuid():N}"[..12], "Engineer");
+        var emp = Employee.Create(Guid.NewGuid(), orgUnit.Id, "John Doe", $"EMP-{Guid.NewGuid():N}"[..12], "Engineer", null, "+963931234567");
         context.Employees.Add(emp);
 
         var uom = UnitOfMeasure.Create(Guid.NewGuid(), "Piece", "pcs", "Quantity");

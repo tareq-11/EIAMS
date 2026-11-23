@@ -1,5 +1,6 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
+using Application.Abstractions.Data;
 using Application.Employees.Create;
 using Application.OrganizationalUnits.Create;
 using Application.Organizations.Create;
@@ -16,6 +17,7 @@ using Domain.Sites;
 using Domain.UserRoleScopes;
 using Domain.Users;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using SharedKernel;
 
 namespace Application.UnitTests.M0;
@@ -77,14 +79,17 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
         context.Organizations.Add(Organization.Create(organizationId, "Organization", "ORG"));
         context.Sites.Add(Site.Create(requestedSiteId, organizationId, "Requested", "REQ", null));
         context.Sites.Add(Site.Create(otherSiteId, organizationId, "Other", "OTH", null));
-        context.OrganizationalUnits.Add(OrganizationalUnit.Create(parentId, otherSiteId, null, "Parent", "Department"));
+        context.OrganizationalUnits.Add(OrganizationalUnit.Create(parentId, otherSiteId, null, "Parent", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department));
         await context.SaveChangesAsync();
 
         var handler = new CreateOrganizationalUnitCommandHandler(
             context,
+            CreatePassthroughTransaction(),
+            CreateApplicationLock(),
             CreateUserContext(),
-            CreateAuthorization(true));
-        var command = new CreateOrganizationalUnitCommand(requestedSiteId, parentId, "Child", "Department");
+            CreateAuthorization(true),
+            Substitute.For<IDatabaseExceptionClassifier>());
+        var command = new CreateOrganizationalUnitCommand(requestedSiteId, parentId, "Child", $"OU-{Guid.NewGuid():N}"[..16], "إدارة");
 
         Result<Guid> result = await handler.Handle(command, CancellationToken.None);
 
@@ -102,14 +107,18 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
         var unitId = Guid.NewGuid();
         context.Organizations.Add(Organization.Create(organizationId, "Organization", "ORG"));
         context.Sites.Add(Site.Create(siteId, organizationId, "Amman", "AMM", null));
-        context.OrganizationalUnits.Add(OrganizationalUnit.Create(unitId, siteId, null, "Finance", "Department"));
-        context.Employees.Add(Employee.Create(Guid.NewGuid(), unitId, "Existing", "EMP-1", null));
+        context.OrganizationalUnits.Add(OrganizationalUnit.Create(unitId, siteId, null, "Finance", $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Department));
+        context.Employees.Add(Employee.Create(Guid.NewGuid(), unitId, "Existing", "EMP-1", null, null, "+963931234567"));
         await context.SaveChangesAsync();
 
-        var handler = new CreateEmployeeCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+        var handler = new CreateEmployeeCommandHandler(
+            context,
+            CreateUserContext(),
+            CreateAuthorization(true),
+            Substitute.For<IDatabaseExceptionClassifier>());
 
         Result<Guid> result = await handler.Handle(
-            new CreateEmployeeCommand(unitId, "Other", "EMP-1", null),
+            new CreateEmployeeCommand(unitId, "Other", "EMP-1", null, null, "+963931234567"),
             CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
@@ -130,8 +139,8 @@ public sealed class IdentityAndOrganizationHandlerTests : BaseHandlerTest
 
         context.Organizations.Add(Organization.Create(organizationId, "Organization", "ORG"));
         context.Sites.Add(Site.Create(siteId, organizationId, "Amman", "AMM", null));
-        context.OrganizationalUnits.Add(OrganizationalUnit.Create(unitId, siteId, null, "Finance", "Department"));
-        context.Employees.Add(Employee.Create(employeeId, unitId, "Employee", "EMP-1", null));
+        context.OrganizationalUnits.Add(OrganizationalUnit.Create(unitId, siteId, null, "Finance", $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Department));
+        context.Employees.Add(Employee.Create(employeeId, unitId, "Employee", "EMP-1", null, null, "+963931234567"));
         context.Users.Add(existingUser);
         context.Users.Add(User.Create(targetUserId, "target@example.com", "Target", "User", "hash"));
         await context.SaveChangesAsync();

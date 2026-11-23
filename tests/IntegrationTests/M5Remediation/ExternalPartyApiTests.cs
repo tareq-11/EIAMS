@@ -193,9 +193,9 @@ public sealed class ExternalPartyApiTests : BaseIntegrationTest
             var scopedSite = Site.Create(Guid.NewGuid(), orgId, "Scoped site", $"S-{Guid.NewGuid():N}"[..10], null);
             var foreignSite = Site.Create(Guid.NewGuid(), orgId, "Foreign site", $"S-{Guid.NewGuid():N}"[..10], null);
             context.Sites.AddRange(scopedSite, foreignSite);
-            var foreignUnit = OrganizationalUnit.Create(Guid.NewGuid(), foreignSite.Id, null, "Foreign unit", "Department");
+            var foreignUnit = OrganizationalUnit.Create(Guid.NewGuid(), foreignSite.Id, null, "Foreign unit", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
             var foreignEmployee = Employee.Create(Guid.NewGuid(), foreignUnit.Id, foreignEmployeeName,
-                $"EMP-{Guid.NewGuid():N}"[..12], "Technician");
+                $"EMP-{Guid.NewGuid():N}"[..12], "Technician", null, "+963931234567");
             context.OrganizationalUnits.Add(foreignUnit);
             context.Employees.Add(foreignEmployee);
 

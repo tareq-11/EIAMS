@@ -667,7 +667,7 @@ public sealed class DurableCustodyIntegrationTests : BaseIntegrationTest
             siteId,
             null,
             $"Dept {suffix}",
-            "Department");
+            $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
         dbContext.OrganizationalUnits.Add(orgUnit);
 
         var employee = Employee.Create(
@@ -675,7 +675,9 @@ public sealed class DurableCustodyIntegrationTests : BaseIntegrationTest
             orgUnit.Id,
             $"Employee {suffix}",
             $"EMP-{suffix}",
-            "Technician");
+            "Technician",
+            null,
+            "+963931234567");
 
         dbContext.Employees.Add(employee);
         await dbContext.SaveChangesAsync();

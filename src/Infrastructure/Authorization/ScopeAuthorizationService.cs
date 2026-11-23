@@ -292,15 +292,26 @@ internal sealed class ScopeAuthorizationService(
             return new OrganizationalUnitPermissionScope(true, new HashSet<Guid>());
         }
 
-        Guid[] unitIds = grant.ScopeType switch
+        // A warehouse-scoped grant is bound to the warehouse's Site, so it expands to the
+        // organizational units of that Site (never an empty set, never another Site's units).
+        Guid? siteId = grant.ScopeType switch
         {
-            ScopeType.Site when grant.ScopeId.HasValue => await context.OrganizationalUnits
+            ScopeType.Site => grant.ScopeId,
+            ScopeType.Warehouse when grant.ScopeId.HasValue => await context.Warehouses
                 .AsNoTracking()
-                .Where(unit => unit.SiteId == grant.ScopeId.Value)
-                .Select(unit => unit.Id)
-                .ToArrayAsync(cancellationToken),
-            _ => []
+                .Where(warehouse => warehouse.Id == grant.ScopeId.Value)
+                .Select(warehouse => (Guid?)warehouse.SiteId)
+                .SingleOrDefaultAsync(cancellationToken),
+            _ => null
         };
+
+        Guid[] unitIds = siteId.HasValue
+            ? await context.OrganizationalUnits
+                .AsNoTracking()
+                .Where(unit => unit.SiteId == siteId.Value)
+                .Select(unit => unit.Id)
+                .ToArrayAsync(cancellationToken)
+            : [];
 
         return new OrganizationalUnitPermissionScope(false, unitIds.ToHashSet());
     }

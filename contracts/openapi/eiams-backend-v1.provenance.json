@@ -4,20 +4,20 @@
   "releaseLabel": "rbac-v1-dotted-cutover-working-tree",
   "openapiVersion": "3.0.4",
   "status": "GeneratedFromWorkingTree",
-  "generatedAt": "2026-10-28T07:17:26Z",
+  "generatedAt": "2026-11-23T10:22:34Z",
   "snapshotPath": "contracts/openapi/eiams-backend-v1.openapi.json",
-  "sha256": "54a0329c238f9ebd746436f798fddc9b4e3be6ade5dcf6868f3275d9a2222a8e",
+  "sha256": "89d5083b8afb6d7ba9595c00aa6c3fa3a68f607f29e4843ea5ca17624904870f",
   "source": {
-    "backendBaseRevision": "main@3de67d2 working tree",
+    "backendBaseRevision": "main@f7cc97a working tree (feature/sys-setup-01-organizational-unit-code)",
     "endpoint": "/swagger/v1/swagger.json",
     "environment": "IntegrationTestWebAppFactory Development Swagger host with Testcontainers PostgreSQL",
     "buildCommand": "dotnet build tests/IntegrationTests/IntegrationTests.csproj --no-restore --warnaserror",
-    "buildResult": "Regenerated on this host via the guarded exporter; OpenApiSnapshotTests passed 7 of 7 and the snapshot sha256 is 4c8a91d8b594b95d6a28aa646496abb09d3dc33d8b6ca8f6c6295cd14c9139f2. The inventory sort parameters are typed enums in the document.",
-    "statement": "Regenerated on this host against the live API by the guarded exporter, not by hand: UPDATE_OPENAPI_SNAPSHOT=1 dotnet test tests/IntegrationTests/IntegrationTests.csproj --filter FullyQualifiedName~OpenApiSnapshotTests passed 7 of 7, and the same command without the env var passed 7 of 7 and did not rewrite the file. The accepted wire values are unchanged: sortBy on GET /api/v1/inventory/balances references Application.InventoryBalances.GetList.InventoryBalanceSortField (WarehouseDisplayName, MaterialDisplayName, Quantity, LastUpdated), sortBy on GET /api/v1/inventory/movements references Application.StockMovements.GetList.StockMovementSortField (PostedAt, WarehouseDisplayName, MaterialDisplayName, MovementType, QuantityDelta), and sortDirection on both references Application.Abstractions.Sorting.SortDirection (Ascending, Descending); the member names are the contract values and the binding still rejects a lower-case name, an ordinal or an unknown member with 400. Coverage re-computed from the exported file: 138 paths, 177 operations, 307 schemas, 0 success responses missing content, 0 operationIds missing, 0 operationIds duplicated."
+    "buildResult": "Regenerated on this host via the guarded exporter; OpenApiSnapshotTests passed 8 of 8 and the snapshot sha256 is 89d5083b8afb6d7ba9595c00aa6c3fa3a68f607f29e4843ea5ca17624904870f. The organizational-unit create body and the organizational-unit read projections now carry the immutable code property.",
+    "statement": "Regenerated on this host against the live API by the guarded exporter, not by hand: UPDATE_OPENAPI_SNAPSHOT=1 dotnet test tests/IntegrationTests/IntegrationTests.csproj --filter FullyQualifiedName~OpenApiSnapshotTests passed 8 of 8. This snapshot includes the SYS-SETUP Phase 1 change: OrganizationalUnitCreateRequest gains a required code (max 20 characters measured after trimming, free text, Arabic allowed, unique per site among active units, immutable after creation) and the organizational-unit list and detail projections expose code. Coverage re-computed from the exported file: 146 paths, 185 operations, 307 schemas; the guarded exporter coverage assertions passed within the same 8 of 8 run. SYS-SETUP Phase 2 changed no wire shape: the organizational-unit unitType property stays a plain string on the wire and the backend accepts only the six approved Arabic organizational unit types (قطاع، مديرية، إدارة، قسم، شعبة، مكتب), enforced in the Domain and not by the schema. SYSFIX group B added three routes (PUT /api/v1/admin/users/{userId}/employee/{employeeId}/unlink, PUT /api/v1/employees/{employeeId}/depart, PUT /api/v1/employees/{employeeId}/return) and added employee contact fields email (optional) and phone (required, canonical +963 form) to the create/update request bodies and to both read projections. SYSFIX group C added a real `search` query parameter to GET /api/v1/sites, GET /api/v1/organizational-units and GET /api/v1/employees; no path or operation count changed."
   },
   "coverage": {
-    "paths": 143,
-    "operations": 182,
+    "paths": 146,
+    "operations": 185,
     "schemas": 307,
     "successResponsesMissingContent": 0,
     "operationIds": {

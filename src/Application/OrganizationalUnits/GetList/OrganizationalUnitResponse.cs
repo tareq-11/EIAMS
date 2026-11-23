@@ -10,6 +10,8 @@ public sealed class OrganizationalUnitResponse
 
     public string Name { get; init; }
 
+    public string Code { get; init; }
+
     public string UnitType { get; init; }
 
     public string Status { get; init; }

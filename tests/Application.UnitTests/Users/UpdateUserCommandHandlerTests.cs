@@ -4,6 +4,7 @@ using Application.Abstractions.Data;
 using Application.UnitTests.Abstractions;
 using Application.Users.Update;
 using Domain.Common;
+using Domain.Employees;
 using Domain.Users;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -99,6 +100,32 @@ public sealed class UpdateUserCommandHandlerTests : BaseHandlerTest
         User stored = await context.Users.SingleAsync(user => user.Id == target.Id);
         stored.Email.ShouldBe("target@example.com");
         stored.FirstName.ShouldBe("Target");
+    }
+
+    [Fact]
+    public async Task Handle_ShouldNotReportEmployeeEmailNotUnique_WhenLinkedEmployeeHasNullEmail()
+    {
+        // Blank e-mail is rejected by UpdateUserCommandValidator before this handler runs. This
+        // test pins the narrower claim that the employee uniqueness guard must not turn a NULL
+        // employee e-mail into a false "EmailNotUnique" conflict: the value compared by the guard
+        // is the normalised user e-mail ("" for blank input), never null - User.NormalizeEmail
+        // would throw on null input before reaching the guard.
+        await using TestDbContext context = CreateDbContext();
+        var linkedEmployee = Employee.Create(
+            Guid.NewGuid(), Guid.NewGuid(), "Linked Employee", "EMP-BLANK", null, null, "+963931234567");
+        var target = User.Create(Guid.NewGuid(), "target@example.com", "target-user", "Target", "User", "hash");
+        linkedEmployee.Email.ShouldBeNull();
+        target.LinkToEmployee(linkedEmployee.Id);
+        context.Employees.Add(linkedEmployee);
+        context.Users.Add(target);
+        await context.SaveChangesAsync();
+
+        Result result = await CreateHandler(context, out _).Handle(
+            new UpdateUserCommand(target.Id, string.Empty, "Changed", "Name", target.RowVersion),
+            CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Error.ShouldNotBe(Domain.Employees.EmployeeErrors.EmailNotUnique);
     }
 
     private static UpdateUserCommandHandler CreateHandler(TestDbContext context, out Guid actorId)

@@ -13,7 +13,12 @@ internal sealed class OrganizationalUnitConfiguration : IEntityTypeConfiguration
 
         builder.Property(u => u.Name).HasMaxLength(200);
 
-        builder.Property(u => u.UnitType).HasMaxLength(50);
+        builder.Property(u => u.UnitType)
+            .HasConversion(new OrganizationalUnitTypeConverter())
+            .HasMaxLength(OrganizationalUnitTypes.MaxLength)
+            .IsRequired();
+
+        builder.Property(u => u.Code).HasMaxLength(OrganizationalUnit.MaxCodeLength).IsRequired();
 
         builder.Property(u => u.Status).HasConversion<string>().HasMaxLength(20);
 
@@ -26,5 +31,9 @@ internal sealed class OrganizationalUnitConfiguration : IEntityTypeConfiguration
         builder.HasIndex(u => u.SiteId);
 
         builder.HasIndex(u => u.ParentId);
+
+        builder.HasIndex(u => new { u.SiteId, u.Code })
+            .HasFilter("status = 'Active'")
+            .IsUnique();
     }
 }

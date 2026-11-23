@@ -1,9 +1,11 @@
+using Application.Abstractions.Audit;
 using Application.Abstractions.Authentication;
 using Domain.Common;
 using Domain.Roles;
 using Domain.UserRoleScopes;
 using Domain.Users;
 using Infrastructure.Database;
+using IntegrationTests.OrganizationalUnits;
 using IntegrationTests.Performance;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -11,6 +13,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Scrutor;
 using Testcontainers.PostgreSql;
 using Web.Api;
 
@@ -90,6 +93,10 @@ public sealed class IntegrationTestWebAppFactory : WebApplicationFactory<Program
 
         builder.ConfigureServices(services =>
         {
+            // Test-only probe decorator. Unarmed it is an exact pass-through; arming it lets one
+            // SetOrganizationalUnitStatusCommand emit an invalid audit header to prove rollback.
+            services.Decorate<IAuditOperationContextAccessor, ProbingAuditOperationContextAccessor>();
+
             services.AddSingleton<SqlCommandCounterInterceptor>();
             services.AddSingleton<DbCommandInterceptor>(serviceProvider =>
                 serviceProvider.GetRequiredService<SqlCommandCounterInterceptor>());
@@ -184,7 +191,17 @@ public sealed class IntegrationTestWebAppFactory : WebApplicationFactory<Program
     {
         private bool released;
 
-        internal async Task WaitUntilContendedAsync(CancellationToken cancellationToken = default)
+        internal Task WaitUntilContendedAsync(CancellationToken cancellationToken = default) =>
+            WaitUntilContendedAsync(1, cancellationToken);
+
+        /// <summary>
+        /// Blocks until at least <paramref name="minimumWaiters"/> distinct backend processes are
+        /// waiting on the advisory lock held by this lease. Passing 2 lets a test prove that two
+        /// operations genuinely contend with each other, rather than only one being in flight.
+        /// </summary>
+        internal async Task WaitUntilContendedAsync(
+            int minimumWaiters,
+            CancellationToken cancellationToken = default)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
@@ -192,27 +209,25 @@ public sealed class IntegrationTestWebAppFactory : WebApplicationFactory<Program
             await observer.OpenAsync(timeout.Token);
 
             const string sql = """
-                SELECT EXISTS (
-                    SELECT 1
-                    FROM pg_locks AS waiting
-                    INNER JOIN pg_locks AS held
-                        ON held.locktype = waiting.locktype
-                       AND held.database IS NOT DISTINCT FROM waiting.database
-                       AND held.classid IS NOT DISTINCT FROM waiting.classid
-                       AND held.objid IS NOT DISTINCT FROM waiting.objid
-                       AND held.objsubid IS NOT DISTINCT FROM waiting.objsubid
-                    WHERE NOT waiting.granted
-                      AND held.granted
-                      AND held.pid = @holder_pid
-                      AND waiting.pid <> @holder_pid
-                )
+                SELECT COUNT(DISTINCT waiting.pid)
+                FROM pg_locks AS waiting
+                INNER JOIN pg_locks AS held
+                    ON held.locktype = waiting.locktype
+                   AND held.database IS NOT DISTINCT FROM waiting.database
+                   AND held.classid IS NOT DISTINCT FROM waiting.classid
+                   AND held.objid IS NOT DISTINCT FROM waiting.objid
+                   AND held.objsubid IS NOT DISTINCT FROM waiting.objsubid
+                WHERE NOT waiting.granted
+                  AND held.granted
+                  AND held.pid = @holder_pid
+                  AND waiting.pid <> @holder_pid
                 """;
 
             while (true)
             {
                 await using var command = new NpgsqlCommand(sql, observer);
                 command.Parameters.AddWithValue("holder_pid", holderProcessId);
-                if ((bool)(await command.ExecuteScalarAsync(timeout.Token))!)
+                if ((long)(await command.ExecuteScalarAsync(timeout.Token))! >= minimumWaiters)
                 {
                     return;
                 }

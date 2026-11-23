@@ -224,9 +224,9 @@ public sealed class M9DatabaseGuardTests : BaseIntegrationTest
         var organization = Organization.Create(Guid.NewGuid(), $"Organization {suffix}", $"O{suffix}");
         var site = Site.Create(Guid.NewGuid(), organization.Id, $"Site {suffix}", $"S{suffix}", null);
         var organizationalUnit = OrganizationalUnit.Create(
-            Guid.NewGuid(), site.Id, null, $"Unit {suffix}", "Department");
+            Guid.NewGuid(), site.Id, null, $"Unit {suffix}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
         var employee = Employee.Create(
-            Guid.NewGuid(), organizationalUnit.Id, $"Employee {suffix}", $"E{suffix}", null);
+            Guid.NewGuid(), organizationalUnit.Id, $"Employee {suffix}", $"E{suffix}", null, null, "+963931234567");
         context.AddRange(organization, site, organizationalUnit, employee);
         await context.SaveChangesAsync();
 

@@ -356,7 +356,7 @@ public sealed class AuditLogRulesTests
     }
 
     [Fact]
-    public void AuditActions_Should_ExposeExactlyTwentyFourActions_WhenVocabularyIsClosed()
+    public void AuditActions_Should_ExposeExactlyTwentySixActions_WhenVocabularyIsClosed()
     {
         // Arrange
 
@@ -364,7 +364,8 @@ public sealed class AuditLogRulesTests
         int count = AuditActions.All.Count;
 
         // Assert
-        count.ShouldBe(24);
+        // Unlink was added for the SYSFIX group B permanent unlink audit (EV group B).
+        count.ShouldBe(26);
     }
 
     [Theory]
@@ -380,8 +381,10 @@ public sealed class AuditLogRulesTests
     [InlineData(AuditActions.Move)]
     [InlineData(AuditActions.Activate)]
     [InlineData(AuditActions.Deactivate)]
+    [InlineData(AuditActions.Reactivate)]
     [InlineData(AuditActions.Add)]
     [InlineData(AuditActions.Remove)]
+    [InlineData(AuditActions.Unlink)]
     [InlineData(AuditActions.RecordActual)]
     [InlineData(AuditActions.Start)]
     [InlineData(AuditActions.Complete)]

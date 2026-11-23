@@ -193,7 +193,7 @@ internal static class SyntheticDatasetSeeder
         await SaveBoundedAsync(
             context.OrganizationalUnits,
             manifest.Sites.SelectMany((site, siteIndex) => site.OrganizationalUnitIds.Select((unit, unitIndex) =>
-                OrganizationalUnit.Create(unit, site.SiteId, null, $"Synthetic unit {siteIndex + 1}-{unitIndex + 1}", "Benchmark"))),
+                OrganizationalUnit.Create(unit, site.SiteId, null, $"Synthetic unit {siteIndex + 1}-{unitIndex + 1}", $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Department))),
             context,
             batchSize,
             cancellationToken);

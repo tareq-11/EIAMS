@@ -4,5 +4,10 @@ using Domain.Common;
 
 namespace Application.Sites.GetList;
 
-public sealed record GetSitesQuery(Guid? OrganizationId, Status? Status, int Page, int PageSize)
+public sealed record GetSitesQuery(
+    Guid? OrganizationId,
+    Status? Status,
+    string? Search,
+    int Page,
+    int PageSize)
     : IQuery<PagedResult<SiteResponse>>;

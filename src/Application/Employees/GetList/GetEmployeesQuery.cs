@@ -4,5 +4,10 @@ using Domain.Common;
 
 namespace Application.Employees.GetList;
 
-public sealed record GetEmployeesQuery(Guid? OrgUnitId, Status? Status, int Page, int PageSize)
+public sealed record GetEmployeesQuery(
+    Guid? OrgUnitId,
+    Status? Status,
+    string? Search,
+    int Page,
+    int PageSize)
     : IQuery<PagedResult<EmployeeResponse>>;

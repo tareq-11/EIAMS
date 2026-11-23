@@ -13,7 +13,8 @@ namespace Application.Employees.Create;
 internal sealed class CreateEmployeeCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    IDatabaseExceptionClassifier databaseExceptionClassifier)
     : ICommandHandler<CreateEmployeeCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(CreateEmployeeCommand command, CancellationToken cancellationToken)
@@ -43,16 +44,33 @@ internal sealed class CreateEmployeeCommandHandler(
             return Result.Failure<Guid>(EmployeeErrors.EmployeeNumberNotUnique);
         }
 
+        string? email = EmployeeContactRules.NormalizeEmail(command.Email);
+        if (email is not null &&
+            await context.Employees.AnyAsync(e => e.Email == email, cancellationToken))
+        {
+            return Result.Failure<Guid>(EmployeeErrors.EmailNotUnique);
+        }
+
         var employee = Employee.Create(
             Guid.NewGuid(),
             command.OrgUnitId,
             command.FullName,
             command.EmployeeNumber,
-            command.JobTitle);
+            command.JobTitle,
+            email,
+            command.Phone);
 
         context.Employees.Add(employee);
 
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception)
+            when (databaseExceptionClassifier.IsUniqueConstraintViolation(exception, "ix_employees_email"))
+        {
+            return Result.Failure<Guid>(EmployeeErrors.EmailNotUnique);
+        }
 
         return employee.Id;
     }

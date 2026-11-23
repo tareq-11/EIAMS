@@ -60,8 +60,8 @@ public sealed class GetUserSessionQueryHandlerTests : BaseHandlerTest
         var permissionId = Guid.NewGuid();
 
         var site = Site.Create(siteId, Guid.NewGuid(), "Central Site", "CEN", null);
-        var orgUnit = OrganizationalUnit.Create(orgUnitId, siteId, null, "Finance Directorate", "Directorate");
-        var employee = Employee.Create(employeeId, orgUnitId, "Ahmad Ali", "EMP-100", "Finance Officer");
+        var orgUnit = OrganizationalUnit.Create(orgUnitId, siteId, null, "Finance Directorate", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Directorate);
+        var employee = Employee.Create(employeeId, orgUnitId, "Ahmad Ali", "EMP-100", "Finance Officer", null, "+963931234567");
         var user = User.Create(userId, "ahmad@example.com", "Ahmad", "Ali", "hash");
         user.LinkToEmployee(employeeId);
 
@@ -116,7 +116,7 @@ public sealed class GetUserSessionQueryHandlerTests : BaseHandlerTest
         context.Users.Add(User.Create(userId, "legacy-user@example.com", "Legacy", "Scope", "hash"));
         context.Roles.Add(Role.Create(roleId, "Legacy role", "دور قديم", null));
         context.OrganizationalUnits.Add(OrganizationalUnit.Create(
-            unitId, Guid.NewGuid(), null, "Legacy unit", "Directorate"));
+            unitId, Guid.NewGuid(), null, "Legacy unit", $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Directorate));
         context.UserRoleScopes.Add(UserRoleScope.Create(
             Guid.NewGuid(), userId, roleId, ScopeType.OrganizationalUnit, unitId));
         await context.SaveChangesAsync();

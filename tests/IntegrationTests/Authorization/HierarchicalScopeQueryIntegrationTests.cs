@@ -178,13 +178,13 @@ public sealed class HierarchicalScopeQueryIntegrationTests : BaseIntegrationTest
         for (int index = 0; index <= depth; index++)
         {
             var unit = OrganizationalUnit.Create(
-                Guid.NewGuid(), site.Id, parentId, $"Scoped unit {suffix:N}-{index}", "Department");
+                Guid.NewGuid(), site.Id, parentId, $"Scoped unit {suffix:N}-{index}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Department);
             scopedUnits.Add(unit);
             parentId = unit.Id;
         }
 
         OrganizationalUnit? outsideUnit = includeOutsideSibling
-            ? OrganizationalUnit.Create(Guid.NewGuid(), site.Id, null, $"Outside unit {suffix:N}", "Department")
+            ? OrganizationalUnit.Create(Guid.NewGuid(), site.Id, null, $"Outside unit {suffix:N}", $"OU-{Guid.NewGuid():N}"[..16],OrganizationalUnitType.Department)
             : null;
         context.OrganizationalUnits.AddRange(scopedUnits);
         if (outsideUnit is not null)

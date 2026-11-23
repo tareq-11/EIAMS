@@ -22,10 +22,11 @@ public sealed class GetSitesController(IQueryHandler<GetSitesQuery, PagedResult<
     public async Task<IResult> Handle(
         [FromQuery] Guid? organizationId,
         [FromQuery] Status? status,
+        [FromQuery] string? search,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {
-        var query = new GetSitesQuery(organizationId, status, pagination.Page, pagination.PageSize);
+        var query = new GetSitesQuery(organizationId, status, search, pagination.Page, pagination.PageSize);
 
         Result<PagedResult<SiteResponse>> result = await handler.Handle(query, cancellationToken);
 

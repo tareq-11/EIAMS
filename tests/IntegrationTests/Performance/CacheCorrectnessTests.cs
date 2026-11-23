@@ -1,8 +1,10 @@
+using System.Security.Claims;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Data;
 using Application.Organizations.GetById;
 using Domain.Organizations;
 using Infrastructure.Database;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using SharedKernel;
@@ -19,9 +21,35 @@ public sealed class CacheCorrectnessTests : BaseIntegrationTest
         this.factory = factory;
     }
 
+    /// <summary>
+    /// The organization read handler resolves callers' data scope from IUserContext. These tests
+    /// invoke the handler directly (not through the HTTP pipeline), so they must supply an
+    /// authenticated enterprise administrator context explicitly.
+    /// </summary>
+    private async Task<Guid> GetAdministratorUserIdAsync()
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        return (await context.Users.SingleAsync(
+            user => user.Email == IntegrationTestWebAppFactory.AdministratorEmail)).Id;
+    }
+
+    // Must run synchronously in the test's own async flow: HttpContextAccessor stores the context
+    // in a static AsyncLocal, so a value set inside an async helper is lost when that helper returns.
+    private void SetCurrentUser(Guid userId)
+    {
+        var identity = new ClaimsIdentity(
+            [new Claim(ClaimTypes.NameIdentifier, userId.ToString())],
+            "IntegrationTest");
+        factory.Services.GetRequiredService<IHttpContextAccessor>().HttpContext =
+            new DefaultHttpContext { User = new ClaimsPrincipal(identity) };
+    }
+
     [Fact]
     public async Task OrganizationCache_Should_ReturnFreshData_AfterMutation()
     {
+        SetCurrentUser(await GetAdministratorUserIdAsync());
+
         // Arrange: persist and cache the original value through the real query handler.
         var organizationId = Guid.NewGuid();
         string code = $"CACHE-{Guid.NewGuid():N}"[..16];
@@ -68,6 +96,8 @@ public sealed class CacheCorrectnessTests : BaseIntegrationTest
     [Fact]
     public async Task OrganizationCache_Should_InvalidateOnlyAfterTransactionCommits()
     {
+        SetCurrentUser(await GetAdministratorUserIdAsync());
+
         var organizationId = Guid.NewGuid();
         string code = $"TX-CACHE-{Guid.NewGuid():N}"[..16];
 

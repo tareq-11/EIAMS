@@ -34,6 +34,13 @@ internal sealed class SetEmployeeStatusCommandHandler(
             return Result.Failure(EmployeeErrors.OrganizationalUnitNotFound(employee.OrgUnitId));
         }
 
+        // An employee outside the caller's organizational-unit scope is concealed as 404.
+        if (!await scopeAuthorizationService.CanAccessOrganizationalUnitAsync(
+                userContext.UserId, employee.OrgUnitId, cancellationToken))
+        {
+            return Result.Failure(EmployeeErrors.NotFound(command.EmployeeId));
+        }
+
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
             PermissionCodes.Employees.Manage,

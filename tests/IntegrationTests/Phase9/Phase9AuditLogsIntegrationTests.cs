@@ -265,7 +265,7 @@ public sealed class Phase9AuditLogsIntegrationTests : BaseIntegrationTest
         var organization = Organization.Create(Guid.NewGuid(), $"Organization {suffix}", $"ORG{suffix}");
         var site = Site.Create(Guid.NewGuid(), organization.Id, $"Site {suffix}", $"S{suffix}", null);
         var organizationalUnit = OrganizationalUnit.Create(
-            Guid.NewGuid(), site.Id, null, $"Directorate {suffix}", "Directorate");
+            Guid.NewGuid(), site.Id, null, $"Directorate {suffix}", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Directorate);
         var allowedWarehouse = Warehouse.Create(
             Guid.NewGuid(), site.Id, $"Allowed {suffix}", $"A{suffix}", "General", true, organizationalUnit.Id);
         var outsideWarehouse = Warehouse.Create(

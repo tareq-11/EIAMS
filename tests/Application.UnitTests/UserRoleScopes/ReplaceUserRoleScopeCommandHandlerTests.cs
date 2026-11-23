@@ -102,7 +102,7 @@ public sealed class ReplaceUserRoleScopeCommandHandlerTests : BaseHandlerTest
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(WellKnownRoles.AdministratorId, ScopeType.Enterprise));
         context.RoleAllowedScopeTypes.Add(RoleAllowedScopeType.Create(WellKnownRoles.WarehouseManagerId, ScopeType.Warehouse));
         context.Sites.Add(Site.Create(siteId, Guid.NewGuid(), "Main Site", "SITE1", null));
-        context.OrganizationalUnits.Add(OrganizationalUnit.Create(orgUnitId, siteId, null, "Directorate", "Directorate"));
+        context.OrganizationalUnits.Add(OrganizationalUnit.Create(orgUnitId, siteId, null, "Directorate", $"OU-{Guid.NewGuid():N}"[..16], OrganizationalUnitType.Directorate));
         context.UserRoleScopes.Add(UserRoleScope.Create(Guid.NewGuid(), userId, WellKnownRoles.AdministratorId, ScopeType.Enterprise, null));
         var secondAdministratorId = Guid.NewGuid();
         context.Users.Add(User.Create(

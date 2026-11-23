@@ -119,6 +119,7 @@ internal sealed class AuditRedactionService : IAuditRedactionService
         ["employee_id"] = ("معرف الموظف", "Employee ID"),
         ["site_id"] = ("معرف الموقع", "Site ID"),
         ["email"] = ("البريد الإلكتروني", "Email"),
+        ["phone"] = ("رقم الهاتف", "Phone"),
         ["first_name"] = ("الاسم الأول", "First Name"),
         ["last_name"] = ("اسم العائلة", "Last Name"),
         ["role_id"] = ("معرف الدور", "Role ID"),

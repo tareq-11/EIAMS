@@ -22,10 +22,11 @@ public sealed class GetEmployeesController(IQueryHandler<GetEmployeesQuery, Page
     public async Task<IResult> Handle(
         [FromQuery] Guid? orgUnitId,
         [FromQuery] Status? status,
+        [FromQuery] string? search,
         [FromQuery] PaginationQueryParameters pagination,
         CancellationToken cancellationToken)
     {
-        var query = new GetEmployeesQuery(orgUnitId, status, pagination.Page, pagination.PageSize);
+        var query = new GetEmployeesQuery(orgUnitId, status, search, pagination.Page, pagination.PageSize);
 
         Result<PagedResult<EmployeeResponse>> result = await handler.Handle(query, cancellationToken);
 

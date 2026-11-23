@@ -31,6 +31,7 @@ using Infrastructure.Idempotency;
 using Infrastructure.Ledger;
 using Infrastructure.Materials;
 using Infrastructure.Numbering;
+using Infrastructure.OrganizationalUnits;
 using Infrastructure.Policies;
 using Infrastructure.PolymorphicReferences;
 using Infrastructure.Recipients;
@@ -120,6 +121,8 @@ public static class DependencyInjection
                 "Authentication:LoginFailureProtection:CleanupBatchSize must be between 1 and 10000.")
             .ValidateOnStart();
         services.AddHostedService<LoginFailureCleanupWorker>();
+
+        services.AddScoped<IOrganizationalUnitRowLock, PostgresOrganizationalUnitRowLock>();
 
         services.AddScoped<IDocumentLock, ApplicationDocumentLock>();
 
