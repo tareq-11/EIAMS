@@ -74,7 +74,17 @@ public sealed class Material : Entity, IAuditableEntity
         bool hasExpiry,
         string? attributes)
     {
-        bool classificationChanged = MaterialKind != materialKind || TrackingType != trackingType;
+        bool changed = NameAr != nameAr
+            || NameEn != nameEn
+            || MaterialKind != materialKind
+            || TrackingType != trackingType
+            || HasExpiry != hasExpiry
+            || Attributes != attributes;
+
+        if (!changed)
+        {
+            return;
+        }
 
         NameAr = nameAr;
         NameEn = nameEn;
@@ -83,10 +93,7 @@ public sealed class Material : Entity, IAuditableEntity
         HasExpiry = hasExpiry;
         Attributes = attributes;
 
-        if (classificationChanged)
-        {
-            CatalogVersion++;
-        }
+        CatalogVersion++;
 
         Raise(new MaterialUpdatedDomainEvent(Id));
     }
@@ -104,6 +111,7 @@ public sealed class Material : Entity, IAuditableEntity
         }
 
         Status = status;
+        CatalogVersion++;
 
         Raise(new MaterialStatusChangedDomainEvent(Id, status));
 

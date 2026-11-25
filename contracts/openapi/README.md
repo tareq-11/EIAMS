@@ -4,7 +4,7 @@
 
 يجب نسخ العقد مع ملف `eiams-backend-v1.provenance.json` إلى الفرونت، والتحقق من البصمة قبل توليد TypeScript types.
 
-العقد الحالي يحتوي على 133 path و171 operation و291 schema، ولا توجد أي استجابة نجاح `2xx` بلا `content/schema`.
+العقد الحالي يحتوي على 149 path و188 operation و310 schema، ولا توجد أي استجابة نجاح `2xx` بلا `content/schema`.
 
 الـ`Role.nameAr` وحقول `UserSessionRoleDto.nameAr` أضيفت في `AddRoleNameAr` (2026-10-04) كحقول مطلوبة. أي عميل يرسل `POST /api/v1/admin/roles` أو `PUT /api/v1/admin/roles/{roleId}` بدون `nameAr` يستلم `400 REQUEST_VALIDATION_FAILED`.
 
@@ -77,6 +77,22 @@ NULL. `Permission.Create` صار يتطلب `nameAr`.
 مسارات الـsnapshot الحالية هي المرجع authoritative، وتشمل prefix `/api/v1` مثل
 `/api/v1/auth` و`/api/v1/admin` و`/api/v1/catalog`. لا تستخدم المسارات القديمة
 غير المسبوقة مثل `/auth` أو `/admin` أو `/catalog`.
+
+## Material catalog version concurrency (CF-037)
+
+`PUT /api/v1/catalog/materials/{materialId}` and
+`PUT /api/v1/catalog/materials/{materialId}/status` require the positive
+`expectedCatalogVersion` returned by the material read endpoints. Status keeps
+its existing integer `status` field. Stale versions, including stale no-op
+requests, return the catalog-version conflict. This is a coordinated
+backend/frontend contract release: ship a client that sends the version seen on
+the material read before or with this backend change; older clients omitting
+the newly required status property receive 400. After a catalog change, the
+client must refresh the material before retrying.
+
+Document lines retain the material-version snapshot captured when written. To
+intentionally review and refresh a draft, use the supported return-to-draft
+workflow and explicitly resave each line. Submit/post do not rewrite provenance.
 
 ## Complete warehouse-document drafts
 

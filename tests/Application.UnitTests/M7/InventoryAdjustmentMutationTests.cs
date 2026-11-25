@@ -2,6 +2,7 @@ using Application.Abstractions.Assets;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Warehouses;
 using Application.Abstractions.WarehouseDocuments;
 using Application.InventoryAdjustments.AddLine;
@@ -120,7 +121,8 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
         ICapabilityCheckService capabilities = DenyingCapabilities();
         var handler = new AddAdjustmentLineCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), capabilities,
-            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }));
+            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }),
+            CreatePassthroughTransaction(), CreateWarehouseOperationLock());
 
         Result<Guid> result = await handler.Handle(
             new AddAdjustmentLineCommand(seed.DocumentId, seed.MaterialId, -3m, seed.UnitId, "Variance", seed.RowVersion),
@@ -145,7 +147,8 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
         ICapabilityCheckService capabilities = DenyingCapabilities();
         var handler = new UpdateAdjustmentLineCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), capabilities,
-            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }));
+            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }),
+            CreatePassthroughTransaction(), CreateWarehouseOperationLock());
 
         Result result = await handler.Handle(new UpdateAdjustmentLineCommand(
             seed.DocumentId, line.Id, 9m, seed.UnitId, "Corrected", seed.RowVersion), CancellationToken.None);
@@ -247,6 +250,9 @@ public sealed class InventoryAdjustmentMutationTests : BaseHandlerTest
     private static ICapabilityCheckService DenyingCapabilities()
     {
         ICapabilityCheckService service = Substitute.For<ICapabilityCheckService>();
+        service.EnsureDomainCapabilitiesActiveAsync(Arg.Any<Guid>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Failure(SharedKernel.Error.Problem(
+                "Test.CapabilityDenied", "Denied for test."))));
         service.EnsureAllowedAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<OperationType>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Failure(SharedKernel.Error.Problem(
                 "Test.CapabilityDenied", "Denied for test."))));

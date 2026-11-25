@@ -1,4 +1,5 @@
 using Application.Abstractions.Data;
+using Application.Abstractions.InventoryCounts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Hybrid;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,6 +36,14 @@ public abstract class BaseHandlerTest
         IApplicationLock applicationLock = Substitute.For<IApplicationLock>();
         applicationLock.AcquireAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
         return applicationLock;
+    }
+
+    protected static IWarehouseOperationLock CreateWarehouseOperationLock()
+    {
+        IWarehouseOperationLock warehouseOperationLock = Substitute.For<IWarehouseOperationLock>();
+        warehouseOperationLock.AcquireAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.CompletedTask);
+        return warehouseOperationLock;
     }
 
     protected static HybridCache CreateCache()

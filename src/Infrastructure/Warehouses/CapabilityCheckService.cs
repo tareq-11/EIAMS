@@ -16,6 +16,58 @@ internal sealed class CapabilityCheckService(
     IApplicationDbContext context,
     IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : ICapabilityCheckService
 {
+    public async Task<Result> EnsureDomainCapabilitiesActiveAsync(
+        Guid warehouseId,
+        IEnumerable<Guid> materialDomainIds,
+        CancellationToken cancellationToken)
+    {
+        Guid[] domainIds = materialDomainIds.Distinct().Order().ToArray();
+        if (domainIds.Length == 0)
+        {
+            return Result.Success();
+        }
+
+        Warehouse? warehouse = await context.Warehouses.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == warehouseId, cancellationToken);
+        if (warehouse is null)
+        {
+            return Result.Failure(WarehouseErrors.NotFound(warehouseId));
+        }
+
+        if (warehouse.Status != Status.Active)
+        {
+            return Result.Failure(WarehouseErrors.Inactive(warehouseId));
+        }
+
+        List<MaterialDomain> domains = await context.MaterialDomains.AsNoTracking()
+            .Where(item => domainIds.Contains(item.Id))
+            .ToListAsync(cancellationToken);
+        var domainById = domains.ToDictionary(item => item.Id);
+        foreach (Guid domainId in domainIds)
+        {
+            if (!domainById.TryGetValue(domainId, out MaterialDomain? domain))
+            {
+                return Result.Failure(WarehouseCapabilityErrors.MaterialDomainNotFound(domainId));
+            }
+
+            if (domain.Status != Status.Active)
+            {
+                return Result.Failure(WarehouseCapabilityErrors.MaterialDomainInactive(domainId));
+            }
+        }
+
+        HashSet<Guid> activeDomainIds = await context.WarehouseCapabilities.AsNoTracking()
+            .Where(capability => capability.WarehouseId == warehouseId &&
+                                 domainIds.Contains(capability.MaterialDomainId) &&
+                                 capability.Status == Status.Active)
+            .Select(capability => capability.MaterialDomainId)
+            .ToHashSetAsync(cancellationToken);
+        Guid[] missingDomainIds = domainIds.Where(domainId => !activeDomainIds.Contains(domainId)).ToArray();
+        return missingDomainIds.Length != 0
+            ? Result.Failure(WarehouseCapabilityErrors.NotGranted(warehouseId, missingDomainIds[0]))
+            : Result.Success();
+    }
+
     public async Task<Result> EnsureAllowedAsync(
         Guid warehouseId,
         Guid materialDomainId,

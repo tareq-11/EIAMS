@@ -1,6 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.Materials;
 using Application.Abstractions.Messaging;
 using Domain.Common;
 using Domain.MaterialUnitConversions;
@@ -12,10 +13,17 @@ namespace Application.MaterialUnitConversions.Add;
 internal sealed class AddMaterialUnitConversionCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    IApplicationTransaction transaction,
+    IMaterialOperationLock materialLock)
     : ICommandHandler<AddMaterialUnitConversionCommand, Guid>
 {
-    public async Task<Result<Guid>> Handle(AddMaterialUnitConversionCommand command, CancellationToken cancellationToken)
+    public Task<Result<Guid>> Handle(AddMaterialUnitConversionCommand command, CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(ct => AddInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result<Guid>> AddInTransactionAsync(
+        AddMaterialUnitConversionCommand command,
+        CancellationToken cancellationToken)
     {
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
@@ -28,6 +36,8 @@ internal sealed class AddMaterialUnitConversionCommandHandler(
         {
             return Result.Failure<Guid>(MaterialUnitConversionErrors.Forbidden);
         }
+
+        await materialLock.AcquireAsync([command.MaterialId], cancellationToken);
 
         Guid? baseUnitId = await context.Materials
             .Where(m => m.Id == command.MaterialId)
@@ -84,7 +94,8 @@ internal sealed class AddMaterialUnitConversionCommandHandler(
 
         if (await context.MaterialUnitConversions.AnyAsync(
                 conversion => conversion.MaterialId == command.MaterialId &&
-                              conversion.FromUnitId == command.FromUnitId,
+                              conversion.FromUnitId == command.FromUnitId &&
+                              conversion.Status == MaterialUnitConversionStatus.Active,
                 cancellationToken))
         {
             return Result.Failure<Guid>(MaterialUnitConversionErrors.AlreadyExists);

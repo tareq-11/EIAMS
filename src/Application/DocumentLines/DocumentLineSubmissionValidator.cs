@@ -1,6 +1,7 @@
 using Application.Abstractions.Assets;
 using Application.Abstractions.Data;
 using Application.Abstractions.Posting;
+using Application.Abstractions.Warehouses;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.MaterialCategories;
@@ -21,8 +22,11 @@ public static class DocumentLineSubmissionValidator
         WarehouseDocument document,
         AssetCreationOptions assetCreationOptions,
         IEnumerable<IDocumentSubmissionValidator> typeValidators,
-        CancellationToken cancellationToken) =>
-        ValidateAsync(context, document, null, assetCreationOptions, typeValidators, cancellationToken);
+        CancellationToken cancellationToken,
+        ICapabilityCheckService? capabilityCheckService = null,
+        IReadOnlyCollection<Guid>? capabilityWarehouseIds = null) =>
+        ValidateAsync(context, document, null, assetCreationOptions, typeValidators, cancellationToken,
+            capabilityCheckService, capabilityWarehouseIds);
 
     public static async Task<Result> ValidateAsync(
         IApplicationDbContext context,
@@ -30,7 +34,9 @@ public static class DocumentLineSubmissionValidator
         IReadOnlyList<DocumentLine>? preloadedLines,
         AssetCreationOptions assetCreationOptions,
         IEnumerable<IDocumentSubmissionValidator> typeValidators,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        ICapabilityCheckService? capabilityCheckService = null,
+        IReadOnlyCollection<Guid>? capabilityWarehouseIds = null)
     {
         IReadOnlyList<DocumentLine> lines = preloadedLines ?? await context.DocumentLines
             .AsNoTracking()
@@ -68,6 +74,8 @@ public static class DocumentLineSubmissionValidator
             document,
             lines,
             assetCreationOptions.MaxAssetsPerLine,
+            capabilityCheckService,
+            capabilityWarehouseIds,
             cancellationToken);
 
         if (operationalResult.IsFailure)
@@ -88,6 +96,8 @@ public static class DocumentLineSubmissionValidator
         WarehouseDocument document,
         IReadOnlyList<DocumentLine> lines,
         int maxAssetsPerLine,
+        ICapabilityCheckService? capabilityCheckService,
+        IReadOnlyCollection<Guid>? capabilityWarehouseIds,
         CancellationToken cancellationToken)
     {
         Guid[] materialIds = lines.Select(line => line.MaterialId).Distinct().ToArray();
@@ -137,11 +147,19 @@ public static class DocumentLineSubmissionValidator
                 .AsNoTracking()
                 .Where(conversion =>
                     materialIds.Contains(conversion.MaterialId) &&
-                    requestedConversionUnitIds.Contains(conversion.FromUnitId))
+                    requestedConversionUnitIds.Contains(conversion.FromUnitId) &&
+                    (conversion.Status == MaterialUnitConversionStatus.Active ||
+                     conversion.Status == MaterialUnitConversionStatus.Archived))
                 .ToListAsync(cancellationToken);
 
-        var conversionByMaterialAndUnit = conversions.ToDictionary(
+        var activeConversionByMaterialAndUnit = conversions
+            .Where(conversion => conversion.Status == MaterialUnitConversionStatus.Active)
+            .ToDictionary(
             conversion => (conversion.MaterialId, conversion.FromUnitId));
+        var archivedConversionsByMaterialAndUnit = conversions
+            .Where(conversion => conversion.Status == MaterialUnitConversionStatus.Archived)
+            .GroupBy(conversion => (conversion.MaterialId, conversion.FromUnitId))
+            .ToDictionary(group => group.Key, group => group.OrderBy(conversion => conversion.Id).ToArray());
 
         foreach (DocumentLine line in lines)
         {
@@ -199,11 +217,20 @@ public static class DocumentLineSubmissionValidator
                     return Result.Failure(DocumentLineErrors.UnitNotFound(line.UnitId.Value));
                 }
 
-                if (!conversionByMaterialAndUnit.TryGetValue(
+                if (!activeConversionByMaterialAndUnit.TryGetValue(
                         (line.MaterialId, line.UnitId.Value),
                         out conversion) ||
                     conversion.ToBaseUnitId != row.Material.BaseUnitId)
                 {
+                    if (archivedConversionsByMaterialAndUnit.TryGetValue(
+                            (line.MaterialId, line.UnitId.Value), out MaterialUnitConversion[]? archived) &&
+                        archived.Any(item => item.ToBaseUnitId == row.Material.BaseUnitId))
+                    {
+                        MaterialUnitConversion archivedConversion =
+                            archived.FirstOrDefault(item => item.Id == line.SourceConversionId) ?? archived[0];
+                        return Result.Failure(MaterialUnitConversionErrors.Archived(archivedConversion.Id));
+                    }
+
                     return Result.Failure(DocumentLineErrors.UnitConversionNotFound(
                         line.MaterialId,
                         line.UnitId.Value));
@@ -274,6 +301,28 @@ public static class DocumentLineSubmissionValidator
             if (assetQuantityResult.IsFailure)
             {
                 return assetQuantityResult;
+            }
+        }
+
+        if (capabilityCheckService is not null)
+        {
+            Guid[] domains = rowByMaterialId.Values
+                .Select(row => row.Category!.MaterialDomainId)
+                .Distinct()
+                .Order()
+                .ToArray();
+            Guid[] warehouseIds = (capabilityWarehouseIds ?? [document.WarehouseId])
+                .Distinct()
+                .Order()
+                .ToArray();
+            foreach (Guid warehouseId in warehouseIds)
+            {
+                Result capability = await capabilityCheckService.EnsureDomainCapabilitiesActiveAsync(
+                    warehouseId, domains, cancellationToken);
+                if (capability.IsFailure)
+                {
+                    return capability;
+                }
             }
         }
 

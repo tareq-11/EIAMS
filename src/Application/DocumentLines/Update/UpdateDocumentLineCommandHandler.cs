@@ -2,8 +2,10 @@ using Application.Abstractions.Assets;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.Materials;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Warehouses;
+using Application.Abstractions.InventoryCounts;
 using Application.WarehouseDocuments;
 using Application.Warehouses;
 using Domain.Common;
@@ -25,10 +27,18 @@ internal sealed class UpdateDocumentLineCommandHandler(
     IScopeAuthorizationService scopeAuthorizationService,
     IOptions<AssetCreationOptions> assetCreationOptions,
     ICapabilityCheckService capabilityCheckService,
-    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions,
+    IApplicationTransaction transaction,
+    IMaterialOperationLock materialLock,
+    IWarehouseOperationLock warehouseOperationLock)
     : ICommandHandler<UpdateDocumentLineCommand>
 {
-    public async Task<Result> Handle(UpdateDocumentLineCommand command, CancellationToken cancellationToken)
+    public Task<Result> Handle(UpdateDocumentLineCommand command, CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(ct => UpdateInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result> UpdateInTransactionAsync(
+        UpdateDocumentLineCommand command,
+        CancellationToken cancellationToken)
     {
         WarehouseDocument? document = await context.WarehouseDocuments
             .SingleOrDefaultAsync(d => d.Id == command.DocumentId, cancellationToken);
@@ -83,6 +93,9 @@ internal sealed class UpdateDocumentLineCommandHandler(
         {
             return Result.Failure(AdjustmentLineErrors.MustUseDedicatedEndpoint(line.Id));
         }
+
+        await warehouseOperationLock.AcquireAsync([document.WarehouseId], cancellationToken);
+        await materialLock.AcquireAsync([line.MaterialId], cancellationToken);
 
         Result<DocumentLineCatalogContext> catalogResult = await DocumentLineCatalogResolver.ResolveAsync(
             context,

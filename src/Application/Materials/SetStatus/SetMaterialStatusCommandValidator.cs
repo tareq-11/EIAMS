@@ -8,5 +8,6 @@ internal sealed class SetMaterialStatusCommandValidator : AbstractValidator<SetM
     {
         RuleFor(c => c.MaterialId).NotEmpty();
         RuleFor(c => c.Status).IsInEnum();
+        RuleFor(c => c.ExpectedCatalogVersion).GreaterThan(0);
     }
 }

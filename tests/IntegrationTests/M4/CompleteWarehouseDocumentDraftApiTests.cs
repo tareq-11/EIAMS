@@ -13,6 +13,7 @@ using Domain.Sites;
 using Domain.UnitsOfMeasure;
 using Domain.UserRoleScopes;
 using Domain.WarehouseDocuments;
+using Domain.WarehouseCapabilities;
 using Domain.Warehouses;
 using Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
@@ -91,6 +92,7 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
         });
 
         response.IsSuccessStatusCode.ShouldBeFalse();
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound, await response.Content.ReadAsStringAsync());
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await context.WarehouseDocuments.CountAsync(document => document.WarehouseId == seed.WarehouseId &&
@@ -184,6 +186,86 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
         Guid id = body.RootElement.GetProperty("data").GetProperty("id").GetGuid();
         (await context.InventoryAdjustments.AnyAsync(adjustment => adjustment.Id == id)).ShouldBeTrue();
         (await context.AdjustmentLines.AnyAsync(line => line.AdjustmentId == id && line.Difference == 1m)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CompleteDraft_ShouldRejectRevokedMaterialCapabilityAndRetrySameIdempotencyKeyAfterRestore()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        CompleteDraftSeed seed = await SeedDependenciesAsync();
+        await GrantDocumentPermissionsAsync(userId, seed.WarehouseId, includeEditAndView: true);
+        await AddCatalogViewPermissionAsync(userId);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage picker = await HttpClient.GetAsync(
+            $"warehouse-documents/creation-materials?warehouseId={seed.WarehouseId}&documentType=Receiving&creationFlow=CompleteDraft&page=1&pageSize=10");
+        picker.StatusCode.ShouldBe(HttpStatusCode.OK, await picker.Content.ReadAsStringAsync());
+        using JsonDocument pickerBody = await ReadJsonAsync(picker);
+        pickerBody.RootElement.GetProperty("data").EnumerateArray()
+            .Any(item => item.GetProperty("id").GetGuid() == seed.MaterialId).ShouldBeTrue();
+
+        await AuthenticateAsAdministratorAsync();
+        using HttpResponseMessage revoke = await HttpClient.DeleteAsync($"warehouse-capabilities/{seed.CapabilityId}");
+        revoke.StatusCode.ShouldBe(HttpStatusCode.OK, await revoke.Content.ReadAsStringAsync());
+
+        Authenticate(tokens.AccessToken);
+        var idempotencyKey = Guid.NewGuid();
+        object payload = new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Receiving",
+            lines = new[] { new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId } },
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
+        };
+        using HttpResponseMessage rejected = await PostWithIdempotencyKeyAsync(payload, idempotencyKey);
+        rejected.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await rejected.Content.ReadAsStringAsync());
+        using JsonDocument rejectionBody = await ReadJsonAsync(rejected);
+        rejectionBody.RootElement.GetProperty("error").GetProperty("code").GetString()
+            .ShouldBe("WAREHOUSE_CAPABILITIES_NOT_GRANTED");
+        await AssertNoCompleteDraftAggregateAsync(seed, idempotencyKey);
+
+        await AuthenticateAsAdministratorAsync();
+        using HttpResponseMessage grant = await HttpClient.PostAsJsonAsync("warehouse-capabilities", new
+        {
+            warehouseId = seed.WarehouseId,
+            materialDomainId = seed.MaterialDomainId
+        });
+        grant.StatusCode.ShouldBe(HttpStatusCode.Created, await grant.Content.ReadAsStringAsync());
+        Authenticate(tokens.AccessToken);
+        using HttpResponseMessage retry = await PostWithIdempotencyKeyAsync(payload, idempotencyKey);
+        retry.StatusCode.ShouldBe(HttpStatusCode.OK, await retry.Content.ReadAsStringAsync());
+        using JsonDocument retryBody = await ReadJsonAsync(retry);
+        Guid documentId = retryBody.RootElement.GetProperty("data").GetProperty("id").GetGuid();
+        await using AsyncServiceScope verify = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = verify.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.WarehouseDocuments.CountAsync(item => item.Id == documentId)).ShouldBe(1);
+        (await context.DocumentLines.CountAsync(item => item.DocumentId == documentId && item.MaterialId == seed.MaterialId)).ShouldBe(1);
+        (await context.ReceivingInfos.CountAsync(item => item.Id == documentId)).ShouldBe(1);
+        (await context.IdempotencyRecords.CountAsync(item => item.Key == idempotencyKey)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task CompleteDraft_ShouldRollbackHeaderAndFirstLineWhenSecondLineFails()
+    {
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        CompleteDraftSeed seed = await SeedDependenciesAsync();
+        await GrantDocumentPermissionsAsync(userId, seed.WarehouseId, includeEditAndView: true);
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage response = await HttpClient.PostAsJsonAsync("warehouse-documents/complete-draft", new
+        {
+            warehouseId = seed.WarehouseId,
+            documentType = "Receiving",
+            lines = new[]
+            {
+                new { materialId = seed.MaterialId, quantity = 1m, unitId = seed.UnitId },
+                new { materialId = Guid.NewGuid(), quantity = 1m, unitId = seed.UnitId }
+            },
+            receivingInfo = new { supplierRef = seed.SupplierName, supplierInvoiceRef = (string?)null }
+        });
+
+        response.IsSuccessStatusCode.ShouldBeFalse();
+        await AssertNoCompleteDraftAggregateAsync(seed, Guid.Empty);
     }
 
     [Fact]
@@ -291,10 +373,11 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
         var material = Material.Create(
             Guid.NewGuid(), family.Id, unit.Id, $"Complete material {suffix}", null, $"CM{suffix}",
             MaterialKind.Consumable, TrackingType.Quantity, false, null);
+        var capability = WarehouseCapability.Create(Guid.NewGuid(), warehouse.Id, materialDomain.Id);
         string supplierName = $"Complete supplier {suffix}";
-        context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material);
+        context.AddRange(organization, site, warehouse, materialDomain, category, family, unit, material, capability);
         await context.SaveChangesAsync();
-        return new CompleteDraftSeed(warehouse.Id, material.Id, unit.Id, supplierName);
+        return new CompleteDraftSeed(warehouse.Id, materialDomain.Id, material.Id, unit.Id, capability.Id, supplierName);
     }
 
     private async Task GrantDocumentPermissionsAsync(
@@ -325,6 +408,30 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
         await context.SaveChangesAsync();
     }
 
+    private async Task AddCatalogViewPermissionAsync(Guid userId)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Guid roleId = await context.UserRoleScopes.Where(item => item.UserId == userId)
+            .Select(item => item.RoleId).SingleAsync();
+        context.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.CatalogViewId));
+        await context.SaveChangesAsync();
+    }
+
+    private async Task AssertNoCompleteDraftAggregateAsync(CompleteDraftSeed seed, Guid idempotencyKey)
+    {
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await context.WarehouseDocuments.CountAsync(item => item.WarehouseId == seed.WarehouseId &&
+            item.DocumentType == DocumentType.Receiving)).ShouldBe(0);
+        (await context.DocumentLines.CountAsync(item => item.MaterialId == seed.MaterialId)).ShouldBe(0);
+        (await context.ReceivingInfos.AnyAsync(item => item.Id == seed.WarehouseId)).ShouldBeFalse();
+        (await context.IdempotencyRecords.AnyAsync(item => item.Key == idempotencyKey)).ShouldBeFalse();
+        Guid siteId = await context.Warehouses.Where(item => item.Id == seed.WarehouseId)
+            .Select(item => item.SiteId).SingleAsync();
+        (await context.DocumentSequences.CountAsync(item => item.SiteId == siteId && item.Year == DateTime.UtcNow.Year)).ShouldBe(0);
+    }
+
     private async Task<HttpResponseMessage> PostWithIdempotencyKeyAsync(object payload, Guid key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "warehouse-documents/complete-draft")
@@ -338,5 +445,6 @@ public sealed class CompleteWarehouseDocumentDraftApiTests : BaseIntegrationTest
     private static async Task<JsonDocument> ReadJsonAsync(HttpResponseMessage response) =>
         JsonDocument.Parse(await response.Content.ReadAsStringAsync());
 
-    private sealed record CompleteDraftSeed(Guid WarehouseId, Guid MaterialId, Guid UnitId, string SupplierName);
+    private sealed record CompleteDraftSeed(Guid WarehouseId, Guid MaterialDomainId, Guid MaterialId, Guid UnitId,
+        Guid CapabilityId, string SupplierName);
 }

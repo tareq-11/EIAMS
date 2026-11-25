@@ -2,6 +2,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Messaging;
 using Application.MaterialUnitConversions.Remove;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SharedKernel;
 using Web.Api.Infrastructure;
 
@@ -18,9 +19,10 @@ public sealed class RemoveController(ICommandHandler<RemoveMaterialUnitConversio
     public async Task<IResult> Handle(
         Guid materialId,
         Guid conversionId,
+        [FromQuery, BindRequired] int expectedRowVersion,
         CancellationToken cancellationToken)
     {
-        var command = new RemoveMaterialUnitConversionCommand(materialId, conversionId);
+        var command = new RemoveMaterialUnitConversionCommand(materialId, conversionId, expectedRowVersion);
 
         Result result = await handler.Handle(command, cancellationToken);
 

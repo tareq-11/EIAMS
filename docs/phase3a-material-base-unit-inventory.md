@@ -466,3 +466,23 @@ adjustment change (D-ADJ-01 / BDM v1.2.0: every adjustment write requires the cr
 AND `document.post`). It seeds a Consumable/Quantity material with classification provenance for
 the draft adjustment fixtures, so it appears in the classification sweep above. It changes no
 classification semantics.
+
+### Catalog-scoped draft material picker additions
+
+These catalog-authorization additions read material classification while filtering the eligible
+materials returned to draft document pickers. The integration tests seed classified materials to
+verify catalog visibility and warehouse-capability filtering; they do not change classification
+semantics:
+
+- `src/Application/WarehouseDocuments/SearchCreationMaterials/CreationMaterialEligibility.cs` —
+  projects `MaterialKind` and `TrackingType`, and derives `RequiresAssetNumber`, for materials
+  eligible for complete-draft creation within the caller's catalog scope and the warehouse's
+  active material-domain capabilities.
+- `src/Application/WarehouseDocuments/SearchDraftMaterials/SearchDraftMaterialsQueryHandler.cs` —
+  projects the same classification fields for draft-document material search after applying catalog
+  visibility and active document-warehouse domain/operation capability filters.
+- `tests/IntegrationTests/Authorization/CatalogReadScopeIntegrationTests.cs` — seeds
+  Consumable/Quantity materials to verify catalog reads are scoped before paging and by-id lookup.
+- `tests/IntegrationTests/Authorization/DraftMaterialPickerIntegrationTests.cs` — seeds classified
+  materials to verify draft-picker capability filtering and creation-picker authorization/recheck
+  behavior.

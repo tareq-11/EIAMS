@@ -13,7 +13,9 @@ namespace Web.Api.Controllers.MaterialUnitConversions;
 public sealed class UpdateController(
     ICommandHandler<UpdateMaterialUnitConversionCommand> handler) : ControllerBase
 {
-    public sealed record RequestBody([property: JsonRequired] decimal Factor);
+    public sealed record RequestBody(
+        [property: JsonRequired] decimal Factor,
+        [property: JsonRequired] int ExpectedRowVersion);
 
     [HttpPut("{conversionId:guid}")]
     [ProducesResponseType<ApiResponse<EmptyResponse>>(StatusCodes.Status200OK)]
@@ -24,7 +26,8 @@ public sealed class UpdateController(
         RequestBody request,
         CancellationToken cancellationToken)
     {
-        var command = new UpdateMaterialUnitConversionCommand(materialId, conversionId, request.Factor);
+        var command = new UpdateMaterialUnitConversionCommand(
+            materialId, conversionId, request.Factor, request.ExpectedRowVersion);
 
         Result result = await handler.Handle(command, cancellationToken);
 

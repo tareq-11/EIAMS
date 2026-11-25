@@ -43,31 +43,37 @@ public static class PermissionCodes
         public const string Manage = "admin.role.manage";
     }
 
-    public static class UnitsOfMeasure
+    public static class Catalog
     {
         public const string View = "catalog.view";
         public const string Manage = "catalog.manage";
+    }
+
+    public static class UnitsOfMeasure
+    {
+        public const string View = Catalog.View;
+        public const string Manage = Catalog.Manage;
     }
 
     public static class MaterialDomains
     {
-        public const string Manage = "catalog.manage";
+        public const string Manage = Catalog.Manage;
     }
 
     public static class MaterialCategories
     {
-        public const string Manage = "catalog.manage";
+        public const string Manage = Catalog.Manage;
     }
 
     public static class MaterialFamilies
     {
-        public const string Manage = "catalog.manage";
+        public const string Manage = Catalog.Manage;
     }
 
     public static class Materials
     {
-        public const string View = "catalog.view";
-        public const string Manage = "catalog.manage";
+        public const string View = Catalog.View;
+        public const string Manage = Catalog.Manage;
     }
 
     public static class Warehouses

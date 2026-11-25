@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Domain.MaterialUnitConversions;
+
 namespace Application.MaterialUnitConversions.GetByMaterial;
 
 public sealed class MaterialUnitConversionResponse
@@ -11,4 +14,9 @@ public sealed class MaterialUnitConversionResponse
     public Guid ToBaseUnitId { get; init; }
 
     public decimal Factor { get; init; }
+
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public MaterialUnitConversionStatus Status { get; init; }
+
+    public int RowVersion { get; init; }
 }

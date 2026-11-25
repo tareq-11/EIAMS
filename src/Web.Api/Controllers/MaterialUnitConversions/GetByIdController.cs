@@ -22,9 +22,10 @@ public sealed class GetByIdController(
     public async Task<IResult> Handle(
         Guid materialId,
         Guid conversionId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] bool includeArchived = false)
     {
-        var query = new GetMaterialUnitConversionByIdQuery(materialId, conversionId);
+        var query = new GetMaterialUnitConversionByIdQuery(materialId, conversionId, includeArchived);
 
         Result<MaterialUnitConversionResponse> result = await handler.Handle(query, cancellationToken);
 

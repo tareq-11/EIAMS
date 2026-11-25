@@ -5,4 +5,5 @@ namespace Application.MaterialUnitConversions.GetById;
 
 public sealed record GetMaterialUnitConversionByIdQuery(
     Guid MaterialId,
-    Guid ConversionId) : IQuery<MaterialUnitConversionResponse>;
+    Guid ConversionId,
+    bool IncludeArchived = false) : IQuery<MaterialUnitConversionResponse>;

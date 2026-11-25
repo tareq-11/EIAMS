@@ -1,5 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
+using Application.Abstractions.Data;
+using Application.Abstractions.Materials;
 using Application.DocumentLines;
 using Application.MaterialUnitConversions.Remove;
 using Application.MaterialUnitConversions.Update;
@@ -34,11 +36,11 @@ public sealed class MaterialUnitConversionProvenanceTests : BaseHandlerTest
         await using TestDbContext context = CreateDbContext();
         ConversionSeed seed = await SeedConversionAsync(context, DocumentStatus.Submitted);
         var handler = new UpdateMaterialUnitConversionCommandHandler(
-            context, CreateUserContext(), CreateAuthorization(true));
+            context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
 
         // Act
         Result result = await handler.Handle(
-            new UpdateMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId, 99m),
+            new UpdateMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId, 99m, 1),
             CancellationToken.None);
 
         // Assert
@@ -59,11 +61,11 @@ public sealed class MaterialUnitConversionProvenanceTests : BaseHandlerTest
         context.StockMovements.Add(movement.Value);
         await context.SaveChangesAsync();
         var handler = new RemoveMaterialUnitConversionCommandHandler(
-            context, CreateUserContext(), CreateAuthorization(true));
+            context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
 
         // Act
         Result result = await handler.Handle(
-            new RemoveMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId),
+            new RemoveMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId, 1),
             CancellationToken.None);
 
         // Assert
@@ -79,11 +81,11 @@ public sealed class MaterialUnitConversionProvenanceTests : BaseHandlerTest
         await using TestDbContext context = CreateDbContext();
         ConversionSeed seed = await SeedConversionAsync(context, DocumentStatus.Draft);
         var handler = new UpdateMaterialUnitConversionCommandHandler(
-            context, CreateUserContext(), CreateAuthorization(true));
+            context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
 
         // Act
         Result result = await handler.Handle(
-            new UpdateMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId, 42m),
+            new UpdateMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId, 42m, 1),
             CancellationToken.None);
 
         // Assert
@@ -98,11 +100,11 @@ public sealed class MaterialUnitConversionProvenanceTests : BaseHandlerTest
         await using TestDbContext context = CreateDbContext();
         ConversionSeed seed = await SeedConversionAsync(context, DocumentStatus.Draft);
         var handler = new RemoveMaterialUnitConversionCommandHandler(
-            context, CreateUserContext(), CreateAuthorization(true));
+            context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
 
         // Act
         Result result = await handler.Handle(
-            new RemoveMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId),
+            new RemoveMaterialUnitConversionCommand(seed.MaterialId, seed.ConversionId, 1),
             CancellationToken.None);
 
         // Assert
@@ -186,6 +188,21 @@ public sealed class MaterialUnitConversionProvenanceTests : BaseHandlerTest
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(authorized));
         return authorization;
+    }
+
+    private static IApplicationTransaction CreateTransaction()
+    {
+        IApplicationTransaction transaction = Substitute.For<IApplicationTransaction>();
+        transaction.ExecuteAsync(Arg.Any<Func<CancellationToken, Task<Result>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result>>>(0)(call.ArgAt<CancellationToken>(1)));
+        return transaction;
+    }
+
+    private static IMaterialOperationLock CreateMaterialLock()
+    {
+        IMaterialOperationLock materialLock = Substitute.For<IMaterialOperationLock>();
+        materialLock.AcquireAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        return materialLock;
     }
 
     private sealed record ConversionSeed(Guid MaterialId, Guid ConversionId, Guid DocumentId, Guid LineId);
