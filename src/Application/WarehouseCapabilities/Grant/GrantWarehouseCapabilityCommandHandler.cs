@@ -1,6 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
 using Domain.Common;
 using Domain.MaterialDomains;
@@ -15,10 +16,15 @@ internal sealed class GrantWarehouseCapabilityCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IDatabaseExceptionClassifier databaseExceptionClassifier)
+    IDatabaseExceptionClassifier databaseExceptionClassifier,
+    IApplicationTransaction transaction,
+    IWarehouseOperationLock warehouseOperationLock)
     : ICommandHandler<GrantWarehouseCapabilityCommand, Guid>
 {
-    public async Task<Result<Guid>> Handle(GrantWarehouseCapabilityCommand command, CancellationToken cancellationToken)
+    public Task<Result<Guid>> Handle(GrantWarehouseCapabilityCommand command, CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(ct => HandleInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result<Guid>> HandleInTransactionAsync(GrantWarehouseCapabilityCommand command, CancellationToken cancellationToken)
     {
         bool authorized = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
@@ -31,6 +37,8 @@ internal sealed class GrantWarehouseCapabilityCommandHandler(
         {
             return Result.Failure<Guid>(WarehouseCapabilityErrors.Forbidden);
         }
+
+        await warehouseOperationLock.AcquireAsync([command.WarehouseId], cancellationToken);
 
         if (!await context.Warehouses.AnyAsync(w => w.Id == command.WarehouseId, cancellationToken))
         {

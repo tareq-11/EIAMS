@@ -12,13 +12,26 @@ internal sealed class MaterialUnitConversionConfiguration : IEntityTypeConfigura
     {
         builder.HasKey(c => c.Id);
 
-        builder.HasIndex(c => new { c.MaterialId, c.FromUnitId }).IsUnique();
+        builder.HasIndex(c => new { c.MaterialId, c.FromUnitId })
+            .HasFilter("status = 'Active'")
+            .IsUnique();
 
         builder.Property(c => c.Factor).HasPrecision(18, 6);
+        builder.Property(c => c.Status).HasConversion<string>().HasMaxLength(20);
+        builder.Property(c => c.RowVersion).IsConcurrencyToken();
 
-        builder.ToTable(tableBuilder => tableBuilder.HasCheckConstraint(
-            "ck_material_unit_conversions_positive_factor",
-            "factor > 0"));
+        builder.ToTable(tableBuilder =>
+        {
+            tableBuilder.HasCheckConstraint(
+                "ck_material_unit_conversions_positive_factor",
+                "factor > 0");
+            tableBuilder.HasCheckConstraint(
+                "ck_material_unit_conversions_row_version_positive",
+                "row_version > 0");
+            tableBuilder.HasCheckConstraint(
+                "ck_material_unit_conversions_status_valid",
+                "status IN ('Active', 'Archived')");
+        });
 
         builder.HasOne<Material>().WithMany().HasForeignKey(c => c.MaterialId);
 

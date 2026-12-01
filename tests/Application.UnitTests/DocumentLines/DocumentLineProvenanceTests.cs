@@ -4,6 +4,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Materials;
 using Application.Abstractions.Posting;
+using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Warehouses;
 using Application.DocumentLines;
 using Application.DocumentLines.Add;
@@ -42,7 +43,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         CatalogSeed seed = await SeedCatalogAsync(context);
         AddDocumentLineCommandHandler handler = new(
             context, CreateUserContext(), CreateAuthorization(true), AssetOptions(),
-            Substitute.For<ICapabilityCheckService>(), Options.Create(new WarehouseCapabilityMigrationOptions()));
+            CreateCapabilities(), Options.Create(new WarehouseCapabilityMigrationOptions()),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
 
         // Act
         Result<Guid> result = await handler.Handle(
@@ -73,12 +75,15 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
             where material.Id == seed.MaterialId
             select category.MaterialDomainId).SingleAsync();
         ICapabilityCheckService capabilities = Substitute.For<ICapabilityCheckService>();
+        capabilities.EnsureDomainCapabilitiesActiveAsync(Arg.Any<Guid>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Success()));
         capabilities.EnsureAllowedAsync(
                 Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<OperationType>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Failure(Error.Problem("Test.CapabilityDenied", "Denied for test."))));
         AddDocumentLineCommandHandler handler = new(
             context, CreateUserContext(), CreateAuthorization(true), AssetOptions(), capabilities,
-            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }));
+            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
 
         Result<Guid> result = await handler.Handle(
             new AddDocumentLineCommand(seed.DocumentId, seed.MaterialId, 1m, seed.BaseUnitId,
@@ -92,6 +97,56 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
     }
 
     [Fact]
+    public async Task Add_ShouldRejectWhenDomainCapabilityIsInactiveEvenWhenOperationModeIsDisabled()
+    {
+        await using TestDbContext context = CreateDbContext();
+        CatalogSeed seed = await SeedCatalogAsync(context);
+        ICapabilityCheckService capabilities = Substitute.For<ICapabilityCheckService>();
+        capabilities.EnsureDomainCapabilitiesActiveAsync(Arg.Any<Guid>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Failure(Error.Problem("Test.DomainCapabilityInactive", "Inactive."))));
+        var handler = new AddDocumentLineCommandHandler(
+            context, CreateUserContext(), CreateAuthorization(true), AssetOptions(), capabilities,
+            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = false }),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
+
+        Result<Guid> result = await handler.Handle(new AddDocumentLineCommand(
+            seed.DocumentId, seed.MaterialId, 1m, seed.BaseUnitId, null, null, null, null, seed.RowVersion),
+            CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Test.DomainCapabilityInactive");
+        context.DocumentLines.ShouldBeEmpty();
+        await capabilities.DidNotReceive().EnsureAllowedAsync(
+            Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<OperationType>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Update_ShouldRejectWhenDomainCapabilityIsInactive()
+    {
+        await using TestDbContext context = CreateDbContext();
+        CatalogSeed seed = await SeedCatalogAsync(context);
+        int rowVersion = await AddLineAsync(context, seed, seed.BaseUnitId, 5m);
+        DocumentLine line = await context.DocumentLines.SingleAsync(item => item.DocumentId == seed.DocumentId);
+        ICapabilityCheckService capabilities = Substitute.For<ICapabilityCheckService>();
+        capabilities.EnsureDomainCapabilitiesActiveAsync(Arg.Any<Guid>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Failure(Error.Problem("Test.DomainCapabilityInactive", "Inactive."))));
+        capabilities.EnsureAllowedAsync(Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<OperationType>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Success()));
+        var handler = new UpdateDocumentLineCommandHandler(
+            context, CreateUserContext(), CreateAuthorization(true), AssetOptions(), capabilities,
+            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = false }),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
+
+        Result result = await handler.Handle(new UpdateDocumentLineCommand(
+            seed.DocumentId, line.Id, 12m, seed.BaseUnitId, null, null, null, null, rowVersion),
+            CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Test.DomainCapabilityInactive");
+        (await context.DocumentLines.FindAsync(line.Id))!.BaseQuantity.ShouldBe(5m);
+    }
+
+    [Fact]
     public async Task Update_ShouldNotMutateLineOrDocument_WhenCapabilityIsDenied()
     {
         await using TestDbContext context = CreateDbContext();
@@ -102,12 +157,15 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         decimal originalQuantity = line.BaseQuantity;
         int originalDocumentVersion = document!.RowVersion;
         ICapabilityCheckService capabilities = Substitute.For<ICapabilityCheckService>();
+        capabilities.EnsureDomainCapabilitiesActiveAsync(Arg.Any<Guid>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Success()));
         capabilities.EnsureAllowedAsync(
                 Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<OperationType>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(Result.Failure(Error.Problem("Test.CapabilityDenied", "Denied for test."))));
         var handler = new UpdateDocumentLineCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), AssetOptions(), capabilities,
-            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }));
+            Options.Create(new WarehouseCapabilityMigrationOptions { UseOperationCapabilities = true }),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
 
         Result result = await handler.Handle(new UpdateDocumentLineCommand(
             seed.DocumentId, line.Id, 12m, seed.BaseUnitId, null, null, null, null, rowVersion),
@@ -133,7 +191,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         await context.SaveChangesAsync();
         var handler = new AddDocumentLineCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), AssetOptions(),
-            Substitute.For<ICapabilityCheckService>(), Options.Create(new WarehouseCapabilityMigrationOptions()));
+            CreateCapabilities(), Options.Create(new WarehouseCapabilityMigrationOptions()),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
 
         // Act
         Result<Guid> result = await handler.Handle(
@@ -164,7 +223,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         CatalogSeed seed = await SeedCatalogAsync(context);
         var addHandler = new AddDocumentLineCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), AssetOptions(),
-            Substitute.For<ICapabilityCheckService>(), Options.Create(new WarehouseCapabilityMigrationOptions()));
+            CreateCapabilities(), Options.Create(new WarehouseCapabilityMigrationOptions()),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
         Result<Guid> added = await addHandler.Handle(
             new AddDocumentLineCommand(
                 seed.DocumentId, seed.MaterialId, 5m, seed.BaseUnitId, null, null, null, null, seed.RowVersion),
@@ -174,7 +234,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         await context.SaveChangesAsync();
         var updateHandler = new UpdateDocumentLineCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), AssetOptions(),
-            Substitute.For<ICapabilityCheckService>(), Options.Create(new WarehouseCapabilityMigrationOptions()));
+            CreateCapabilities(), Options.Create(new WarehouseCapabilityMigrationOptions()),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
         WarehouseDocument document = await context.WarehouseDocuments.FindAsync(seed.DocumentId);
         int rowVersion = document!.RowVersion;
 
@@ -203,7 +264,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         await context.SaveChangesAsync();
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
-            CreateMaterialLock(), AssetOptions(), []);
+            CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
+            CreateCapabilities(), AssetOptions(), []);
 
         // Act
         Result result = await handler.Handle(
@@ -231,7 +293,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         await context.SaveChangesAsync();
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
-            CreateMaterialLock(), AssetOptions(), []);
+            CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
+            CreateCapabilities(), AssetOptions(), []);
 
         // Act
         Result result = await handler.Handle(
@@ -257,7 +320,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         await context.SaveChangesAsync();
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
-            CreateMaterialLock(), AssetOptions(), []);
+            CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
+            CreateCapabilities(), AssetOptions(), []);
 
         // Act
         Result result = await handler.Handle(
@@ -277,7 +341,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         int rowVersion = await AddLineAsync(context, seed, seed.BaseUnitId, 5m);
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
-            CreateMaterialLock(), AssetOptions(), []);
+            CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
+            CreateCapabilities(), AssetOptions(), []);
 
         // Act
         Result result = await handler.Handle(
@@ -470,7 +535,8 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
     {
         var handler = new AddDocumentLineCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), AssetOptions(),
-            Substitute.For<ICapabilityCheckService>(), Options.Create(new WarehouseCapabilityMigrationOptions()));
+            CreateCapabilities(), Options.Create(new WarehouseCapabilityMigrationOptions()),
+            CreateTransaction(), CreateMaterialLock(), CreateWarehouseOperationLock());
         Result<Guid> result = await handler.Handle(
             new AddDocumentLineCommand(
                 seed.DocumentId, seed.MaterialId, quantity, unitId, null, null, null, null, seed.RowVersion),
@@ -524,6 +590,10 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         transaction.ExecuteAsync(Arg.Any<Func<CancellationToken, Task<Result>>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result>>>(0)(
                 call.ArgAt<CancellationToken>(1)));
+        transaction.ExecuteAsync<Guid>(
+                Arg.Any<Func<CancellationToken, Task<Result<Guid>>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result<Guid>>>>(0)(
+                call.ArgAt<CancellationToken>(1)));
         return transaction;
     }
 
@@ -533,6 +603,27 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         materialLock.AcquireAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
             .Returns(Task.CompletedTask);
         return materialLock;
+    }
+
+    private static ICapabilityCheckService CreateCapabilities()
+    {
+        ICapabilityCheckService capabilities = Substitute.For<ICapabilityCheckService>();
+        capabilities.EnsureDomainCapabilitiesActiveAsync(
+                Arg.Any<Guid>(), Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Success()));
+        capabilities.EnsureAllowedAsync(
+                Arg.Any<Guid>(), Arg.Any<Guid>(), Arg.Any<OperationType>(), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(Result.Success()));
+        return capabilities;
+    }
+
+    private static IDocumentPostingScopeResolver CreatePostingScopeResolver()
+    {
+        IDocumentPostingScopeResolver resolver = Substitute.For<IDocumentPostingScopeResolver>();
+        resolver.ResolveAsync(Arg.Any<WarehouseDocument>(), Arg.Any<CancellationToken>())
+            .Returns(call => Task.FromResult(Result.Success<IReadOnlyCollection<Guid>>(
+                [call.ArgAt<WarehouseDocument>(0).WarehouseId])));
+        return resolver;
     }
 
     private static IUserContext CreateUserContext()

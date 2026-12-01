@@ -129,11 +129,26 @@ internal static class DocumentLineCatalogResolver
                 .SingleOrDefaultAsync(
                     c => c.MaterialId == materialId &&
                          c.FromUnitId == unitId &&
-                         c.ToBaseUnitId == row.Material.BaseUnitId,
+                         c.ToBaseUnitId == row.Material.BaseUnitId &&
+                         c.Status == MaterialUnitConversionStatus.Active,
                     cancellationToken);
 
             if (conversion is null)
             {
+                Guid? archivedConversionId = await context.MaterialUnitConversions
+                    .AsNoTracking()
+                    .Where(c => c.MaterialId == materialId && c.FromUnitId == unitId &&
+                                c.ToBaseUnitId == row.Material.BaseUnitId &&
+                                c.Status == MaterialUnitConversionStatus.Archived)
+                    .OrderBy(c => c.Id)
+                    .Select(c => (Guid?)c.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (archivedConversionId is not null)
+                {
+                    return Result.Failure<DocumentLineCatalogContext>(
+                        MaterialUnitConversionErrors.Archived(archivedConversionId.Value));
+                }
+
                 return Result.Failure<DocumentLineCatalogContext>(
                     DocumentLineErrors.UnitConversionNotFound(materialId, unitId.Value));
             }

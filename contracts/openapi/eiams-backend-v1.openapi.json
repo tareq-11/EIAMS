@@ -6991,6 +6991,14 @@
               "type": "integer",
               "format": "int32"
             }
+          },
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
           }
         ],
         "responses": {
@@ -7037,6 +7045,75 @@
         }
       }
     },
+    "/api/v1/catalog/materials/{materialId}/unit-conversions/{conversionId}/archive": {
+      "post": {
+        "tags": [
+          "MaterialUnitConversions"
+        ],
+        "operationId": "MaterialUnitConversions_Archive_POST_api_v1_catalog_materials_materialId_unit_conversions_conversionId_archive",
+        "parameters": [
+          {
+            "name": "materialId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "conversionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.MaterialUnitConversions.ArchiveController-RequestBody"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.MaterialUnitConversions.ArchiveController-RequestBody"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.MaterialUnitConversions.ArchiveController-RequestBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/materials/{materialId}/unit-conversions/{conversionId}": {
       "get": {
         "tags": [
@@ -7060,6 +7137,14 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "includeArchived",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           }
         ],
@@ -7128,6 +7213,15 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "expectedRowVersion",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
             }
           }
         ],
@@ -7215,6 +7309,75 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.EmptyResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/materials/{materialId}/unit-conversions/{conversionId}/replace": {
+      "post": {
+        "tags": [
+          "MaterialUnitConversions"
+        ],
+        "operationId": "MaterialUnitConversions_Replace_POST_api_v1_catalog_materials_materialId_unit_conversions_conversionId_replace",
+        "parameters": [
+          {
+            "name": "materialId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "conversionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.MaterialUnitConversions.ReplaceController-RequestBody"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.MaterialUnitConversions.ReplaceController-RequestBody"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.MaterialUnitConversions.ReplaceController-RequestBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.ResourceIdResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.ResourceIdResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Web.Api.Infrastructure.ResourceIdResponse, Web.Api, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -13426,6 +13589,170 @@
         }
       }
     },
+    "/api/v1/warehouse-documents/creation-materials": {
+      "get": {
+        "tags": [
+          "WarehouseDocuments"
+        ],
+        "operationId": "WarehouseDocuments_CreationMaterials_GET_api_v1_warehouse_documents_creation_materials",
+        "parameters": [
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Domain.Common.DocumentType"
+            }
+          },
+          {
+            "name": "creationFlow",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Application.WarehouseDocuments.SearchCreationMaterials.WarehouseDocumentCreationFlow"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Page",
+            "in": "query",
+            "schema": {
+              "maximum": 21474836,
+              "minimum": 1,
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/warehouse-documents/{documentId}": {
       "get": {
         "tags": [
@@ -13897,6 +14224,142 @@
         }
       }
     },
+    "/api/v1/warehouse-documents/creation-materials/recheck": {
+      "post": {
+        "tags": [
+          "WarehouseDocuments"
+        ],
+        "operationId": "WarehouseDocuments_RecheckCreationMaterials_POST_api_v1_warehouse_documents_creation_materials_recheck",
+        "parameters": [
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "documentType",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Domain.Common.DocumentType"
+            }
+          },
+          {
+            "name": "creationFlow",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Application.WarehouseDocuments.SearchCreationMaterials.WarehouseDocumentCreationFlow"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.WarehouseDocuments.RecheckCreationMaterialsRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.WarehouseDocuments.RecheckCreationMaterialsRequest"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/Web.Api.Controllers.WarehouseDocuments.RecheckCreationMaterialsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/warehouse-documents/{documentId}/reject": {
       "post": {
         "tags": [
@@ -14196,6 +14659,154 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/warehouse-documents/{documentId}/materials": {
+      "get": {
+        "tags": [
+          "WarehouseDocuments"
+        ],
+        "operationId": "WarehouseDocuments_SearchDraftMaterials_GET_api_v1_warehouse_documents_documentId_materials",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Page",
+            "in": "query",
+            "schema": {
+              "maximum": 21474836,
+              "minimum": 1,
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Materials.GetList.MaterialResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
             "content": {
               "text/plain": {
                 "schema": {
@@ -20738,6 +21349,8 @@
           "fromUnitId",
           "id",
           "materialId",
+          "rowVersion",
+          "status",
           "toBaseUnitId"
         ],
         "type": "object",
@@ -20761,6 +21374,13 @@
           "factor": {
             "type": "number",
             "format": "double"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Domain.MaterialUnitConversions.MaterialUnitConversionStatus"
+          },
+          "rowVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -23167,6 +23787,13 @@
         },
         "additionalProperties": false
       },
+      "Application.WarehouseDocuments.SearchCreationMaterials.WarehouseDocumentCreationFlow": {
+        "enum": [
+          "CompleteDraft",
+          "Adjustment"
+        ],
+        "type": "string"
+      },
       "Application.WarehouseMaterialSettings.GetByWarehouse.WarehouseMaterialSettingResponse": {
         "required": [
           "id",
@@ -23521,6 +24148,13 @@
           "Enterprise",
           "Site",
           "Warehouse"
+        ],
+        "type": "string"
+      },
+      "Domain.MaterialUnitConversions.MaterialUnitConversionStatus": {
+        "enum": [
+          "Active",
+          "Archived"
         ],
         "type": "string"
       },
@@ -24481,8 +25115,22 @@
         },
         "additionalProperties": false
       },
-      "Web.Api.Controllers.MaterialUnitConversions.UpdateController-RequestBody": {
+      "Web.Api.Controllers.MaterialUnitConversions.ArchiveController-RequestBody": {
         "required": [
+          "expectedRowVersion"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedRowVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Controllers.MaterialUnitConversions.ReplaceController-RequestBody": {
+        "required": [
+          "expectedRowVersion",
           "factor"
         ],
         "type": "object",
@@ -24490,6 +25138,28 @@
           "factor": {
             "type": "number",
             "format": "double"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Controllers.MaterialUnitConversions.UpdateController-RequestBody": {
+        "required": [
+          "expectedRowVersion",
+          "factor"
+        ],
+        "type": "object",
+        "properties": {
+          "factor": {
+            "type": "number",
+            "format": "double"
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -24542,11 +25212,16 @@
       },
       "Web.Api.Controllers.Materials.SetMaterialStatusController-RequestBody": {
         "required": [
+          "expectedCatalogVersion",
           "status"
         ],
         "type": "object",
         "properties": {
           "status": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "expectedCatalogVersion": {
             "type": "integer",
             "format": "int32"
           }
@@ -25215,6 +25890,22 @@
           "expectedRowVersion": {
             "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Controllers.WarehouseDocuments.RecheckCreationMaterialsRequest": {
+        "required": [
+          "materialIds"
+        ],
+        "type": "object",
+        "properties": {
+          "materialIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         },
         "additionalProperties": false

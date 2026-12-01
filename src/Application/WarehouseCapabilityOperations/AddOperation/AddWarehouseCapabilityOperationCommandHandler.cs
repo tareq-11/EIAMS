@@ -1,6 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
 using Domain.Common;
 using Domain.WarehouseCapabilities;
@@ -14,17 +15,25 @@ internal sealed class AddWarehouseCapabilityOperationCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
-    IDatabaseExceptionClassifier databaseExceptionClassifier)
+    IDatabaseExceptionClassifier databaseExceptionClassifier,
+    IApplicationTransaction transaction,
+    IWarehouseOperationLock warehouseOperationLock)
     : ICommandHandler<AddWarehouseCapabilityOperationCommand, Guid>
 {
-    public async Task<Result<Guid>> Handle(
+    public Task<Result<Guid>> Handle(
+        AddWarehouseCapabilityOperationCommand command,
+        CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(ct => HandleInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result<Guid>> HandleInTransactionAsync(
         AddWarehouseCapabilityOperationCommand command,
         CancellationToken cancellationToken)
     {
-        WarehouseCapability? capability = await context.WarehouseCapabilities
-            .SingleOrDefaultAsync(c => c.Id == command.CapabilityId, cancellationToken);
-
-        if (capability is null)
+        Guid? warehouseId = await context.WarehouseCapabilities.AsNoTracking()
+            .Where(item => item.Id == command.CapabilityId)
+            .Select(item => (Guid?)item.WarehouseId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (warehouseId is null)
         {
             return Result.Failure<Guid>(WarehouseCapabilityErrors.NotFound(command.CapabilityId));
         }
@@ -33,12 +42,21 @@ internal sealed class AddWarehouseCapabilityOperationCommandHandler(
             userContext.UserId,
             PermissionCodes.WarehouseCapabilities.Manage,
             ScopeType.Warehouse,
-            capability.WarehouseId,
+            warehouseId.Value,
             cancellationToken);
 
         if (!authorized)
         {
             return Result.Failure<Guid>(WarehouseCapabilityOperationErrors.Forbidden);
+        }
+
+        await warehouseOperationLock.AcquireAsync([warehouseId.Value], cancellationToken);
+
+        WarehouseCapability? capability = await context.WarehouseCapabilities
+            .SingleOrDefaultAsync(item => item.Id == command.CapabilityId, cancellationToken);
+        if (capability is null)
+        {
+            return Result.Failure<Guid>(WarehouseCapabilityErrors.NotFound(command.CapabilityId));
         }
 
         if (capability.Status != Status.Active)

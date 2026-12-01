@@ -41,12 +41,14 @@ using Infrastructure.WarehouseDocuments;
 using Infrastructure.Warehouses;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Authorization.Policy;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
@@ -81,6 +83,7 @@ public static class DependencyInjection
         services.AddScoped<IAuditOperationContextAccessor, AuditOperationContextAccessor>();
 
         services.AddScoped<IRequestAuditContext, RequestAuditContext>();
+        services.AddScoped<ICatalogWriteDenialAuditWriter, CatalogWriteDenialAuditWriter>();
 
         services.AddSingleton<AuditEntityRegistry>();
 
@@ -499,6 +502,12 @@ public static class DependencyInjection
 
         services.AddTransient<IAuthorizationHandler, PermissionAuthorizationHandler>();
         services.AddTransient<IAuthorizationHandler, AnyPermissionAuthorizationHandler>();
+
+        services.AddSingleton<IAuthorizationMiddlewareResultHandler>(serviceProvider =>
+            new CatalogWriteAuthorizationMiddlewareResultHandler(
+                serviceProvider.GetRequiredService<IServiceScopeFactory>(),
+                new AuthorizationMiddlewareResultHandler(),
+                serviceProvider.GetRequiredService<ILogger<CatalogWriteAuthorizationMiddlewareResultHandler>>()));
 
         services.AddTransient<IAuthorizationPolicyProvider, PermissionAuthorizationPolicyProvider>();
 

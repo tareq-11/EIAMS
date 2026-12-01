@@ -1,5 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
+using Application.Abstractions.Data;
+using Application.Abstractions.Materials;
 using Application.MaterialUnitConversions.Add;
 using Application.MaterialUnitConversions.GetById;
 using Application.MaterialUnitConversions.GetByMaterial;
@@ -74,6 +76,24 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         return authorization;
     }
 
+    private static IApplicationTransaction CreateTransaction()
+    {
+        IApplicationTransaction transaction = Substitute.For<IApplicationTransaction>();
+        transaction.ExecuteAsync(Arg.Any<Func<CancellationToken, Task<Result>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result>>>(0)(call.ArgAt<CancellationToken>(1)));
+        transaction.ExecuteAsync<Guid>(
+                Arg.Any<Func<CancellationToken, Task<Result<Guid>>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result<Guid>>>>(0)(call.ArgAt<CancellationToken>(1)));
+        return transaction;
+    }
+
+    private static IMaterialOperationLock CreateMaterialLock()
+    {
+        IMaterialOperationLock materialLock = Substitute.For<IMaterialOperationLock>();
+        materialLock.AcquireAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        return materialLock;
+    }
+
     [Fact]
     public async Task AddMaterialUnitConversion_Should_Succeed_WhenValid()
     {
@@ -83,7 +103,9 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         var handler = new AddMaterialUnitConversionCommandHandler(
             context,
             CreateUserContext(),
-            CreateAuthorization(true));
+            CreateAuthorization(true),
+            CreateTransaction(),
+            CreateMaterialLock());
 
         var command = new AddMaterialUnitConversionCommand(materialId, sourceUnitId, baseUnitId, 10m);
 
@@ -108,7 +130,10 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         context.MaterialUnitConversions.Add(conversion);
         await context.SaveChangesAsync();
 
-        var handler = new GetMaterialUnitConversionByIdQueryHandler(context);
+        IScopeAuthorizationService readAuthorization = Substitute.For<IScopeAuthorizationService>();
+        readAuthorization.GetCatalogReadScopeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new CatalogReadScope(ScopeType.Enterprise, null));
+        var handler = new GetMaterialUnitConversionByIdQueryHandler(context, readAuthorization, CreateUserContext());
         var query = new GetMaterialUnitConversionByIdQuery(materialId, conversion.Id);
 
         Result<MaterialUnitConversionResponse> result = await handler.Handle(query, CancellationToken.None);
@@ -138,9 +163,11 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         var handler = new UpdateMaterialUnitConversionCommandHandler(
             context,
             CreateUserContext(),
-            CreateAuthorization(true));
+            CreateAuthorization(true),
+            CreateTransaction(),
+            CreateMaterialLock());
 
-        var command = new UpdateMaterialUnitConversionCommand(materialId, conversion.Id, 24m);
+        var command = new UpdateMaterialUnitConversionCommand(materialId, conversion.Id, 24m, conversion.RowVersion);
 
         Result result = await handler.Handle(command, CancellationToken.None);
 
@@ -166,9 +193,11 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         var handler = new RemoveMaterialUnitConversionCommandHandler(
             context,
             CreateUserContext(),
-            CreateAuthorization(true));
+            CreateAuthorization(true),
+            CreateTransaction(),
+            CreateMaterialLock());
 
-        var command = new RemoveMaterialUnitConversionCommand(materialId, conversion.Id);
+        var command = new RemoveMaterialUnitConversionCommand(materialId, conversion.Id, conversion.RowVersion);
 
         Result result = await handler.Handle(command, CancellationToken.None);
 
@@ -187,10 +216,10 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         await context.SaveChangesAsync();
 
         var handler = new RemoveMaterialUnitConversionCommandHandler(
-            context, CreateUserContext(), CreateAuthorization(true));
+            context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
 
         Result result = await handler.Handle(
-            new RemoveMaterialUnitConversionCommand(Guid.NewGuid(), conversion.Id),
+            new RemoveMaterialUnitConversionCommand(Guid.NewGuid(), conversion.Id, conversion.RowVersion),
             CancellationToken.None);
 
         result.IsFailure.ShouldBeTrue();
@@ -209,7 +238,9 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         var handler = new AddMaterialUnitConversionCommandHandler(
             context,
             CreateUserContext(),
-            CreateAuthorization(true));
+            CreateAuthorization(true),
+            CreateTransaction(),
+            CreateMaterialLock());
 
         // FromUnitId == ToBaseUnitId == the material's base unit.
         Result<Guid> result = await handler.Handle(
@@ -231,7 +262,9 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         var handler = new AddMaterialUnitConversionCommandHandler(
             context,
             CreateUserContext(),
-            CreateAuthorization(true));
+            CreateAuthorization(true),
+            CreateTransaction(),
+            CreateMaterialLock());
 
         // Source and target both differ from the material's base unit.
         var anotherUnitId = Guid.NewGuid();
@@ -258,7 +291,9 @@ public sealed class MaterialUnitConversionHandlerTests : BaseHandlerTest
         var handler = new AddMaterialUnitConversionCommandHandler(
             context,
             CreateUserContext(),
-            CreateAuthorization(true));
+            CreateAuthorization(true),
+            CreateTransaction(),
+            CreateMaterialLock());
         var command = new AddMaterialUnitConversionCommand(materialId, sourceUnitId, baseUnitId, 10m);
 
         Result<Guid> first = await handler.Handle(command, CancellationToken.None);

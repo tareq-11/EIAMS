@@ -1,5 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
+using Application.Abstractions.Data;
+using Application.Abstractions.Materials;
 using Application.MaterialCategories.Create;
 using Application.MaterialCategories.Move;
 using Application.MaterialFamilies.Create;
@@ -167,7 +169,7 @@ public sealed class MaterialCatalogHandlerTests : BaseHandlerTest
         context.UnitsOfMeasure.Add(UnitOfMeasure.Create(wrongTargetUnitId, "Box", "box", "Count"));
         await context.SaveChangesAsync();
 
-        var handler = new AddMaterialUnitConversionCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+        var handler = new AddMaterialUnitConversionCommandHandler(context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
         var command = new AddMaterialUnitConversionCommand(seed.MaterialId, seed.SourceUnitId, wrongTargetUnitId, 10m);
 
         Result<Guid> result = await handler.Handle(command, CancellationToken.None);
@@ -185,7 +187,7 @@ public sealed class MaterialCatalogHandlerTests : BaseHandlerTest
         context.UnitsOfMeasure.Add(UnitOfMeasure.Create(weightUnitId, "Kilogram", "kg", "Weight"));
         await context.SaveChangesAsync();
 
-        var handler = new AddMaterialUnitConversionCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+        var handler = new AddMaterialUnitConversionCommandHandler(context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
         var command = new AddMaterialUnitConversionCommand(seed.MaterialId, weightUnitId, seed.BaseUnitId, 10m);
 
         Result<Guid> result = await handler.Handle(command, CancellationToken.None);
@@ -199,7 +201,7 @@ public sealed class MaterialCatalogHandlerTests : BaseHandlerTest
     {
         await using TestDbContext context = CreateDbContext();
         CatalogSeed seed = await SeedCatalogAsync(context);
-        var handler = new AddMaterialUnitConversionCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+        var handler = new AddMaterialUnitConversionCommandHandler(context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
         var command = new AddMaterialUnitConversionCommand(seed.MaterialId, seed.SourceUnitId, seed.BaseUnitId, 12m);
 
         Result<Guid> created = await handler.Handle(command, CancellationToken.None);
@@ -216,7 +218,10 @@ public sealed class MaterialCatalogHandlerTests : BaseHandlerTest
     {
         await using TestDbContext context = CreateDbContext();
         CatalogSeed seed = await SeedCatalogAsync(context);
-        var handler = new GetMaterialByIdQueryHandler(context, CreateCache());
+        IScopeAuthorizationService readAuthorization = Substitute.For<IScopeAuthorizationService>();
+        readAuthorization.GetCatalogReadScopeAsync(Arg.Any<Guid>(), Arg.Any<CancellationToken>())
+            .Returns(new CatalogReadScope(ScopeType.Enterprise, null));
+        var handler = new GetMaterialByIdQueryHandler(context, readAuthorization, CreateUserContext());
 
         Result<MaterialResponse> result = await handler.Handle(new GetMaterialByIdQuery(seed.MaterialId), CancellationToken.None);
 
@@ -282,6 +287,21 @@ public sealed class MaterialCatalogHandlerTests : BaseHandlerTest
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(authorized));
         return authorization;
+    }
+
+    private static IApplicationTransaction CreateTransaction()
+    {
+        IApplicationTransaction transaction = Substitute.For<IApplicationTransaction>();
+        transaction.ExecuteAsync<Guid>(Arg.Any<Func<CancellationToken, Task<Result<Guid>>>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.ArgAt<Func<CancellationToken, Task<Result<Guid>>>>(0)(call.ArgAt<CancellationToken>(1)));
+        return transaction;
+    }
+
+    private static IMaterialOperationLock CreateMaterialLock()
+    {
+        IMaterialOperationLock materialLock = Substitute.For<IMaterialOperationLock>();
+        materialLock.AcquireAsync(Arg.Any<IEnumerable<Guid>>(), Arg.Any<CancellationToken>()).Returns(Task.CompletedTask);
+        return materialLock;
     }
 
     private sealed record CatalogSeed(Guid DomainId, Guid BaseUnitId, Guid SourceUnitId, Guid MaterialId);

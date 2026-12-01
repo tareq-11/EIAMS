@@ -34,18 +34,25 @@ internal sealed class ScopeAuthorizationService(
         CancellationToken cancellationToken)
     {
         IReadOnlyList<UserPermissionScopeGrant> grants = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants;
-        return grants.Any(grant => grant.PermissionCode == permission);
+        return grants.Any(grant => grant.PermissionCode == permission) ||
+               permission == PermissionCodes.Catalog.View &&
+               grants.Any(grant => grant.PermissionCode == PermissionCodes.Catalog.Manage);
     }
 
     public async Task<IReadOnlyList<string>> GetEffectivePermissionCodesAsync(
         Guid userId,
         CancellationToken cancellationToken)
     {
-        return (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
+        string[] permissions = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
             .Select(grant => grant.PermissionCode)
             .Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal)
             .ToArray();
+        if (permissions.Contains(PermissionCodes.Catalog.Manage, StringComparer.Ordinal))
+        {
+            permissions = permissions.Append(PermissionCodes.Catalog.View).Distinct(StringComparer.Ordinal).ToArray();
+        }
+
+        return permissions.Order(StringComparer.Ordinal).ToArray();
     }
 
     public async Task<bool> HasPermissionInScopeAsync(
@@ -55,8 +62,12 @@ internal sealed class ScopeAuthorizationService(
         Guid? scopeId,
         CancellationToken cancellationToken)
     {
-        UserPermissionScopeGrant? grant = (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants
-            .FirstOrDefault(item => item.PermissionCode == permission);
+        IReadOnlyList<UserPermissionScopeGrant> grants =
+            (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants;
+        UserPermissionScopeGrant? grant = grants.FirstOrDefault(item => item.PermissionCode == permission) ??
+            (permission == PermissionCodes.Catalog.View
+                ? grants.FirstOrDefault(item => item.PermissionCode == PermissionCodes.Catalog.Manage)
+                : null);
 
         return grant is not null && await AssignmentContainsAsync(
             grant.ScopeType,
@@ -64,6 +75,19 @@ internal sealed class ScopeAuthorizationService(
             scopeType,
             scopeId,
             cancellationToken);
+    }
+
+    public async Task<CatalogReadScope?> GetCatalogReadScopeAsync(
+        Guid userId,
+        CancellationToken cancellationToken)
+    {
+        IReadOnlyList<UserPermissionScopeGrant> grants =
+            (await GetAuthorizationSnapshotAsync(userId, cancellationToken)).Grants;
+        UserPermissionScopeGrant? grant = grants
+            .FirstOrDefault(item => item.PermissionCode == PermissionCodes.Catalog.View) ??
+            grants.FirstOrDefault(item => item.PermissionCode == PermissionCodes.Catalog.Manage);
+
+        return grant is null ? null : new CatalogReadScope(grant.ScopeType, grant.ScopeId);
     }
 
     public async Task<bool> CanAccessSiteAsync(

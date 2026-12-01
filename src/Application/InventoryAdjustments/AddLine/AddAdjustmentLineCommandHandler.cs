@@ -2,6 +2,7 @@ using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Warehouses;
 using Application.WarehouseDocuments;
 using Application.Warehouses;
@@ -21,10 +22,15 @@ internal sealed class AddAdjustmentLineCommandHandler(
     IUserContext userContext,
     IScopeAuthorizationService scopeAuthorizationService,
     ICapabilityCheckService capabilityCheckService,
-    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions,
+    IApplicationTransaction transaction,
+    IWarehouseOperationLock warehouseOperationLock)
     : ICommandHandler<AddAdjustmentLineCommand, Guid>
 {
-    public async Task<Result<Guid>> Handle(AddAdjustmentLineCommand command, CancellationToken cancellationToken)
+    public Task<Result<Guid>> Handle(AddAdjustmentLineCommand command, CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(ct => AddInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result<Guid>> AddInTransactionAsync(AddAdjustmentLineCommand command, CancellationToken cancellationToken)
     {
         if (!await AdjustmentWriteAuthorization.HasEditAndPostPermissionsAsync(
                 scopeAuthorizationService, userContext.UserId, cancellationToken))
@@ -45,6 +51,8 @@ internal sealed class AddAdjustmentLineCommandHandler(
         {
             return Result.Failure<Guid>(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
+
+        await warehouseOperationLock.AcquireAsync([document.WarehouseId], cancellationToken);
 
         Result guard = await AdjustmentLineMutationGuard.ValidateAsync(
             context, document, command.ExpectedRowVersion, cancellationToken);

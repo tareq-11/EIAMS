@@ -11,6 +11,11 @@ namespace Application.Abstractions.Warehouses;
 /// </summary>
 public interface ICapabilityCheckService
 {
+    Task<Result> EnsureDomainCapabilitiesActiveAsync(
+        Guid warehouseId,
+        IEnumerable<Guid> materialDomainIds,
+        CancellationToken cancellationToken);
+
     Task<Result> EnsureAllowedAsync(
         Guid warehouseId,
         Guid materialDomainId,

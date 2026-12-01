@@ -113,13 +113,31 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
                 AddBlocker(blockers, Submit, WarehouseDocumentErrors.PaperReferenceRequired(document.Id));
             }
 
+            IReadOnlyCollection<Guid> submitWarehouseIds = [document.WarehouseId];
+            bool canCheckCapabilities = document.ReversalOfDocumentId is null;
+            if (canCheckCapabilities)
+            {
+                Result<IReadOnlyCollection<Guid>> resolved = await postingScopeResolver.ResolveAsync(document, cancellationToken);
+                if (resolved.IsFailure)
+                {
+                    AddBlocker(blockers, Submit, resolved.Error);
+                    canCheckCapabilities = false;
+                }
+                else
+                {
+                    submitWarehouseIds = resolved.Value;
+                }
+            }
+
             Result lineValidation = await DocumentLineSubmissionValidator.ValidateAsync(
                 context,
                 document,
                 lines,
                 assetCreationOptions.Value,
                 submissionValidators,
-                cancellationToken);
+                cancellationToken,
+                canCheckCapabilities ? capabilityCheckService : null,
+                submitWarehouseIds);
             if (lineValidation.IsFailure)
             {
                 AddBlocker(blockers, Submit, lineValidation.Error);
@@ -439,7 +457,8 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
             item.Code, item.Message, item.CountId, item.WarehouseId)));
 
         Result validation = await DocumentLineSubmissionValidator.ValidateAsync(
-            context, document, lines, assetCreationOptions.Value, submissionValidators, cancellationToken);
+            context, document, lines, assetCreationOptions.Value, submissionValidators, cancellationToken,
+            capabilityCheckService, scopeResult.Value);
         if (validation.IsFailure)
         {
             AddBlocker(blockers, Post, validation.Error);

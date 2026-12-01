@@ -224,32 +224,6 @@ internal sealed class CounterpartResolver(
         bool includeInternal = operation != OperationType.Receiving;
         bool includeExternal = operation != OperationType.Issue;
 
-        if (includeInternal && type is null or PartyType.Employee)
-        {
-            IQueryable<Employee> employeeQuery = context.Employees.AsNoTracking()
-                .Where(item => item.Status == Status.Active)
-                .Where(item => term == null ||
-                    EF.Functions.ILike(item.FullName, term, SqlLikePattern.EscapeCharacter) ||
-                    EF.Functions.ILike(item.EmployeeNumber, term, SqlLikePattern.EscapeCharacter));
-
-            if (!access.HasEnterpriseAccess)
-            {
-                employeeQuery = employeeQuery.Where(
-                    item => allowedOrganizationalUnitIds.Contains(item.OrgUnitId));
-            }
-
-            IQueryable<CounterpartSearchRow> employees = employeeQuery
-                .Select(item => new CounterpartSearchRow
-                {
-                    Type = PartyType.Employee,
-                    Id = item.Id,
-                    DisplayName = item.FullName,
-                    SecondaryLabelAr = item.JobTitle,
-                    Status = item.Status
-                });
-            candidates = Append(candidates, employees);
-        }
-
         if (includeInternal && type is null or PartyType.OrganizationalUnit)
         {
             IQueryable<OrganizationalUnit> unitQuery = context.OrganizationalUnits.AsNoTracking()
@@ -274,6 +248,33 @@ internal sealed class CounterpartResolver(
             candidates = Append(candidates, organizationalUnits);
         }
 
+        if (includeInternal && type is null or PartyType.Employee)
+        {
+            IQueryable<Employee> employeeQuery = context.Employees.AsNoTracking()
+                .Where(item => item.Status == Status.Active)
+                .Where(item => term == null ||
+                    EF.Functions.ILike(item.FullName, term, SqlLikePattern.EscapeCharacter) ||
+                    EF.Functions.ILike(item.EmployeeNumber, term, SqlLikePattern.EscapeCharacter));
+
+            if (!access.HasEnterpriseAccess)
+            {
+                employeeQuery = employeeQuery.Where(
+                    item => allowedOrganizationalUnitIds.Contains(item.OrgUnitId));
+            }
+
+            IQueryable<CounterpartSearchRow> employees = employeeQuery
+                .Select(item => new CounterpartSearchRow
+                {
+                    Type = PartyType.Employee,
+                    Id = item.Id,
+                    DisplayName = item.FullName,
+                    SecondaryLabelAr = item.JobTitle,
+                    UnitType = null,
+                    Status = item.Status
+                });
+            candidates = Append(candidates, employees);
+        }
+
         if (includeInternal && type is null or PartyType.Site)
         {
             IQueryable<Site> siteQuery = context.Sites.AsNoTracking()
@@ -294,6 +295,7 @@ internal sealed class CounterpartResolver(
                     Id = item.Id,
                     DisplayName = item.Name,
                     SecondaryLabelAr = item.Code,
+                    UnitType = null,
                     Status = item.Status
                 });
             candidates = Append(candidates, sites);
@@ -314,6 +316,7 @@ internal sealed class CounterpartResolver(
                     Id = item.Id,
                     DisplayName = item.NameAr,
                     SecondaryLabelAr = item.Code,
+                    UnitType = null,
                     Status = item.Status
                 });
             candidates = Append(candidates, externalParties);

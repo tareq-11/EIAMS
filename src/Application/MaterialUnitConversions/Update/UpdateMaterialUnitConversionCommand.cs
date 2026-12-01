@@ -5,4 +5,5 @@ namespace Application.MaterialUnitConversions.Update;
 public sealed record UpdateMaterialUnitConversionCommand(
     Guid MaterialId,
     Guid ConversionId,
-    decimal Factor) : ICommand;
+    decimal Factor,
+    int ExpectedRowVersion) : ICommand;

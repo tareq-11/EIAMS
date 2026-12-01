@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Domain.Common;
+using Domain.MaterialUnitConversions;
 using Domain.UnitsOfMeasure;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -43,5 +44,7 @@ internal sealed class SetUnitOfMeasureStatusCommandHandler(
 
     private static async Task<bool> IsInUseAsync(IApplicationDbContext context, Guid unitId, CancellationToken ct) =>
         await context.Materials.AnyAsync(m => m.BaseUnitId == unitId, ct) ||
-        await context.MaterialUnitConversions.AnyAsync(c => c.FromUnitId == unitId || c.ToBaseUnitId == unitId, ct);
+        await context.MaterialUnitConversions.AnyAsync(c =>
+            c.Status == MaterialUnitConversionStatus.Active &&
+            (c.FromUnitId == unitId || c.ToBaseUnitId == unitId), ct);
 }
