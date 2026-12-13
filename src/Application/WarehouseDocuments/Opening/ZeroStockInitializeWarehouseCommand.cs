@@ -78,10 +78,31 @@ internal sealed class ZeroStockInitializeWarehouseCommandHandler(
         ZeroStockInitializeWarehouseCommand command,
         CancellationToken cancellationToken)
     {
+        // BE-INF-BUG-001: the scope check above compares ids without loading the warehouse,
+        // so a matching assignment for a missing/inactive warehouse would otherwise reach
+        // the insert (raw FK 500 / silent success). Load it here, inside the transaction,
+        // following WarehouseDocumentDraftFactory/DocumentPostingCoordinator conventions.
+        Warehouse? warehouse = await context.Warehouses
+            .AsNoTracking()
+            .FirstOrDefaultAsync(w => w.Id == command.WarehouseId, cancellationToken);
+
+        if (warehouse is null)
+        {
+            return Result.Failure<Guid>(WarehouseErrors.NotFound(command.WarehouseId));
+        }
+
+        if (warehouse.Status != Status.Active)
+        {
+            return Result.Failure<Guid>(WarehouseErrors.Inactive(command.WarehouseId));
+        }
+
+        // Any existing state row (Initialized, zero-stock, or Reversed) blocks a second
+        // initialization; loading unfiltered also keeps a Reversed row from reaching the
+        // unique warehouse_id index as a raw 500 (BE-INF-BUG-003 disposition).
         WarehouseInitializationState? existingState = await context.WarehouseInitializationStates
             .AsNoTracking()
             .FirstOrDefaultAsync(
-                s => s.WarehouseId == command.WarehouseId && s.Status == InitializationStatus.Initialized,
+                s => s.WarehouseId == command.WarehouseId,
                 cancellationToken);
 
         if (existingState is not null)

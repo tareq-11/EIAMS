@@ -247,6 +247,119 @@ public sealed class ZeroStockInitializeWarehouseCommandHandlerTests
         all[0].AsOfDate.ShouldBe(new DateOnly(2025, 1, 1));
     }
 
+    [Fact]
+    public async Task Handle_Should_ReturnNotFound_WhenWarehouseDoesNotExist()
+    {
+        // BE-INF-BUG-001: a scope assignment matching a non-existent warehouse id must
+        // surface Warehouses.NotFound, not a raw FK DbUpdateException at insert.
+        var userId = Guid.NewGuid();
+        var warehouseId = Guid.NewGuid();
+        _userContext.UserId.Returns(userId);
+        _userContext.UserIdOrDefault.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
+        _scopeAuthorizationService.HasPermissionInScopeAsync(
+            userId,
+            PermissionCodes.WarehouseDocuments.Create,
+            ScopeType.Warehouse,
+            warehouseId,
+            Arg.Any<CancellationToken>())
+            .Returns(true);
+
+        using TestDbContext context = CreateDbContext();
+        // Deliberately no Warehouse row for warehouseId.
+
+        ZeroStockInitializeWarehouseCommandHandler handler = BuildHandler(context);
+        var command = new ZeroStockInitializeWarehouseCommand(warehouseId, new DateOnly(2026, 1, 1));
+
+        Result<Guid> result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Warehouses.NotFound");
+        (await context.WarehouseInitializationStates.CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_Should_ReturnInactive_WhenWarehouseIsInactive()
+    {
+        // BE-INF-BUG-001: an inactive warehouse cannot be zero-stock initialized.
+        var userId = Guid.NewGuid();
+        var warehouseId = Guid.NewGuid();
+        _userContext.UserId.Returns(userId);
+        _userContext.UserIdOrDefault.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
+        _scopeAuthorizationService.HasPermissionInScopeAsync(
+            userId,
+            PermissionCodes.WarehouseDocuments.Create,
+            ScopeType.Warehouse,
+            warehouseId,
+            Arg.Any<CancellationToken>())
+            .Returns(true);
+        _dateTimeProvider.UtcNow.Returns(new DateTime(2026, 1, 2, 10, 0, 0, DateTimeKind.Utc));
+
+        using TestDbContext context = CreateDbContext();
+        var warehouse = Warehouse.Create(warehouseId, Guid.NewGuid(), "Main", "WH-01", "General", true);
+        warehouse.SetStatus(Status.Inactive);
+        context.Warehouses.Add(warehouse);
+        await context.SaveChangesAsync();
+
+        ZeroStockInitializeWarehouseCommandHandler handler = BuildHandler(context);
+        var command = new ZeroStockInitializeWarehouseCommand(warehouseId, new DateOnly(2026, 1, 1));
+
+        Result<Guid> result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("Warehouses.Inactive");
+        (await context.WarehouseInitializationStates.CountAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task Handle_Should_ReturnWarehouseAlreadyInitialized_WhenStateRowIsReversed()
+    {
+        // A Reversed state row still occupies the unique warehouse_id index; the
+        // disposition check must reject it as a domain error instead of colliding at insert.
+        var userId = Guid.NewGuid();
+        var warehouseId = Guid.NewGuid();
+        _userContext.UserId.Returns(userId);
+        _userContext.UserIdOrDefault.Returns(userId);
+        _scopeAuthorizationService.HasPermissionAsync(
+            userId, PermissionCodes.WarehouseDocuments.Create, Arg.Any<CancellationToken>())
+            .Returns(true);
+        _scopeAuthorizationService.HasPermissionInScopeAsync(
+            userId,
+            PermissionCodes.WarehouseDocuments.Create,
+            ScopeType.Warehouse,
+            warehouseId,
+            Arg.Any<CancellationToken>())
+            .Returns(true);
+        _dateTimeProvider.UtcNow.Returns(new DateTime(2026, 1, 2, 10, 0, 0, DateTimeKind.Utc));
+
+        using TestDbContext context = CreateDbContext();
+        context.Warehouses.Add(Warehouse.Create(warehouseId, Guid.NewGuid(), "Main", "WH-01", "General", true));
+        var reversed = WarehouseInitializationState.RecordInitial(
+            warehouseId,
+            Guid.NewGuid(),
+            new DateOnly(2025, 1, 1),
+            isZeroStock: false,
+            new DateTime(2025, 1, 2, 10, 0, 0, DateTimeKind.Utc),
+            userId);
+        reversed.MarkReversed(new DateTime(2025, 2, 1, 10, 0, 0, DateTimeKind.Utc), userId).IsSuccess.ShouldBeTrue();
+        context.WarehouseInitializationStates.Add(reversed);
+        await context.SaveChangesAsync();
+
+        ZeroStockInitializeWarehouseCommandHandler handler = BuildHandler(context);
+        var command = new ZeroStockInitializeWarehouseCommand(warehouseId, new DateOnly(2026, 1, 1));
+
+        Result<Guid> result = await handler.Handle(command, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("OpeningDocuments.WarehouseAlreadyInitialized");
+        (await context.WarehouseInitializationStates.CountAsync()).ShouldBe(1);
+    }
+
     private ZeroStockInitializeWarehouseCommandHandler BuildHandler(TestDbContext context)
     {
         // The handler runs the unit of work inside IApplicationTransaction

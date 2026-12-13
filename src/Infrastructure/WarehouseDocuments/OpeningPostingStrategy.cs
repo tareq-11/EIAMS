@@ -112,10 +112,16 @@ internal sealed class OpeningPostingStrategy(
         await inventoryKeyLock.AcquireAsync(keys, cancellationToken);
 
         // PRD §6.2 / D-OPEN-02: warehouse-level one-time initialization state.
+        // BE-INF-BUG-003: load any existing state row, whatever its disposition. Filtering
+        // to Initialized let a Reversed row (and its unique warehouse_id index) slip through
+        // Prepare and explode as a raw DbUpdateException at SaveChanges. Every existing row
+        // blocks a new Opening before any new state row is written: Initialized (real or
+        // zero-stock) keeps the existing WarehouseAlreadyInitialized rejection, and Reversed
+        // is rejected the same way (re-initialization is not permitted, PRD §6.2).
         WarehouseInitializationState? existingState = await dbContext.WarehouseInitializationStates
             .AsNoTracking()
             .FirstOrDefaultAsync(
-                s => s.WarehouseId == context.Document.WarehouseId && s.Status == InitializationStatus.Initialized,
+                s => s.WarehouseId == context.Document.WarehouseId,
                 cancellationToken);
 
         if (existingState is not null)

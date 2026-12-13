@@ -63,6 +63,48 @@ public sealed class OpeningReversalGuardSideEffectStrategyTests : BaseHandlerTes
         (await context.Assets.AnyAsync(item => item.Id == unrelated.Id)).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task ApplyAsync_Should_MarkWarehouseInitializationStateReversed()
+    {
+        await using TestDbContext context = CreateDbContext();
+        (WarehouseDocument source, _, _) = CreatePostedOpeningWithAssetLine(context);
+
+        var postedBy = Guid.NewGuid();
+        DateTime reversedAtUtc = PostedAtUtc.AddHours(2);
+        var state = WarehouseInitializationState.RecordInitial(
+            source.WarehouseId,
+            source.Id,
+            new DateOnly(2026, 1, 1),
+            isZeroStock: false,
+            PostedAtUtc,
+            postedBy);
+        context.WarehouseInitializationStates.Add(state);
+        await context.SaveChangesAsync();
+
+        var reversal = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(),
+            source.WarehouseId,
+            DocumentType.Opening,
+            $"REV-{Guid.NewGuid():N}",
+            source.Id);
+
+        Result result = await new OpeningReversalGuardSideEffectStrategy(context).ApplyAsync(
+            source,
+            reversal,
+            postedBy,
+            reversedAtUtc,
+            CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        await context.SaveChangesAsync();
+        WarehouseInitializationState persisted = await context.WarehouseInitializationStates
+            .AsNoTracking()
+            .SingleAsync(item => item.WarehouseId == source.WarehouseId);
+        persisted.Status.ShouldBe(InitializationStatus.Reversed);
+        persisted.ReversedAtUtc.ShouldBe(reversedAtUtc);
+        persisted.ReversedBy.ShouldBe(postedBy);
+    }
+
     private static (WarehouseDocument Source, Guid LineId, Guid MaterialId) CreatePostedOpeningWithAssetLine(
         TestDbContext context)
     {

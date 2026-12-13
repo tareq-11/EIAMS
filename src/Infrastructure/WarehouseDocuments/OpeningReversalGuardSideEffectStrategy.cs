@@ -119,6 +119,24 @@ internal sealed class OpeningReversalGuardSideEffectStrategy(IApplicationDbConte
         List<Asset> assets = await LoadSourceAssetsAsync(source.Id, cancellationToken);
         dbContext.Assets.RemoveRange(assets);
 
+        // BE-INF-BUG-002: reversing the Opening must also reverse the warehouse-level
+        // initialization state, otherwise it stays Initialized forever and falsely reports
+        // the warehouse as initialized. Tracked load so MarkReversed persists in the same
+        // transaction/SaveChanges as the reversal.
+        WarehouseInitializationState? state = await dbContext.WarehouseInitializationStates
+            .FirstOrDefaultAsync(
+                item => item.WarehouseId == source.WarehouseId,
+                cancellationToken);
+
+        if (state is not null)
+        {
+            Result reversedResult = state.MarkReversed(postedAtUtc, postedBy);
+            if (reversedResult.IsFailure)
+            {
+                return reversedResult;
+            }
+        }
+
         return Result.Success();
     }
 
