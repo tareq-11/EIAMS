@@ -4,6 +4,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Employees.Depart;
 using Application.Employees.Return;
+using Application.Employees.SetStatus;
 using Application.UnitTests.Abstractions;
 using Application.Users.LinkEmployee;
 using Application.Users.UnlinkEmployee;
@@ -88,10 +89,36 @@ public sealed class EmployeeLinkLifecycleHandlerTests : BaseHandlerTest
                 Arg.Any<Guid?>(),
                 Arg.Any<CancellationToken>())
             .Returns(Task.FromResult(authorized));
+        authorization.CanAccessOrganizationalUnitAsync(
+                Arg.Any<Guid>(),
+                Arg.Any<Guid>(),
+                Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult(authorized));
         return authorization;
     }
 
     private static IDateTimeProvider CreateClock() => Substitute.For<IDateTimeProvider>();
+
+    private static IDateTimeProvider CreateClock(DateTime utcNow)
+    {
+        IDateTimeProvider clock = Substitute.For<IDateTimeProvider>();
+        clock.UtcNow.Returns(utcNow);
+        return clock;
+    }
+
+    private static SetEmployeeStatusCommandHandler CreateSetStatusHandler(
+        Seed seed,
+        IDateTimeProvider? clock = null,
+        IApplicationTransaction? transaction = null,
+        IApplicationLock? applicationLock = null,
+        bool authorized = true) =>
+        new(
+            seed.Context,
+            transaction ?? CreatePassthroughTransaction(),
+            applicationLock ?? CreateApplicationLock(),
+            CreateUserContext(),
+            CreateAuthorization(authorized),
+            clock ?? CreateClock());
 
     /// <summary>
     /// The Infrastructure interceptor materialises queued synthetic subjects as AuditLog rows at
@@ -396,5 +423,110 @@ public sealed class EmployeeLinkLifecycleHandlerTests : BaseHandlerTest
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBe(EmployeeErrors.CannotReturnActiveEmployee);
         seed.User.Status.ShouldBe(UserStatus.Active);
+    }
+
+    // ---- SetStatus parity with Depart/Return (BE-BUG-001) -------------------------
+
+    [Fact]
+    public async Task SetStatus_Inactive_Should_MatchDepart_SuspendLinkedUserAndRevokeActiveTokens()
+    {
+        Seed seed = await SeedAsync();
+        DateTime now = new(2026, 12, 14, 10, 0, 0, DateTimeKind.Utc);
+        DateTime alreadyRevokedOn = now.AddMinutes(-30);
+        var activeToken = RefreshToken.Create(
+            Guid.NewGuid(), "hash:active-token", seed.UserId, now.AddDays(7), now.AddDays(-1));
+        var alreadyRevokedToken = RefreshToken.Create(
+            Guid.NewGuid(), "hash:revoked-token", seed.UserId, now.AddDays(7), now.AddDays(-1));
+        alreadyRevokedToken.Revoke(alreadyRevokedOn);
+        seed.Context.RefreshTokens.AddRange(activeToken, alreadyRevokedToken);
+        await seed.Context.SaveChangesAsync();
+        SetEmployeeStatusCommandHandler handler = CreateSetStatusHandler(seed, CreateClock(now));
+
+        Result result = await handler.Handle(
+            new SetEmployeeStatusCommand(seed.EmployeeId, Status.Inactive), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        seed.Employee.Status.ShouldBe(Status.Inactive);
+        seed.User.Status.ShouldBe(UserStatus.Suspended);
+        seed.User.EmployeeId.ShouldBe(seed.EmployeeId);
+        activeToken.RevokedOnUtc.ShouldBe(now);
+        alreadyRevokedToken.RevokedOnUtc.ShouldBe(alreadyRevokedOn);
+    }
+
+    [Fact]
+    public async Task SetStatus_Active_Should_MatchReturn_ReactivateEmployeeAndLinkedUser()
+    {
+        Seed seed = await SeedAsync(employeeStatus: Status.Inactive, userStatus: UserStatus.Suspended);
+        SetEmployeeStatusCommandHandler handler = CreateSetStatusHandler(seed);
+
+        Result result = await handler.Handle(
+            new SetEmployeeStatusCommand(seed.EmployeeId, Status.Active), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        seed.Employee.Status.ShouldBe(Status.Active);
+        seed.User.Status.ShouldBe(UserStatus.Active);
+        seed.User.EmployeeId.ShouldBe(seed.EmployeeId);
+    }
+
+    [Fact]
+    public async Task SetStatus_Inactive_Should_RejectAnAlreadyInactiveEmployee()
+    {
+        Seed seed = await SeedAsync(employeeStatus: Status.Inactive, userStatus: UserStatus.Suspended);
+        SetEmployeeStatusCommandHandler handler = CreateSetStatusHandler(seed);
+
+        Result result = await handler.Handle(
+            new SetEmployeeStatusCommand(seed.EmployeeId, Status.Inactive), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(EmployeeErrors.CannotDepartInactiveEmployee);
+        seed.User.Status.ShouldBe(UserStatus.Suspended);
+    }
+
+    [Fact]
+    public async Task SetStatus_Active_Should_RejectAnAlreadyActiveEmployee()
+    {
+        Seed seed = await SeedAsync();
+        SetEmployeeStatusCommandHandler handler = CreateSetStatusHandler(seed);
+
+        Result result = await handler.Handle(
+            new SetEmployeeStatusCommand(seed.EmployeeId, Status.Active), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(EmployeeErrors.CannotReturnActiveEmployee);
+        seed.User.Status.ShouldBe(UserStatus.Active);
+    }
+
+    [Fact]
+    public async Task SetStatus_Should_ConcealAnOutOfScopeEmployeeAsNotFound()
+    {
+        Seed seed = await SeedAsync();
+        SetEmployeeStatusCommandHandler handler = CreateSetStatusHandler(seed, authorized: false);
+
+        Result result = await handler.Handle(
+            new SetEmployeeStatusCommand(seed.EmployeeId, Status.Inactive), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(EmployeeErrors.NotFound(seed.EmployeeId));
+        seed.Employee.Status.ShouldBe(Status.Active);
+        seed.User.Status.ShouldBe(UserStatus.Active);
+    }
+
+    [Fact]
+    public async Task SetStatus_Should_RunInsideTransactionWithTheEmployeeLifecycleLock()
+    {
+        Seed seed = await SeedAsync();
+        IApplicationTransaction transaction = CreatePassthroughTransaction();
+        IApplicationLock applicationLock = CreateApplicationLock();
+        SetEmployeeStatusCommandHandler handler = CreateSetStatusHandler(
+            seed, transaction: transaction, applicationLock: applicationLock);
+
+        Result result = await handler.Handle(
+            new SetEmployeeStatusCommand(seed.EmployeeId, Status.Inactive), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        await transaction.Received(1).ExecuteAsync(
+            Arg.Any<Func<CancellationToken, Task<Result>>>(), Arg.Any<CancellationToken>());
+        await applicationLock.Received(1).AcquireAsync(
+            $"employee-lifecycle:{seed.EmployeeId}", Arg.Any<CancellationToken>());
     }
 }
