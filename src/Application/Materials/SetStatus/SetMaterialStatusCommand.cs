@@ -3,4 +3,4 @@ using Domain.Materials;
 
 namespace Application.Materials.SetStatus;
 
-public sealed record SetMaterialStatusCommand(Guid MaterialId, MaterialStatus Status) : ICommand;
+public sealed record SetMaterialStatusCommand(Guid MaterialId, MaterialStatus Status, int ExpectedCatalogVersion) : ICommand;

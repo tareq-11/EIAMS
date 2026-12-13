@@ -10,6 +10,8 @@ public sealed class MaterialUnitConversion : Entity, IAuditableEntity
     public Guid FromUnitId { get; private set; }
     public Guid ToBaseUnitId { get; private set; }
     public decimal Factor { get; private set; }
+    public MaterialUnitConversionStatus Status { get; private set; }
+    public int RowVersion { get; private set; }
 
     public DateTime CreatedAtUtc { get; set; }
     public DateTime? UpdatedAtUtc { get; set; }
@@ -29,7 +31,9 @@ public sealed class MaterialUnitConversion : Entity, IAuditableEntity
             MaterialId = materialId,
             FromUnitId = fromUnitId,
             ToBaseUnitId = toBaseUnitId,
-            Factor = factor
+            Factor = factor,
+            Status = MaterialUnitConversionStatus.Active,
+            RowVersion = 1
         };
 
         conversion.Raise(new MaterialUnitConversionCreatedDomainEvent(conversion.Id, conversion.MaterialId));
@@ -37,9 +41,29 @@ public sealed class MaterialUnitConversion : Entity, IAuditableEntity
         return conversion;
     }
 
-    public void UpdateFactor(decimal factor)
+    public bool UpdateFactor(decimal factor)
     {
+        if (Status != MaterialUnitConversionStatus.Active || Factor == factor)
+        {
+            return false;
+        }
+
         Factor = factor;
+        RowVersion++;
+        return true;
+    }
+
+    public bool Archive()
+    {
+        if (Status == MaterialUnitConversionStatus.Archived)
+        {
+            return false;
+        }
+
+        Status = MaterialUnitConversionStatus.Archived;
+        RowVersion++;
+        Raise(new MaterialUnitConversionArchivedDomainEvent(Id, MaterialId));
+        return true;
     }
 
     public void MarkAsRemoved()

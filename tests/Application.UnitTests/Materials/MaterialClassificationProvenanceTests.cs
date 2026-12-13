@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Materials;
 using Application.Materials.Create;
+using Application.Materials.SetStatus;
 using Application.Materials.Update;
 using Application.UnitTests.Abstractions;
 using Domain.Common;
@@ -64,7 +65,7 @@ public sealed class MaterialClassificationProvenanceTests : BaseHandlerTest
     }
 
     [Fact]
-    public void UpdateDetails_Should_KeepCatalogVersion_WhenOnlyDescriptiveFieldsChange()
+    public void UpdateDetails_Should_IncrementCatalogVersion_WhenAnyDetailsChange()
     {
         // Arrange
         Material material = CreateMaterial(MaterialKind.Consumable, TrackingType.Quantity);
@@ -73,8 +74,67 @@ public sealed class MaterialClassificationProvenanceTests : BaseHandlerTest
         material.UpdateDetails("اسم جديد", "New name", MaterialKind.Consumable, TrackingType.Quantity, true, null);
 
         // Assert
-        material.CatalogVersion.ShouldBe(1);
+        material.CatalogVersion.ShouldBe(2);
         material.NameAr.ShouldBe("اسم جديد");
+    }
+
+    [Fact]
+    public void UpdateDetails_Should_KeepCatalogVersion_WhenNothingChanges()
+    {
+        Material material = CreateMaterial(MaterialKind.Consumable, TrackingType.Quantity);
+        material.ClearDomainEvents();
+
+        material.UpdateDetails("مادة", "Material", MaterialKind.Consumable, TrackingType.Quantity, false, null);
+
+        material.CatalogVersion.ShouldBe(1);
+        material.DomainEvents.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void SetStatus_Should_IncrementCatalogVersion_OnlyForActualChanges()
+    {
+        Material material = CreateMaterial(MaterialKind.Consumable, TrackingType.Quantity);
+
+        material.SetStatus(MaterialStatus.Inactive).IsSuccess.ShouldBeTrue();
+        material.CatalogVersion.ShouldBe(2);
+        material.SetStatus(MaterialStatus.Inactive).IsSuccess.ShouldBeTrue();
+        material.CatalogVersion.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task SetStatusHandler_Should_RejectStaleNoOp_AndKeepCurrentNoOpVersion()
+    {
+        await using TestDbContext context = CreateDbContext();
+        Material material = CreateMaterial(MaterialKind.Consumable, TrackingType.Quantity);
+        context.Materials.Add(material);
+        await context.SaveChangesAsync();
+        var handler = new SetMaterialStatusCommandHandler(
+            context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(), CreateMaterialLock());
+
+        Result changed = await handler.Handle(
+            new SetMaterialStatusCommand(material.Id, MaterialStatus.Inactive, 1), CancellationToken.None);
+        changed.IsSuccess.ShouldBeTrue();
+        material.CatalogVersion.ShouldBe(2);
+
+        Result staleNoOp = await handler.Handle(
+            new SetMaterialStatusCommand(material.Id, MaterialStatus.Inactive, 1), CancellationToken.None);
+        staleNoOp.IsFailure.ShouldBeTrue();
+        staleNoOp.Error.ShouldBe(MaterialErrors.CatalogVersionMismatch(material.Id, 1, 2));
+
+        Result currentNoOp = await handler.Handle(
+            new SetMaterialStatusCommand(material.Id, MaterialStatus.Inactive, 2), CancellationToken.None);
+        currentNoOp.IsSuccess.ShouldBeTrue();
+        material.CatalogVersion.ShouldBe(2);
+    }
+
+    [Fact]
+    public void SetStatusValidator_Should_RequirePositiveExpectedCatalogVersion()
+    {
+        ValidationResult result = new SetMaterialStatusCommandValidator().Validate(
+            new SetMaterialStatusCommand(Guid.NewGuid(), MaterialStatus.Inactive, 0));
+
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(error => error.PropertyName == nameof(SetMaterialStatusCommand.ExpectedCatalogVersion));
     }
 
     [Fact]
@@ -274,7 +334,7 @@ public sealed class MaterialClassificationProvenanceTests : BaseHandlerTest
         result.IsSuccess.ShouldBeTrue();
         Material stored = await context.Materials.FindAsync(material.Id);
         stored!.NameAr.ShouldBe("مادة معدلة");
-        stored.CatalogVersion.ShouldBe(1);
+        stored.CatalogVersion.ShouldBe(2);
     }
 
     [Fact]

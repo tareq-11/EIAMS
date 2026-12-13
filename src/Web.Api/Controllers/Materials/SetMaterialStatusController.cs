@@ -13,14 +13,17 @@ namespace Web.Api.Controllers.Materials;
 [Tags(Tags.Materials)]
 public sealed class SetMaterialStatusController(ICommandHandler<SetMaterialStatusCommand> handler) : ControllerBase
 {
-    public sealed record RequestBody([property: JsonRequired] int Status);
+    public sealed record RequestBody(
+        [property: JsonRequired] int Status,
+        [property: JsonRequired] int ExpectedCatalogVersion);
 
     [HttpPut("{materialId:guid}/status")]
     [ProducesResponseType<ApiResponse<EmptyResponse>>(StatusCodes.Status200OK)]
     [HasPermission(PermissionCodes.Materials.Manage)]
     public async Task<IResult> Handle(Guid materialId, RequestBody request, CancellationToken cancellationToken)
     {
-        var command = new SetMaterialStatusCommand(materialId, (MaterialStatus)request.Status);
+        var command = new SetMaterialStatusCommand(
+            materialId, (MaterialStatus)request.Status, request.ExpectedCatalogVersion);
 
         Result result = await handler.Handle(command, cancellationToken);
 

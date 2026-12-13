@@ -21,6 +21,8 @@ using Domain.Sites;
 using Domain.UnitsOfMeasure;
 using Domain.UserRoleScopes;
 using Domain.Users;
+using Domain.WarehouseCapabilities;
+using Domain.WarehouseCapabilityOperations;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Infrastructure.Database;
@@ -217,6 +219,16 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
     public async Task CompleteDraftIssue_ShouldPersistEligibleSerializedAssetSelection()
     {
         M6Seed seed = await SeedAsync();
+        await using (AsyncServiceScope capabilityScope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext capabilityContext = capabilityScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            var capability = WarehouseCapability.Create(
+                Guid.NewGuid(), seed.WarehouseId, seed.MaterialDomainId);
+            capabilityContext.WarehouseCapabilities.Add(capability);
+            capabilityContext.WarehouseCapabilityOperations.Add(WarehouseCapabilityOperation.Create(
+                Guid.NewGuid(), capability.Id, OperationType.Issue));
+            await capabilityContext.SaveChangesAsync();
+        }
         (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
         await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
         Authenticate(tokens.AccessToken);
@@ -571,6 +583,7 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
             organizationalUnitId,
             employeeId,
             materialId,
+            domainId,
             unitId,
             receiptDocumentId,
             receiptLineId,
@@ -693,6 +706,7 @@ public sealed class M6DatabaseAndApiTests : BaseIntegrationTest
         Guid OrganizationalUnitId,
         Guid EmployeeId,
         Guid MaterialId,
+        Guid MaterialDomainId,
         Guid UnitId,
         Guid ReceiptDocumentId,
         Guid ReceiptLineId,

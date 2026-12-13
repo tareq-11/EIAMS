@@ -11,6 +11,13 @@ namespace Application.Abstractions.Data;
 /// </summary>
 public interface IApplicationTransaction
 {
+    /// <summary>
+    /// Explicitly allows transaction-owning child commands to join the current aggregate
+    /// transaction. Must only be entered while an outer transaction is active and disposed
+    /// before the aggregate action returns.
+    /// </summary>
+    IDisposable JoinNestedTransactions();
+
     Task<Result> ExecuteAsync(
         Func<CancellationToken, Task<Result>> action,
         CancellationToken cancellationToken);

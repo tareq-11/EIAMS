@@ -1,25 +1,30 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Authorization;
+using Application.Abstractions.Authentication;
 using Domain.MaterialCategories;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Hybrid;
 using SharedKernel;
 
 namespace Application.MaterialCategories.GetById;
 
 internal sealed class GetMaterialCategoryByIdQueryHandler(
     IApplicationDbContext context,
-    HybridCache hybridCache)
+    IScopeAuthorizationService authorization,
+    IUserContext userContext)
     : IQueryHandler<GetMaterialCategoryByIdQuery, MaterialCategoryResponse>
 {
     public async Task<Result<MaterialCategoryResponse>> Handle(
         GetMaterialCategoryByIdQuery query,
         CancellationToken cancellationToken)
     {
-        MaterialCategoryResponse? category = await hybridCache.GetOrCreateAsync(
-            $"categories:by-id:{query.MaterialCategoryId}",
-            async ct => await context.MaterialCategories
-                .AsNoTracking()
+        CatalogReadScope? scope = await authorization.GetCatalogReadScopeAsync(userContext.UserId, cancellationToken);
+        if (scope is null)
+        {
+            return Result.Failure<MaterialCategoryResponse>(MaterialCategoryErrors.Forbidden);
+        }
+
+        MaterialCategoryResponse? category = await CatalogReadVisibility.Apply(context.MaterialCategories.AsNoTracking(), context, scope)
                 .Where(c => c.Id == query.MaterialCategoryId)
                 .Select(c => new MaterialCategoryResponse
                 {
@@ -30,14 +35,7 @@ internal sealed class GetMaterialCategoryByIdQueryHandler(
                     Code = c.Code,
                     Status = c.Status.ToString()
                 })
-                .SingleOrDefaultAsync(ct),
-            new HybridCacheEntryOptions
-            {
-                Expiration = TimeSpan.FromMinutes(10),
-                LocalCacheExpiration = TimeSpan.FromMinutes(10)
-            },
-            tags: ["categories"],
-            cancellationToken: cancellationToken);
+                .SingleOrDefaultAsync(cancellationToken);
 
         if (category is null)
         {

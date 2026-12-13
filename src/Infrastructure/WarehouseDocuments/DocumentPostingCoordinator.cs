@@ -6,6 +6,7 @@ using Application.Abstractions.Idempotency;
 using Application.Abstractions.Ledger;
 using Application.Abstractions.Materials;
 using Application.Abstractions.Posting;
+using Application.Abstractions.Warehouses;
 using Application.DocumentLines;
 using Application.Warehouses;
 using Domain.Common;
@@ -34,7 +35,8 @@ internal sealed class DocumentPostingCoordinator(
     IReversalPostingStrategy reversalPostingStrategy,
     IDateTimeProvider dateTimeProvider,
     IOptions<AssetCreationOptions> assetCreationOptions,
-    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions) : IDocumentPostingCoordinator
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions,
+    ICapabilityCheckService capabilityCheckService) : IDocumentPostingCoordinator
 {
     private static readonly ActivitySource ActivitySource = new("CleanArchitecture.DocumentPosting");
 
@@ -170,7 +172,9 @@ internal sealed class DocumentPostingCoordinator(
             lines,
             assetCreationOptions.Value,
             submissionValidators,
-            cancellationToken);
+            cancellationToken,
+            capabilityCheckService,
+            scopesResult.Value);
 
         if (linesValidationResult.IsFailure)
         {

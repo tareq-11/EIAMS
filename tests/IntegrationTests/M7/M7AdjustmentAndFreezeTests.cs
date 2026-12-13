@@ -1043,6 +1043,67 @@ public sealed class M7AdjustmentAndFreezeTests : BaseIntegrationTest
     }
 
     [Fact]
+    public async Task DirectAdjustment_ShouldRejectCapabilityRevokedAfterPickerSelectionWithoutPersisting()
+    {
+        M7Seed seed = await SeedAsync();
+        (Guid userId, AccessTokens tokens) = await RegisterAndLoginAsync();
+        await GrantWarehouseDocumentPermissionsAsync(userId, seed.WarehouseId);
+        await using (AsyncServiceScope permissionScope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext permissionContext = permissionScope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            Guid roleId = await permissionContext.UserRoleScopes.Where(item => item.UserId == userId)
+                .Select(item => item.RoleId).SingleAsync();
+            permissionContext.RolePermissions.Add(RolePermission.Create(roleId, WellKnownDottedPermissions.CatalogViewId));
+            await permissionContext.SaveChangesAsync();
+        }
+        Authenticate(tokens.AccessToken);
+
+        HttpResponseMessage picker = await HttpClient.GetAsync(
+            $"warehouse-documents/creation-materials?warehouseId={seed.WarehouseId}&documentType=Adjustment&creationFlow=Adjustment&page=1&pageSize=20");
+        picker.StatusCode.ShouldBe(HttpStatusCode.OK, await picker.Content.ReadAsStringAsync());
+        using JsonDocument pickerBody = await JsonDocument.ParseAsync(await picker.Content.ReadAsStreamAsync());
+        pickerBody.RootElement.GetProperty("data").EnumerateArray()
+            .Any(item => item.GetProperty("id").GetGuid() == seed.MaterialId).ShouldBeTrue();
+
+        Guid capabilityId;
+        await using (AsyncServiceScope scope = factory.Services.CreateAsyncScope())
+        {
+            ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            capabilityId = await context.WarehouseCapabilities.Where(item => item.WarehouseId == seed.WarehouseId)
+                .Select(item => item.Id).SingleAsync();
+        }
+        await AuthenticateAsAdministratorAsync();
+        using HttpResponseMessage revoked = await HttpClient.DeleteAsync($"warehouse-capabilities/{capabilityId}");
+        revoked.StatusCode.ShouldBe(HttpStatusCode.OK, await revoked.Content.ReadAsStringAsync());
+
+        Authenticate(tokens.AccessToken);
+        HttpResponseMessage create = await HttpClient.PostAsJsonAsync("adjustments", new
+        {
+            warehouseId = seed.WarehouseId,
+            purpose = "DirectCorrection",
+            reason = "Capability revoked after selection",
+            lines = new[] { new { materialId = seed.MaterialId, quantityDelta = 1m, reason = "Surplus" } },
+            rowVersion = 1
+        });
+        create.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await create.Content.ReadAsStringAsync());
+        ApiErrorEnvelope? error = await create.Content.ReadFromJsonAsync<ApiErrorEnvelope>();
+        error.ShouldNotBeNull();
+        error.Error.Code.ShouldBe("WAREHOUSE_CAPABILITIES_NOT_GRANTED");
+
+        await using AsyncServiceScope verify = factory.Services.CreateAsyncScope();
+        ApplicationDbContext verifyContext = verify.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        (await verifyContext.WarehouseDocuments.CountAsync(item => item.WarehouseId == seed.WarehouseId &&
+            item.DocumentType == DocumentType.Adjustment)).ShouldBe(0);
+        (await verifyContext.DocumentLines.CountAsync(item => item.MaterialId == seed.MaterialId)).ShouldBe(0);
+        (await verifyContext.InventoryAdjustments.CountAsync(item => item.Id ==
+            verifyContext.WarehouseDocuments.Where(document => document.WarehouseId == seed.WarehouseId &&
+                document.DocumentType == DocumentType.Adjustment).Select(document => document.Id).FirstOrDefault())).ShouldBe(0);
+        (await verifyContext.AdjustmentLines.CountAsync(item => item.AdjustmentId ==
+            verifyContext.WarehouseDocuments.Where(document => document.WarehouseId == seed.WarehouseId &&
+                document.DocumentType == DocumentType.Adjustment).Select(document => document.Id).FirstOrDefault())).ShouldBe(0);
+    }
+
+    [Fact]
     public async Task CreateDisposal_Should_CreateBatchThroughHttp()
     {
         // Arrange

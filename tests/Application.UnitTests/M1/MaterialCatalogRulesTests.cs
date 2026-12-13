@@ -86,6 +86,7 @@ public sealed class MaterialCatalogRulesTests
 
         result.IsSuccess.ShouldBeTrue();
         material.DomainEvents.ShouldBeEmpty();
+        material.CatalogVersion.ShouldBe(1);
     }
 
     [Theory]

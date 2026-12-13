@@ -40,6 +40,17 @@ public static class MaterialUnitConversionErrors
         "MaterialUnitConversions.AlreadyExists",
         "A conversion from this unit already exists for the material");
 
+    public static Error Archived(Guid conversionId) => Error.Conflict(
+        "MaterialUnitConversions.Archived",
+        $"The material unit conversion '{conversionId}' is archived and cannot be used or changed.",
+        new { conversion_id = conversionId });
+
+    public static Error RowVersionMismatch(Guid conversionId, int expectedVersion, int? currentVersion) =>
+        Error.Conflict(
+            "MaterialUnitConversions.RowVersionMismatch",
+            "The material unit conversion changed since it was read. Refresh it and retry.",
+            new { conversion_id = conversionId, expected_row_version = expectedVersion, current_row_version = currentVersion });
+
     public static Error ProvenanceInUse(Guid conversionId) => Error.Conflict(
         "MaterialUnitConversions.ProvenanceInUse",
         $"The material unit conversion with the Id = '{conversionId}' is already part of the provenance of an operational document and can no longer be changed or removed",

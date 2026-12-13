@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Application.Abstractions.Authorization;
 using Infrastructure.Database;
 using Microsoft.EntityFrameworkCore;
@@ -18,7 +19,48 @@ internal sealed class AuthorizationPolicyStartupValidator(
     IHostEnvironment environment,
     ILogger<AuthorizationPolicyStartupValidator> logger) : IHostedService
 {
+    internal static readonly EventId StartupValidationFailedEvent =
+        new(5101, "AuthorizationPolicyStartupValidationFailed");
+
     public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        Exception? validationFailure = null;
+        try
+        {
+            await ValidatePolicyAsync(cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            validationFailure = exception;
+        }
+
+        if (validationFailure is not null)
+        {
+            TryLogStartupValidationFailure();
+            ExceptionDispatchInfo.Capture(validationFailure).Throw();
+        }
+    }
+
+    private void TryLogStartupValidationFailure()
+    {
+        try
+        {
+            // Do not include exception details: provider/connection exceptions can contain deployment data.
+            logger.LogCritical(
+                StartupValidationFailedEvent,
+                "Authorization policy startup validation failed; host startup remains blocked.");
+        }
+        catch
+        {
+            // Logging must not replace the original fail-closed startup exception.
+        }
+    }
+
+    private async Task ValidatePolicyAsync(CancellationToken cancellationToken)
     {
         await using AsyncServiceScope scope = scopeFactory.CreateAsyncScope();
         ApplicationDbContext context = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();

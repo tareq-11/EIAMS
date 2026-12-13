@@ -23,6 +23,8 @@ public interface IScopeAuthorizationService
         Guid? scopeId,
         CancellationToken cancellationToken);
 
+    Task<CatalogReadScope?> GetCatalogReadScopeAsync(Guid userId, CancellationToken cancellationToken);
+
     Task<WarehousePermissionScope> GetWarehousePermissionScopeAsync(
         Guid userId,
         string permission,
@@ -92,3 +94,5 @@ public sealed record PartyAccessScope(
     bool HasEnterpriseAccess,
     IReadOnlySet<Guid> SiteIds,
     IReadOnlySet<Guid> OrganizationalUnitIds);
+
+public sealed record CatalogReadScope(ScopeType ScopeType, Guid? ScopeId);

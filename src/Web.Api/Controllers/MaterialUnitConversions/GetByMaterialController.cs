@@ -22,9 +22,11 @@ public sealed class GetByMaterialController(
     public async Task<IResult> Handle(
         Guid materialId,
         [FromQuery] PaginationQueryParameters pagination,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] bool includeArchived = false)
     {
-        var query = new GetMaterialUnitConversionsQuery(materialId, pagination.Page, pagination.PageSize);
+        var query = new GetMaterialUnitConversionsQuery(
+            materialId, pagination.Page, pagination.PageSize, includeArchived);
 
         Result<PagedResult<MaterialUnitConversionResponse>> result = await handler.Handle(query, cancellationToken);
 

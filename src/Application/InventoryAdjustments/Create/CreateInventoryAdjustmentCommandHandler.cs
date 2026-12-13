@@ -3,7 +3,12 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.WarehouseDocuments;
+using Application.Abstractions.InventoryCounts;
+using Application.Abstractions.Materials;
+using Application.Abstractions.Warehouses;
 using Application.DocumentLines;
+using Application.WarehouseDocuments;
+using Application.Warehouses;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
@@ -11,6 +16,7 @@ using Domain.InventoryCounts;
 using Domain.WarehouseDocuments;
 using Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryAdjustments.Create;
@@ -21,7 +27,11 @@ internal sealed class CreateInventoryAdjustmentCommandHandler(
     IScopeAuthorizationService scopeAuthorizationService,
     IWarehouseDocumentDraftFactory draftFactory,
     IDatabaseExceptionClassifier databaseExceptionClassifier,
-    IApplicationTransaction transaction)
+    IApplicationTransaction transaction,
+    ICapabilityCheckService capabilityCheckService,
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions,
+    IWarehouseOperationLock warehouseOperationLock,
+    IMaterialOperationLock materialLock)
     : ICommandHandler<CreateInventoryAdjustmentCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(CreateInventoryAdjustmentCommand command, CancellationToken cancellationToken)
@@ -144,6 +154,9 @@ internal sealed class CreateInventoryAdjustmentCommandHandler(
         AdjustmentDraftLine requestLine,
         CancellationToken cancellationToken)
     {
+        await warehouseOperationLock.AcquireAsync([document.WarehouseId], cancellationToken);
+        await materialLock.AcquireAsync([requestLine.MaterialId], cancellationToken);
+
         if (requestLine.AssetId is not null)
         {
             return Result.Failure<decimal>(AdjustmentLineErrors.AssetQuantityAdjustmentNotSupported);
@@ -157,6 +170,13 @@ internal sealed class CreateInventoryAdjustmentCommandHandler(
         }
 
         DocumentLineCatalogContext catalog = catalogResult.Value;
+        Result capabilityResult = await DocumentOperationCapabilityGuard.EnsureLineOperationAsync(
+            document, catalog.MaterialDomainId, capabilityCheckService, migrationOptions, cancellationToken);
+        if (capabilityResult.IsFailure)
+        {
+            return Result.Failure<decimal>(capabilityResult.Error);
+        }
+
         if (catalog.Material.IsAssetTracked)
         {
             return Result.Failure<decimal>(AdjustmentLineErrors.AssetQuantityAdjustmentNotSupported);

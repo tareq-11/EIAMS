@@ -2,20 +2,32 @@ using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
 using Application.Abstractions.Searching;
+using Application.Abstractions.Authorization;
+using Application.Abstractions.Authentication;
 using Domain.Materials;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Application.Materials.GetList;
 
-internal sealed class GetMaterialsQueryHandler(IApplicationDbContext context)
+internal sealed class GetMaterialsQueryHandler(
+    IApplicationDbContext context,
+    IScopeAuthorizationService authorization,
+    IUserContext userContext)
     : IQueryHandler<GetMaterialsQuery, PagedResult<MaterialResponse>>
 {
     public async Task<Result<PagedResult<MaterialResponse>>> Handle(
         GetMaterialsQuery query,
         CancellationToken cancellationToken)
     {
+        CatalogReadScope? scope = await authorization.GetCatalogReadScopeAsync(userContext.UserId, cancellationToken);
+        if (scope is null)
+        {
+            return Result.Failure<PagedResult<MaterialResponse>>(MaterialErrors.Forbidden);
+        }
+
         string? search = SqlLikePattern.CreateContains(query.Search, normalizeToUpper: true);
+        IQueryable<Guid> visibleDomainIds = CatalogReadVisibility.VisibleDomainIds(context, scope);
         PagedResult<MaterialResponse> materials = await (
                 from m in context.Materials
                 where query.FamilyId == null || m.FamilyId == query.FamilyId
@@ -24,6 +36,7 @@ internal sealed class GetMaterialsQueryHandler(IApplicationDbContext context)
                 join category in context.MaterialCategories on family.CategoryId equals category.Id
                 join domain in context.MaterialDomains on category.MaterialDomainId equals domain.Id
                 join unit in context.UnitsOfMeasure on m.BaseUnitId equals unit.Id
+                where visibleDomainIds.Contains(domain.Id)
                 where query.MaterialDomainId == null || domain.Id == query.MaterialDomainId
 #pragma warning disable CA1304, CA1311 // Translated by EF Core into SQL UPPER.
                 where search == null ||

@@ -1,25 +1,30 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Authorization;
+using Application.Abstractions.Authentication;
 using Domain.MaterialFamilies;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Hybrid;
 using SharedKernel;
 
 namespace Application.MaterialFamilies.GetById;
 
 internal sealed class GetMaterialFamilyByIdQueryHandler(
     IApplicationDbContext context,
-    HybridCache hybridCache)
+    IScopeAuthorizationService authorization,
+    IUserContext userContext)
     : IQueryHandler<GetMaterialFamilyByIdQuery, MaterialFamilyResponse>
 {
     public async Task<Result<MaterialFamilyResponse>> Handle(
         GetMaterialFamilyByIdQuery query,
         CancellationToken cancellationToken)
     {
-        MaterialFamilyResponse? family = await hybridCache.GetOrCreateAsync(
-            $"families:by-id:{query.MaterialFamilyId}",
-            async ct => await context.MaterialFamilies
-                .AsNoTracking()
+        CatalogReadScope? scope = await authorization.GetCatalogReadScopeAsync(userContext.UserId, cancellationToken);
+        if (scope is null)
+        {
+            return Result.Failure<MaterialFamilyResponse>(MaterialFamilyErrors.Forbidden);
+        }
+
+        MaterialFamilyResponse? family = await CatalogReadVisibility.Apply(context.MaterialFamilies.AsNoTracking(), context, scope)
                 .Where(f => f.Id == query.MaterialFamilyId)
                 .Select(f => new MaterialFamilyResponse
                 {
@@ -29,14 +34,7 @@ internal sealed class GetMaterialFamilyByIdQueryHandler(
                     Code = f.Code,
                     Status = f.Status.ToString()
                 })
-                .SingleOrDefaultAsync(ct),
-            new HybridCacheEntryOptions
-            {
-                Expiration = TimeSpan.FromMinutes(10),
-                LocalCacheExpiration = TimeSpan.FromMinutes(10)
-            },
-            tags: ["families"],
-            cancellationToken: cancellationToken);
+                .SingleOrDefaultAsync(cancellationToken);
 
         if (family is null)
         {

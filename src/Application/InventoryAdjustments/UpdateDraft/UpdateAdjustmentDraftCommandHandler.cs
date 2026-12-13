@@ -1,6 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Warehouses;
 using Application.Abstractions.WarehouseDocuments;
@@ -29,7 +30,8 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
     IScopeAuthorizationService scopeAuthorizationService,
     IApplicationTransaction transaction,
     ICapabilityCheckService capabilityCheckService,
-    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions)
+    IOptions<WarehouseCapabilityMigrationOptions> migrationOptions,
+    IWarehouseOperationLock warehouseOperationLock)
     : ICommandHandler<UpdateAdjustmentDraftCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(UpdateAdjustmentDraftCommand command, CancellationToken cancellationToken)
@@ -128,6 +130,7 @@ internal sealed class UpdateAdjustmentDraftCommandHandler(
 
         if (updates.Count > 0 || removals.Count > 0 || additions.Count > 0)
         {
+            await warehouseOperationLock.AcquireAsync([document.WarehouseId], cancellationToken);
             Result guard = await AdjustmentLineMutationGuard.ValidateAsync(
                 context, document, command.RowVersion, cancellationToken);
             if (guard.IsFailure)

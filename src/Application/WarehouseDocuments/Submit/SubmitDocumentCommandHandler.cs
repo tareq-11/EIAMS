@@ -2,6 +2,8 @@ using Application.Abstractions.Assets;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.InventoryCounts;
+using Application.Abstractions.Warehouses;
 using Application.Abstractions.Materials;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Posting;
@@ -20,6 +22,9 @@ internal sealed class SubmitDocumentCommandHandler(
     IScopeAuthorizationService scopeAuthorizationService,
     IApplicationTransaction transaction,
     IMaterialOperationLock materialLock,
+    IWarehouseOperationLock warehouseOperationLock,
+    IDocumentPostingScopeResolver postingScopeResolver,
+    ICapabilityCheckService capabilityCheckService,
     IOptions<AssetCreationOptions> assetCreationOptions,
     IEnumerable<IDocumentSubmissionValidator> typeValidators)
     : ICommandHandler<SubmitDocumentCommand>
@@ -65,8 +70,17 @@ internal sealed class SubmitDocumentCommandHandler(
         // same material rows a classification edit locks. Without it, a catalog edit could read a
         // still-draft document, pass the operational-use guard, and commit a classification change
         // after this submit had already validated the lines against the older catalog revision.
+        IReadOnlyCollection<Guid> validationWarehouseIds = [document.WarehouseId];
         if (document.ReversalOfDocumentId is null)
         {
+            Result<IReadOnlyCollection<Guid>> scopeResult = await postingScopeResolver.ResolveAsync(document, cancellationToken);
+            if (scopeResult.IsFailure)
+            {
+                return Result.Failure(scopeResult.Error);
+            }
+
+            validationWarehouseIds = scopeResult.Value;
+            await warehouseOperationLock.AcquireAsync(scopeResult.Value, cancellationToken);
             List<Guid> materialIds = await context.DocumentLines
                 .AsNoTracking()
                 .Where(line => line.DocumentId == command.DocumentId)
@@ -82,7 +96,9 @@ internal sealed class SubmitDocumentCommandHandler(
             document,
             assetCreationOptions.Value,
             typeValidators,
-            cancellationToken);
+            cancellationToken,
+            capabilityCheckService,
+            validationWarehouseIds);
 
         if (lineValidationResult.IsFailure)
         {

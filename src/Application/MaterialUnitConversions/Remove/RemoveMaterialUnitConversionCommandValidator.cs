@@ -8,5 +8,6 @@ internal sealed class RemoveMaterialUnitConversionCommandValidator : AbstractVal
     {
         RuleFor(c => c.MaterialId).NotEmpty();
         RuleFor(c => c.ConversionId).NotEmpty();
+        RuleFor(c => c.ExpectedRowVersion).GreaterThan(0);
     }
 }

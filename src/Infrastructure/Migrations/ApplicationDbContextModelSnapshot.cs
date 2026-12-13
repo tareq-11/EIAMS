@@ -2231,6 +2231,17 @@ namespace Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("material_id");
 
+                    b.Property<int>("RowVersion")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
                     b.Property<Guid>("ToBaseUnitId")
                         .HasColumnType("uuid")
                         .HasColumnName("to_base_unit_id");
@@ -2254,11 +2265,16 @@ namespace Infrastructure.Migrations
 
                     b.HasIndex("MaterialId", "FromUnitId")
                         .IsUnique()
-                        .HasDatabaseName("ix_material_unit_conversions_material_id_from_unit_id");
+                        .HasDatabaseName("ix_material_unit_conversions_material_id_from_unit_id")
+                        .HasFilter("status = 'Active'");
 
                     b.ToTable("material_unit_conversions", "public", t =>
                         {
                             t.HasCheckConstraint("ck_material_unit_conversions_positive_factor", "factor > 0");
+
+                            t.HasCheckConstraint("ck_material_unit_conversions_row_version_positive", "row_version > 0");
+
+                            t.HasCheckConstraint("ck_material_unit_conversions_status_valid", "status IN ('Active', 'Archived')");
                         });
                 });
 

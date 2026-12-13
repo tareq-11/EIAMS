@@ -38,6 +38,11 @@ public static class BaseQuantityCalculator
             return Result.Failure<decimal>(DocumentLineErrors.UnitConversionNotFound(materialId, unitId.Value));
         }
 
+        if (conversion.Status != MaterialUnitConversionStatus.Active)
+        {
+            return Result.Failure<decimal>(MaterialUnitConversionErrors.Archived(conversion.Id));
+        }
+
         decimal baseQuantity;
 
         try

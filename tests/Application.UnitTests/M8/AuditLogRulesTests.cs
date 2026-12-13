@@ -356,7 +356,7 @@ public sealed class AuditLogRulesTests
     }
 
     [Fact]
-    public void AuditActions_Should_ExposeExactlyTwentySixActions_WhenVocabularyIsClosed()
+    public void AuditActions_Should_ExposeExactlyTwentySevenActions_WhenVocabularyIsClosed()
     {
         // Arrange
 
@@ -364,8 +364,8 @@ public sealed class AuditLogRulesTests
         int count = AuditActions.All.Count;
 
         // Assert
-        // Unlink was added for the SYSFIX group B permanent unlink audit (EV group B).
-        count.ShouldBe(26);
+        // AccessDenied is registered for authorization-denial audit events.
+        count.ShouldBe(27);
     }
 
     [Theory]
@@ -395,6 +395,7 @@ public sealed class AuditLogRulesTests
     [InlineData(AuditActions.Authenticate)]
     [InlineData(AuditActions.TokenRefresh)]
     [InlineData(AuditActions.Logout)]
+    [InlineData(AuditActions.AccessDenied)]
     public void AuditActions_Should_ContainRegisteredAction_WhenActionBelongsToTheVocabulary(string action)
     {
         // Arrange

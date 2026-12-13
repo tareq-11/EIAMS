@@ -1,6 +1,7 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.Materials;
 using Application.Abstractions.Messaging;
 using Domain.Common;
 using Domain.MaterialUnitConversions;
@@ -12,10 +13,17 @@ namespace Application.MaterialUnitConversions.Update;
 internal sealed class UpdateMaterialUnitConversionCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    IApplicationTransaction transaction,
+    IMaterialOperationLock materialLock)
     : ICommandHandler<UpdateMaterialUnitConversionCommand>
 {
-    public async Task<Result> Handle(
+    public Task<Result> Handle(
+        UpdateMaterialUnitConversionCommand command,
+        CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(ct => UpdateInTransactionAsync(command, ct), cancellationToken);
+
+    private async Task<Result> UpdateInTransactionAsync(
         UpdateMaterialUnitConversionCommand command,
         CancellationToken cancellationToken)
     {
@@ -36,6 +44,8 @@ internal sealed class UpdateMaterialUnitConversionCommandHandler(
             return Result.Failure(MaterialUnitConversionErrors.FactorMustBePositive);
         }
 
+        await materialLock.AcquireAsync([command.MaterialId], cancellationToken);
+
         MaterialUnitConversion? conversion = await context.MaterialUnitConversions
             .SingleOrDefaultAsync(
                 c => c.MaterialId == command.MaterialId && c.Id == command.ConversionId,
@@ -44,6 +54,17 @@ internal sealed class UpdateMaterialUnitConversionCommandHandler(
         if (conversion is null)
         {
             return Result.Failure(MaterialUnitConversionErrors.NotFound(command.ConversionId));
+        }
+
+        if (conversion.RowVersion != command.ExpectedRowVersion)
+        {
+            return Result.Failure(MaterialUnitConversionErrors.RowVersionMismatch(
+                conversion.Id, command.ExpectedRowVersion, conversion.RowVersion));
+        }
+
+        if (conversion.Status != MaterialUnitConversionStatus.Active)
+        {
+            return Result.Failure(MaterialUnitConversionErrors.Archived(conversion.Id));
         }
 
         Result usage = await MaterialUnitConversionUsageGuard.EnsureMutableAsync(
@@ -56,9 +77,25 @@ internal sealed class UpdateMaterialUnitConversionCommandHandler(
             return usage;
         }
 
-        conversion.UpdateFactor(command.Factor);
+        if (!conversion.UpdateFactor(command.Factor))
+        {
+            return Result.Success();
+        }
 
-        await context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            int? currentVersion = await context.MaterialUnitConversions
+                .AsNoTracking()
+                .Where(c => c.Id == command.ConversionId)
+                .Select(c => (int?)c.RowVersion)
+                .SingleOrDefaultAsync(cancellationToken);
+            return Result.Failure(MaterialUnitConversionErrors.RowVersionMismatch(
+                command.ConversionId, command.ExpectedRowVersion, currentVersion));
+        }
 
         return Result.Success();
     }

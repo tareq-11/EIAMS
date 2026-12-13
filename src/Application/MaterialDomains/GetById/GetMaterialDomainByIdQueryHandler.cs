@@ -1,25 +1,30 @@
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
+using Application.Abstractions.Authorization;
+using Application.Abstractions.Authentication;
 using Domain.MaterialDomains;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Hybrid;
 using SharedKernel;
 
 namespace Application.MaterialDomains.GetById;
 
 internal sealed class GetMaterialDomainByIdQueryHandler(
     IApplicationDbContext context,
-    HybridCache hybridCache)
+    IScopeAuthorizationService authorization,
+    IUserContext userContext)
     : IQueryHandler<GetMaterialDomainByIdQuery, MaterialDomainResponse>
 {
     public async Task<Result<MaterialDomainResponse>> Handle(
         GetMaterialDomainByIdQuery query,
         CancellationToken cancellationToken)
     {
-        MaterialDomainResponse? materialDomain = await hybridCache.GetOrCreateAsync(
-            $"domains:by-id:{query.MaterialDomainId}",
-            async ct => await context.MaterialDomains
-                .AsNoTracking()
+        CatalogReadScope? scope = await authorization.GetCatalogReadScopeAsync(userContext.UserId, cancellationToken);
+        if (scope is null)
+        {
+            return Result.Failure<MaterialDomainResponse>(Domain.MaterialDomains.MaterialDomainErrors.Forbidden);
+        }
+
+        MaterialDomainResponse? materialDomain = await CatalogReadVisibility.Apply(context.MaterialDomains.AsNoTracking(), context, scope)
                 .Where(d => d.Id == query.MaterialDomainId)
                 .Select(d => new MaterialDomainResponse
                 {
@@ -28,14 +33,7 @@ internal sealed class GetMaterialDomainByIdQueryHandler(
                     Code = d.Code,
                     Status = d.Status.ToString()
                 })
-                .SingleOrDefaultAsync(ct),
-            new HybridCacheEntryOptions
-            {
-                Expiration = TimeSpan.FromMinutes(10),
-                LocalCacheExpiration = TimeSpan.FromMinutes(10)
-            },
-            tags: ["domains"],
-            cancellationToken: cancellationToken);
+                .SingleOrDefaultAsync(cancellationToken);
 
         if (materialDomain is null)
         {

@@ -77,7 +77,11 @@ internal sealed class CompleteWarehouseDocumentDraftCommandHandler(
             : null;
 
         return await transaction.ExecuteAsync(
-            ct => CreateAggregateInTransactionAsync(command, idempotencyRequest, ct),
+            async ct =>
+            {
+                using IDisposable nestedTransactions = transaction.JoinNestedTransactions();
+                return await CreateAggregateInTransactionAsync(command, idempotencyRequest, ct);
+            },
             cancellationToken);
     }
 

@@ -33,6 +33,7 @@ public static class AuditActions
     public const string Authenticate = "Authenticate";
     public const string TokenRefresh = "TokenRefresh";
     public const string Logout = "Logout";
+    public const string AccessDenied = "AccessDenied";
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -61,6 +62,7 @@ public static class AuditActions
         Revoke,
         Authenticate,
         TokenRefresh,
-        Logout
+        Logout,
+        AccessDenied
     };
 }

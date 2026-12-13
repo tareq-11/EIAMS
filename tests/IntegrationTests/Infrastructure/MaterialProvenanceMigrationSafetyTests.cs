@@ -30,6 +30,118 @@ public sealed class MaterialProvenanceMigrationSafetyTests(IntegrationTestWebApp
 {
     private const string FoundationalMigrationId = "20260926163309_AddMaterialConversionProvenance";
     private const string PreviousMigrationId = "20260922220000_CutoverToDottedOnlyPermissionVocabulary";
+    private const string MaterialConversionHistoryMigrationId = "20261124104757_MaterialUnitConversionHistory";
+    private const string ImmediatelyPreviousMigrationId = "20261123091255_AddEmployeeContacts";
+
+    [Fact]
+    public async Task MaterialConversionHistoryMigration_FromPreviousSchema_ShouldPreserveConversionAndLineProvenance()
+    {
+        string database = $"migration_conversion_history_{Guid.NewGuid():N}";
+        string connectionString = await CreateDatabaseAsync(database);
+        try
+        {
+            await using ApplicationDbContext context = CreateContext(connectionString);
+            await context.Database.MigrateAsync(ImmediatelyPreviousMigrationId);
+            var sourceUnitId = Guid.NewGuid();
+            (Guid lineId, Guid baseUnitId) = await SeedCatalogDocumentLineAsync(context, sourceUnitId);
+            Guid materialId = await context.DocumentLines.Where(line => line.Id == lineId)
+                .Select(line => line.MaterialId).SingleAsync();
+            var conversionId = Guid.NewGuid();
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await ExecuteAsync(connection,
+                "INSERT INTO public.material_unit_conversions " +
+                "(id, material_id, from_unit_id, to_base_unit_id, factor, created_at_utc) " +
+                "VALUES (@id, @material, @from, @to, 12, NOW())",
+                ("id", conversionId), ("material", materialId), ("from", sourceUnitId), ("to", baseUnitId));
+            await ExecuteAsync(connection,
+                "UPDATE public.document_lines SET unit_id = @from, source_conversion_id = @conversion, " +
+                "source_conversion_from_unit_id = @from, source_conversion_to_unit_id = @to, " +
+                "source_conversion_factor = 12 WHERE id = @line",
+                ("from", sourceUnitId), ("conversion", conversionId), ("to", baseUnitId), ("line", lineId));
+
+            await context.Database.MigrateAsync();
+
+            (await ScalarAsync(connection,
+                "SELECT id FROM public.material_unit_conversions WHERE id = @id", ("id", conversionId)))
+                .ShouldBe(conversionId);
+            (await ScalarAsync(connection,
+                "SELECT factor FROM public.material_unit_conversions WHERE id = @id", ("id", conversionId)))
+                .ShouldBe(12m);
+            (await ScalarAsync(connection,
+                "SELECT status FROM public.material_unit_conversions WHERE id = @id", ("id", conversionId)))
+                .ShouldBe("Active");
+            (await ScalarAsync(connection,
+                "SELECT row_version FROM public.material_unit_conversions WHERE id = @id", ("id", conversionId)))
+                .ShouldBe(1);
+            (await ScalarAsync(connection,
+                "SELECT source_conversion_id FROM public.document_lines WHERE id = @id", ("id", lineId)))
+                .ShouldBe(conversionId);
+            (await ScalarAsync(connection,
+                "SELECT source_conversion_factor FROM public.document_lines WHERE id = @id", ("id", lineId)))
+                .ShouldBe(12m);
+            (await MigrationAppliedAsync(connection, MaterialConversionHistoryMigrationId)).ShouldBeTrue();
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
+
+    [Fact]
+    public async Task MaterialConversionHistoryMigration_DowngradeWithArchivedHistory_ShouldFailBeforeSchemaOrDataChanges()
+    {
+        string database = $"migration_conversion_history_down_{Guid.NewGuid():N}";
+        string connectionString = await CreateDatabaseAsync(database);
+        try
+        {
+            await using ApplicationDbContext context = CreateContext(connectionString);
+            await context.Database.MigrateAsync(ImmediatelyPreviousMigrationId);
+            var sourceUnitId = Guid.NewGuid();
+            (Guid lineId, Guid baseUnitId) = await SeedCatalogDocumentLineAsync(context, sourceUnitId);
+            Guid materialId = await context.DocumentLines.Where(line => line.Id == lineId)
+                .Select(line => line.MaterialId).SingleAsync();
+            var conversionId = Guid.NewGuid();
+            await using var connection = new NpgsqlConnection(connectionString);
+            await connection.OpenAsync();
+            await ExecuteAsync(connection,
+                "INSERT INTO public.material_unit_conversions " +
+                "(id, material_id, from_unit_id, to_base_unit_id, factor, created_at_utc) " +
+                "VALUES (@id, @material, @from, @to, 12, NOW())",
+                ("id", conversionId), ("material", materialId), ("from", sourceUnitId), ("to", baseUnitId));
+            await ExecuteAsync(connection,
+                "UPDATE public.document_lines SET unit_id = @from, source_conversion_id = @conversion, " +
+                "source_conversion_from_unit_id = @from, source_conversion_to_unit_id = @to, " +
+                "source_conversion_factor = 12 WHERE id = @line",
+                ("from", sourceUnitId), ("conversion", conversionId), ("to", baseUnitId), ("line", lineId));
+            await context.Database.MigrateAsync();
+            await ExecuteAsync(connection,
+                "UPDATE public.material_unit_conversions SET status = 'Archived', row_version = 2 WHERE id = @id",
+                ("id", conversionId));
+
+            await Should.ThrowAsync<PostgresException>(() => context.Database.MigrateAsync(ImmediatelyPreviousMigrationId));
+
+            (await ColumnExistsAsync(connection, "material_unit_conversions", "status")).ShouldBeTrue();
+            (await ColumnExistsAsync(connection, "material_unit_conversions", "row_version")).ShouldBeTrue();
+            (await ScalarAsync(connection,
+                "SELECT factor FROM public.material_unit_conversions WHERE id = @id", ("id", conversionId)))
+                .ShouldBe(12m);
+            (await ScalarAsync(connection,
+                "SELECT status FROM public.material_unit_conversions WHERE id = @id", ("id", conversionId)))
+                .ShouldBe("Archived");
+            (await ScalarAsync(connection,
+                "SELECT row_version FROM public.material_unit_conversions WHERE id = @id", ("id", conversionId)))
+                .ShouldBe(2);
+            (await ScalarAsync(connection,
+                "SELECT source_conversion_id FROM public.document_lines WHERE id = @id", ("id", lineId)))
+                .ShouldBe(conversionId);
+            (await MigrationAppliedAsync(connection, MaterialConversionHistoryMigrationId)).ShouldBeTrue();
+        }
+        finally
+        {
+            await DropDatabaseAsync(database);
+        }
+    }
 
     [Fact]
     public async Task ProvenanceMigration_OnFreshDatabase_ShouldAddProvenanceShapeAndDeriveTheAssetFlag()
