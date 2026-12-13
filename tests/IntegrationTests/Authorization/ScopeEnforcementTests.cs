@@ -269,9 +269,9 @@ public sealed class ScopeEnforcementTests : BaseIntegrationTest
         sitesResponse.StatusCode.ShouldBe(HttpStatusCode.OK);
         ApiEnvelope<List<SiteListItem>>? sites = await sitesResponse.Content.ReadFromJsonAsync<ApiEnvelope<List<SiteListItem>>>();
         sites.ShouldNotBeNull();
-        sites.Data.Select(item => item.Id).ShouldContain(siteId);
-        // Sites GetList is intentionally unscoped, but the by-id read is: a warehouse-scoped
-        // caller gets 404 for a site outside the bound warehouse's site.
+        // T-01B: GET /sites is scope-enforced like the by-id read. A warehouse-scoped caller
+        // sees only the site bound to its warehouse, so the out-of-scope site is absent.
+        sites.Data.Select(item => item.Id).ShouldNotContain(siteId);
         (await HttpClient.GetAsync($"sites/{siteId}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
 
         HttpResponseMessage unitsResponse = await HttpClient.GetAsync("organizational-units");

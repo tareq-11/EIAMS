@@ -2397,6 +2397,14 @@
             }
           },
           {
+            "name": "siteId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "status",
             "in": "query",
             "schema": {
@@ -2408,6 +2416,20 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "sortBy",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Application.Employees.GetList.EmployeeSortField"
+            }
+          },
+          {
+            "name": "sortDirection",
+            "in": "query",
+            "schema": {
+              "$ref": "#/components/schemas/Application.Abstractions.Sorting.SortDirection"
             }
           },
           {
@@ -7629,6 +7651,56 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[System.Collections.Generic.IReadOnlyList\u00601[[Application.Organizations.GetList.OrganizationResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]], System.Private.CoreLib, Version=10.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/organization-brand": {
+      "get": {
+        "tags": [
+          "Organizations"
+        ],
+        "operationId": "Organizations_GetOrganizationBrand_GET_api_v1_organization_brand",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.Organizations.GetBrand.OrganizationBrandResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.Organizations.GetBrand.OrganizationBrandResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.Organizations.GetBrand.OrganizationBrandResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -19791,6 +19863,12 @@
         },
         "additionalProperties": false
       },
+      "Application.Employees.GetList.EmployeeSortField": {
+        "enum": [
+          "FullName"
+        ],
+        "type": "string"
+      },
       "Application.ExternalParties.ExternalPartyResponse": {
         "required": [
           "createdAtUtc",
@@ -20992,6 +21070,18 @@
             "type": "string"
           },
           "status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.Organizations.GetBrand.OrganizationBrandResponse": {
+        "required": [
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
             "type": "string"
           }
         },
@@ -25920,6 +26010,28 @@
           },
           "data": {
             "$ref": "#/components/schemas/Application.OrganizationalUnits.GetById.OrganizationalUnitResponse"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponseMeta"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Infrastructure.ApiResponse\u00601[[Application.Organizations.GetBrand.OrganizationBrandResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "required": [
+          "meta",
+          "success"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Application.Organizations.GetBrand.OrganizationBrandResponse"
           },
           "pagination": {
             "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"

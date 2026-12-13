@@ -33,6 +33,7 @@ internal sealed class CreateUserCommandHandler(
         Result authorization = await UserAdministrationAuthorization.EnsureEnterpriseAccessAsync(
             scopeAuthorizationService,
             userContext.UserId,
+            PermissionCodes.Users.Manage,
             cancellationToken);
 
         if (authorization.IsFailure)
@@ -60,9 +61,13 @@ internal sealed class CreateUserCommandHandler(
             return Result.Failure<CreateUserResponse>(assignmentError);
         }
 
+        // RESOLUTION-082: provisioning is an admin.user.manage operation (create user + initial
+        // role-scope in one transaction). The Enterprise admin.user.manage re-check above and this
+        // target-scope containment check are both on the user axis; admin.role.manage governs role
+        // metadata only and is deliberately NOT required here (conflict #2 + C-9).
         if (!await scopeAuthorizationService.HasPermissionInScopeAsync(
                 userContext.UserId,
-                PermissionCodes.Roles.Manage,
+                PermissionCodes.Users.Manage,
                 scopeType,
                 command.ScopeId,
                 cancellationToken))

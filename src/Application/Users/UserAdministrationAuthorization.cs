@@ -10,11 +10,12 @@ internal static class UserAdministrationAuthorization
     public static async Task<Result> EnsureEnterpriseAccessAsync(
         IScopeAuthorizationService scopeAuthorizationService,
         Guid actorUserId,
+        string requiredPermission,
         CancellationToken cancellationToken)
     {
         bool hasPermission = await scopeAuthorizationService.HasPermissionAsync(
             actorUserId,
-            PermissionCodes.Users.Manage,
+            requiredPermission,
             cancellationToken);
 
         UserAuthorizationAssignment? assignment = await scopeAuthorizationService.GetUserAssignmentAsync(

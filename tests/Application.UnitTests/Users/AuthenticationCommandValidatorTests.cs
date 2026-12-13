@@ -21,6 +21,21 @@ public sealed class AuthenticationCommandValidatorTests
     }
 
     [Fact]
+    public async Task Login_Should_EnforceUnifiedPasswordBounds_8To128()
+    {
+        var validator = new LoginUserCommandValidator();
+
+        (await validator.ValidateAsync(new LoginUserCommand("user@example.com", new string('x', 7))))
+            .IsValid.ShouldBeFalse();
+        (await validator.ValidateAsync(new LoginUserCommand("user@example.com", new string('x', 8))))
+            .IsValid.ShouldBeTrue();
+        (await validator.ValidateAsync(new LoginUserCommand("user@example.com", new string('x', 128))))
+            .IsValid.ShouldBeTrue();
+        (await validator.ValidateAsync(new LoginUserCommand("user@example.com", new string('x', 129))))
+            .IsValid.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Refresh_Should_RejectOversizedToken()
     {
         var validator = new RefreshTokenCommandValidator();

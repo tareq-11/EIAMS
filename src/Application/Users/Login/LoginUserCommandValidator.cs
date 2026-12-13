@@ -19,6 +19,8 @@ internal sealed class LoginUserCommandValidator : AbstractValidator<LoginUserCom
 
         RuleFor(command => command.Password)
             .NotEmpty()
+            // Unified 8..128 rule, mirrored by the frontend login schema (D-AUTH-01, item #2).
+            .MinimumLength(8)
             .MaximumLength(128);
     }
 }

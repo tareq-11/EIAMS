@@ -61,9 +61,12 @@ internal sealed class ReplaceUserRoleScopeCommandHandler(
                 return Result.Failure<UserRoleScopeResponse>(
                     UserRoleScopeErrors.RowVersionMismatch(command.UserId, command.ExpectedRowVersion, existingAssignment.RowVersion));
             }
+            // RESOLUTION-082: both scope checks (current below, requested further down) run on the
+            // admin.user.manage axis — replacing a user's role-scope is a user-administration write,
+            // not a role-metadata write. Retained: RowVersion guard, last-admin protection, single save.
             bool canManageCurrentAssignment = await scopeAuthorizationService.HasPermissionInScopeAsync(
                 userContext.UserId,
-                PermissionCodes.Roles.Manage,
+                PermissionCodes.Users.Manage,
                 existingAssignment.ScopeType,
                 existingAssignment.ScopeId,
                 cancellationToken);
@@ -98,7 +101,7 @@ internal sealed class ReplaceUserRoleScopeCommandHandler(
 
         bool canManageRequestedAssignment = await scopeAuthorizationService.HasPermissionInScopeAsync(
             userContext.UserId,
-            PermissionCodes.Roles.Manage,
+            PermissionCodes.Users.Manage,
             command.ScopeType,
             command.ScopeId,
             cancellationToken);

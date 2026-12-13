@@ -22,7 +22,9 @@ public sealed class ReplaceAssignmentController(
         [property: JsonRequired] int ExpectedRowVersion);
 
     [HttpPut]
-    [HasPermission(PermissionCodes.Roles.Manage)]
+    // RESOLUTION-082: role-scope replacement is an admin.user.manage operation, matching the
+    // singular-resource contract and the user-administration axis; admin.role.manage is for roles.
+    [HasPermission(PermissionCodes.Users.Manage)]
     [ProducesResponseType<ApiResponse<UserRoleScopeResponse>>(StatusCodes.Status200OK)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status400BadRequest)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status401Unauthorized)]

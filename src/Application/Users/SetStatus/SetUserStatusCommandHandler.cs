@@ -37,6 +37,7 @@ internal sealed class SetUserStatusCommandHandler(
         Result authorization = await UserAdministrationAuthorization.EnsureEnterpriseAccessAsync(
             scopeAuthorizationService,
             userContext.UserId,
+            PermissionCodes.Users.Manage,
             cancellationToken);
 
         if (authorization.IsFailure)

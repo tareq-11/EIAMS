@@ -23,6 +23,7 @@ internal sealed class GetUsersQueryHandler(
         Result authorization = await UserAdministrationAuthorization.EnsureEnterpriseAccessAsync(
             scopeAuthorizationService,
             userContext.UserId,
+            PermissionCodes.Users.Access,
             cancellationToken);
 
         if (authorization.IsFailure)
