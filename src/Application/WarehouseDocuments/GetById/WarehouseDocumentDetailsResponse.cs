@@ -19,6 +19,8 @@ public sealed class WarehouseDocumentDetailsResponse
     public Guid? ReversalOfDocumentId { get; init; }
     public Guid? ReversedByDocumentId { get; set; }
     public int RowVersion { get; init; }
+    public DateOnly? OpeningAsOfDate { get; init; }
+    public bool OpeningIsZeroStock { get; init; }
     public ReceivingInfoResponse? ReceivingInfo { get; set; }
     public IssueToResponse? IssueTo { get; set; }
     public TransferInfoResponse? TransferInfo { get; set; }

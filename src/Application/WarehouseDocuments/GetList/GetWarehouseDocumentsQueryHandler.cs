@@ -66,7 +66,9 @@ internal sealed class GetWarehouseDocumentsQueryHandler(
                     PostedAtUtc = document.PostedAtUtc,
                     ReversalOfDocumentId = document.ReversalOfDocumentId,
                     RowVersion = document.RowVersion,
-                    CreatedAtUtc = document.CreatedAtUtc
+                    CreatedAtUtc = document.CreatedAtUtc,
+                    OpeningAsOfDate = document.OpeningAsOfDate,
+                    OpeningIsZeroStock = document.OpeningIsZeroStock
                 })
             .OrderByDescending(d => d.CreatedAtUtc)
             .ThenBy(d => d.Id)

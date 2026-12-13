@@ -30,14 +30,19 @@ internal sealed class GetDashboardReportQueryHandler(
             .Where(warehouse => access.HasEnterpriseAccess || warehouseIds.Contains(warehouse.Id))
             .Where(warehouse => query.WarehouseId == null || warehouse.Id == query.WarehouseId)
             .Select(warehouse => warehouse.Id);
-        bool canViewAssets = await scopeAuthorizationService.HasPermissionAsync(
+        // The outer report.view scope above stays the entry gate; each nullable section additionally
+        // requires its own view permission, so a report.view-only user no longer sees asset,
+        // custody, document, or count counters they hold no section permission for.
+        bool canViewReports = await scopeAuthorizationService.HasPermissionAsync(
             userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
-        bool canViewCustodies = await scopeAuthorizationService.HasPermissionAsync(
-            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
-        bool canViewDocuments = await scopeAuthorizationService.HasPermissionAsync(
-            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
-        bool canViewCounts = await scopeAuthorizationService.HasPermissionAsync(
-            userContext.UserId, PermissionCodes.Reports.View, cancellationToken);
+        bool canViewAssets = canViewReports && await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.Assets.View, cancellationToken);
+        bool canViewCustodies = canViewReports && await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.Custodies.View, cancellationToken);
+        bool canViewDocuments = canViewReports && await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken);
+        bool canViewCounts = canViewReports && await scopeAuthorizationService.HasPermissionAsync(
+            userContext.UserId, PermissionCodes.InventoryCounts.View, cancellationToken);
 
         // These aggregates are independent but previously incurred seven sequential database
         // round trips. A single projection keeps the exact same scoped subqueries while making

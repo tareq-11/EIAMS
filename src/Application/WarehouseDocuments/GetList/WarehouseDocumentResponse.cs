@@ -13,4 +13,6 @@ public sealed class WarehouseDocumentResponse
     public Guid? ReversalOfDocumentId { get; init; }
     public int RowVersion { get; init; }
     public DateTime CreatedAtUtc { get; init; }
+    public DateOnly? OpeningAsOfDate { get; init; }
+    public bool OpeningIsZeroStock { get; init; }
 }

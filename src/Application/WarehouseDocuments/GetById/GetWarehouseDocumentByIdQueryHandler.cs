@@ -48,7 +48,9 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                 PostedBy = d.PostedBy,
                 PostedAtUtc = d.PostedAtUtc,
                 ReversalOfDocumentId = d.ReversalOfDocumentId,
-                RowVersion = d.RowVersion
+                RowVersion = d.RowVersion,
+                OpeningAsOfDate = d.OpeningAsOfDate,
+                OpeningIsZeroStock = d.OpeningIsZeroStock
             })
             .SingleOrDefaultAsync(cancellationToken);
 
@@ -170,6 +172,7 @@ internal sealed class GetWarehouseDocumentByIdQueryHandler(
                 join u in context.UnitsOfMeasure.AsNoTracking() on l.UnitId equals u.Id into units
                 from u in units.DefaultIfEmpty()
                 where l.DocumentId == query.DocumentId
+                orderby l.CreatedAtUtc, l.Id
                 select new DocumentLineResponse
                 {
                     Id = l.Id,
