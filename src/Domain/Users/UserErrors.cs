@@ -12,6 +12,10 @@ public static class UserErrors
         "Users.NotFound",
         "The user with the specified username was not found");
 
+    public static readonly Error UsernameTooLong = Error.Problem(
+        "Users.UsernameTooLong",
+        "Username is too long after normalization.");
+
     public static readonly Error LoginProtectionUnavailable = Error.Unavailable(
         "Users.LoginUnavailable",
         "Authentication is temporarily unavailable.");
@@ -19,10 +23,6 @@ public static class UserErrors
     public static Error Unauthorized() => Error.Forbidden(
         "Users.Unauthorized",
         "You are not authorized to perform this action.");
-
-    public static readonly Error NotFoundByEmail = Error.NotFound(
-        "Users.NotFoundByEmail",
-        "The user with the specified email was not found");
 
     public static readonly Error EmailNotUnique = Error.Conflict(
         "Users.EmailNotUnique",

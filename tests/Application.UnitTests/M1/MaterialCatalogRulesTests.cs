@@ -150,6 +150,43 @@ public sealed class MaterialCatalogRulesTests
     }
 
     [Fact]
+    public void BaseQuantityCalculator_Should_RejectNonPositiveQuantityInBaseAndConvertedBranches()
+    {
+        var materialId = Guid.NewGuid();
+        var baseUnitId = Guid.NewGuid();
+        var sourceUnitId = Guid.NewGuid();
+        var conversion = MaterialUnitConversion.Create(
+            Guid.NewGuid(),
+            materialId,
+            sourceUnitId,
+            baseUnitId,
+            2m);
+
+        foreach (decimal quantity in new[] { -2m, 0m })
+        {
+            Result<decimal> baseResult = BaseQuantityCalculator.Calculate(
+                materialId,
+                quantity,
+                baseUnitId,
+                baseUnitId,
+                null);
+
+            baseResult.IsFailure.ShouldBeTrue();
+            baseResult.Error.ShouldBe(Domain.DocumentLines.DocumentLineErrors.QuantityMustBePositive);
+
+            Result<decimal> convertedResult = BaseQuantityCalculator.Calculate(
+                materialId,
+                quantity,
+                sourceUnitId,
+                baseUnitId,
+                conversion);
+
+            convertedResult.IsFailure.ShouldBeTrue();
+            convertedResult.Error.ShouldBe(Domain.DocumentLines.DocumentLineErrors.QuantityMustBePositive);
+        }
+    }
+
+    [Fact]
     public void BaseQuantityCalculator_Should_ApplyConversionAndRoundToThreeDecimals()
     {
         var materialId = Guid.NewGuid();

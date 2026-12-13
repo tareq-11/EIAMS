@@ -95,12 +95,20 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
 
         Result<InventoryAdjustment> adjustment = InventoryAdjustment.Create(
             document.Value.Id, count.Id, AdjustmentKind.CountVariance, "تسوية فروقات جرد");
+        if (adjustment.IsFailure)
+        {
+            return Result.Failure<Guid>(adjustment.Error);
+        }
+
         context.WarehouseDocuments.Add(document.Value);
         context.InventoryAdjustments.Add(adjustment.Value);
 
         foreach (var variance in variances.Where(item => item.MaterialKind != Domain.Materials.MaterialKind.Asset))
         {
-            decimal difference = variance.CountLine.Difference!.Value;
+            if (variance.CountLine.Difference is not decimal difference)
+            {
+                return Result.Failure<Guid>(InventoryCountErrors.SnapshotEmpty(count.Id));
+            }
             var lineId = Guid.NewGuid();
             Result<DocumentLineProvenance> provenance = DocumentLineProvenance.Create(
                 variance.CatalogVersion,

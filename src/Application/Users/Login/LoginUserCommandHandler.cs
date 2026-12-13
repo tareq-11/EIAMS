@@ -36,7 +36,13 @@ internal sealed class LoginUserCommandHandler(
         try
         {
             string username = User.NormalizeUsername(command.Username);
-            string pairKey = LoginFailurePairKey.Create(username, command.TrustedClientIp);
+            Result<string> pairKeyResult = LoginFailurePairKey.Create(username, command.TrustedClientIp);
+            if (pairKeyResult.IsFailure)
+            {
+                return Result.Failure<AccessTokensResponse>(pairKeyResult.Error);
+            }
+
+            string pairKey = pairKeyResult.Value;
             long phaseStartedAt = LoginMetrics.Start();
             // Username is the sole authentication identifier. Email remains profile/contact data
             // and is deliberately never consulted by this credential lookup.

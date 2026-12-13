@@ -23,6 +23,11 @@ public static class BaseQuantityCalculator
         Guid materialBaseUnitId,
         MaterialUnitConversion? conversion)
     {
+        if (quantity <= 0)
+        {
+            return Result.Failure<decimal>(DocumentLineErrors.QuantityMustBePositive);
+        }
+
         if (quantity > MaxBaseQuantity || decimal.Round(quantity, 3) != quantity)
         {
             return Result.Failure<decimal>(DocumentLineErrors.QuantityPrecisionInvalid);

@@ -2,6 +2,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using Domain.Users;
+using SharedKernel;
 
 namespace Application.Users.Login;
 
@@ -12,12 +13,12 @@ public static class LoginFailurePairKey
 {
     public const int MaximumUsernameLength = 100;
 
-    public static string Create(string username, string? trustedClientIp)
+    public static Result<string> Create(string username, string? trustedClientIp)
     {
         string normalizedUsername = User.NormalizeUsername(username);
         if (normalizedUsername.Length > MaximumUsernameLength)
         {
-            throw new ArgumentOutOfRangeException(nameof(username), "Normalized username is longer than 100 characters.");
+            return Result.Failure<string>(UserErrors.UsernameTooLong);
         }
 
         string normalizedIp = NormalizeIp(trustedClientIp);

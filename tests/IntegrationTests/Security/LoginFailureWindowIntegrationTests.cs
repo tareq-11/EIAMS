@@ -173,9 +173,9 @@ public sealed class LoginFailureWindowIntegrationTests(IntegrationTestWebAppFact
         // sharing the fixture database, so the worker's bounded batch contains only these rows.
         var clock = new MutableDateTimeProvider(new DateTime(2000, 10, 28, 12, 0, 0, DateTimeKind.Utc));
         using WebApplicationFactory<Program> testFactory = CreateFactory(clock);
-        string expiredKey = LoginFailurePairKey.Create("cleanup-expired", "192.0.2.20");
-        string renewedKey = LoginFailurePairKey.Create("cleanup-renewed", "192.0.2.21");
-        string activeKey = LoginFailurePairKey.Create("cleanup-active", "192.0.2.22");
+        string expiredKey = LoginFailurePairKey.Create("cleanup-expired", "192.0.2.20").Value;
+        string renewedKey = LoginFailurePairKey.Create("cleanup-renewed", "192.0.2.21").Value;
+        string activeKey = LoginFailurePairKey.Create("cleanup-active", "192.0.2.22").Value;
         await SeedCounterAsync(testFactory, expiredKey, clock.UtcNow.AddMinutes(-16));
         await SeedCounterAsync(testFactory, renewedKey, clock.UtcNow.AddMinutes(-16));
         await SeedCounterAsync(testFactory, activeKey, clock.UtcNow);

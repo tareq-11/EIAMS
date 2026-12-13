@@ -67,6 +67,74 @@ public sealed class MaterialCatalogHandlerTests : BaseHandlerTest
     }
 
     [Fact]
+    public async Task MoveMaterialCategory_Should_RejectDeepDescendantAsParentAndNotMutateCategory()
+    {
+        await using TestDbContext context = CreateDbContext();
+        var domainId = Guid.NewGuid();
+        var rootId = Guid.NewGuid();
+        var childId = Guid.NewGuid();
+        var grandchildId = Guid.NewGuid();
+        context.MaterialDomains.Add(MaterialDomain.Create(domainId, "Domain", "DOM"));
+        context.MaterialCategories.Add(MaterialCategory.Create(rootId, domainId, null, "Root", "ROOT"));
+        context.MaterialCategories.Add(MaterialCategory.Create(childId, domainId, rootId, "Child", "CHILD"));
+        context.MaterialCategories.Add(MaterialCategory.Create(grandchildId, domainId, childId, "Grandchild", "GRANDCHILD"));
+        await context.SaveChangesAsync();
+
+        var handler = new MoveMaterialCategoryCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+
+        Result result = await handler.Handle(new MoveMaterialCategoryCommand(rootId, grandchildId), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(MaterialCategoryErrors.CircularParent);
+        (await context.MaterialCategories.SingleAsync(category => category.Id == rootId)).ParentCategoryId.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task MoveMaterialCategory_Should_MoveCategoryUnderDeepAncestorChain()
+    {
+        await using TestDbContext context = CreateDbContext();
+        var domainId = Guid.NewGuid();
+        var rootId = Guid.NewGuid();
+        var childId = Guid.NewGuid();
+        var grandchildId = Guid.NewGuid();
+        var movingId = Guid.NewGuid();
+        context.MaterialDomains.Add(MaterialDomain.Create(domainId, "Domain", "DOM"));
+        context.MaterialCategories.Add(MaterialCategory.Create(rootId, domainId, null, "Root", "ROOT"));
+        context.MaterialCategories.Add(MaterialCategory.Create(childId, domainId, rootId, "Child", "CHILD"));
+        context.MaterialCategories.Add(MaterialCategory.Create(grandchildId, domainId, childId, "Grandchild", "GRANDCHILD"));
+        context.MaterialCategories.Add(MaterialCategory.Create(movingId, domainId, null, "Moving", "MOVING"));
+        await context.SaveChangesAsync();
+
+        var handler = new MoveMaterialCategoryCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+
+        Result result = await handler.Handle(new MoveMaterialCategoryCommand(movingId, grandchildId), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        (await context.MaterialCategories.SingleAsync(category => category.Id == movingId)).ParentCategoryId.ShouldBe(grandchildId);
+    }
+
+    [Fact]
+    public async Task MoveMaterialCategory_Should_EndCycleWalk_WhenAncestorRowIsMissing()
+    {
+        await using TestDbContext context = CreateDbContext();
+        var domainId = Guid.NewGuid();
+        var orphanParentId = Guid.NewGuid();
+        var orphanId = Guid.NewGuid();
+        var movingId = Guid.NewGuid();
+        context.MaterialDomains.Add(MaterialDomain.Create(domainId, "Domain", "DOM"));
+        context.MaterialCategories.Add(MaterialCategory.Create(orphanId, domainId, orphanParentId, "Orphan", "ORPHAN"));
+        context.MaterialCategories.Add(MaterialCategory.Create(movingId, domainId, null, "Moving", "MOVING"));
+        await context.SaveChangesAsync();
+
+        var handler = new MoveMaterialCategoryCommandHandler(context, CreateUserContext(), CreateAuthorization(true));
+
+        Result result = await handler.Handle(new MoveMaterialCategoryCommand(movingId, orphanId), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        (await context.MaterialCategories.SingleAsync(category => category.Id == movingId)).ParentCategoryId.ShouldBe(orphanId);
+    }
+
+    [Fact]
     public void MoveMaterialCategoryValidator_Should_RejectSelfAsParent()
     {
         var categoryId = Guid.NewGuid();

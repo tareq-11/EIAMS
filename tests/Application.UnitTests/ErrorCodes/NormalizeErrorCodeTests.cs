@@ -36,7 +36,6 @@ public sealed class NormalizeErrorCodeTests
     [Theory]
     // Real wire codes: Domain/Users/UserErrors.cs and Domain/WarehouseDocuments/OpeningDocumentErrors.cs.
     [InlineData("Users.NotFound", "USERS_NOT_FOUND")]
-    [InlineData("Users.NotFoundByEmail", "USERS_NOT_FOUND_BY_EMAIL")]
     [InlineData("Users.AdministratorRecoveryUnavailable", "USERS_ADMINISTRATOR_RECOVERY_UNAVAILABLE")]
     [InlineData("OpeningDocuments.WarehouseAlreadyInitialized", "OPENING_DOCUMENTS_WAREHOUSE_ALREADY_INITIALIZED")]
     [InlineData("OpeningDocuments.ReversalBlockedByDownstream", "OPENING_DOCUMENTS_REVERSAL_BLOCKED_BY_DOWNSTREAM")]
@@ -150,7 +149,6 @@ public sealed class NormalizeErrorCodeTests
         (string DomainCode, string WireCode)[] cases =
         [
             (UserErrors.NotFound(Guid.NewGuid()).Code, "USERS_NOT_FOUND"),
-            (UserErrors.NotFoundByEmail.Code, "USERS_NOT_FOUND_BY_EMAIL"),
             (UserErrors.Unauthorized().Code, "USERS_UNAUTHORIZED"),
             (WarehouseDocumentErrors.NotFound(Guid.NewGuid()).Code, "WAREHOUSE_DOCUMENTS_NOT_FOUND"),
             (CustodyErrors.NotFound(Guid.NewGuid()).Code, "CUSTODIES_NOT_FOUND")

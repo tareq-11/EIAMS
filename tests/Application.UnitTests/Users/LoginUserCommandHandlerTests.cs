@@ -48,8 +48,35 @@ public sealed class LoginUserCommandHandlerTests : BaseHandlerTest
         result.Error.ShouldBe(UserErrors.NotFoundByUsername);
         passwordHasher.Received(1).Verify(Password, Arg.Any<string>());
         LoginFailureCounter counter = await context.LoginFailureCounters.SingleAsync();
-        counter.PairKey.ShouldBe(LoginFailurePairKey.Create(Username, null));
+        counter.PairKey.ShouldBe(LoginFailurePairKey.Create(Username, null).Value);
         counter.FailedCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task Handle_Should_ReturnDomainFailure_WhenNormalizedUsernameExceedsPairKeyMaximum()
+    {
+        await using TestDbContext context = CreateDbContext();
+        IPasswordHasher passwordHasher = Substitute.For<IPasswordHasher>();
+        var handler = new LoginUserCommandHandler(
+            context,
+            CreateTransaction(),
+            CreateLock(),
+            passwordHasher,
+            Substitute.For<ITokenProvider>(),
+            Substitute.For<IDateTimeProvider>(),
+            Substitute.For<Application.Abstractions.Audit.IAuditOperationContextAccessor>(),
+            CreateSessionHandler(),
+            Options.Create(new LoginFailureProtectionOptions()),
+            NullLogger<LoginUserCommandHandler>.Instance);
+
+        Result<AccessTokensResponse> result = await handler.Handle(
+            new LoginUserCommand(new string('a', LoginFailurePairKey.MaximumUsernameLength + 1), Password),
+            CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.ShouldBe(UserErrors.UsernameTooLong);
+        passwordHasher.DidNotReceive().Verify(Arg.Any<string>(), Arg.Any<string>());
+        (await context.LoginFailureCounters.CountAsync()).ShouldBe(0);
     }
 
     [Fact]

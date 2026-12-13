@@ -70,23 +70,31 @@ internal sealed class MoveMaterialCategoryCommandHandler(
         MaterialCategory candidateParent,
         CancellationToken cancellationToken)
     {
-        MaterialCategory? current = candidateParent;
+        // One batched read of the id -> parent map, then walk it in memory. This replaces the
+        // previous per-ancestor SingleOrDefaultAsync loop (N+1 in the depth of the tree) while
+        // preserving its exact semantics, including a missing ancestor row ending the walk.
+        // Trade-off: whole-table 2-column AsNoTracking read vs per-node lookups (fine at catalog sizes; revisit if categories grow large).
+        Dictionary<Guid, Guid?> parentById = await context.MaterialCategories
+            .AsNoTracking()
+            .Select(category => new { category.Id, category.ParentCategoryId })
+            .ToDictionaryAsync(category => category.Id, category => category.ParentCategoryId, cancellationToken);
+
+        Guid? currentId = candidateParent.Id;
         HashSet<Guid> visited = [];
 
-        while (current is not null)
+        while (currentId is Guid current)
         {
-            if (current.Id == categoryId || !visited.Add(current.Id))
+            if (current == categoryId || !visited.Add(current))
             {
                 return true;
             }
 
-            if (current.ParentCategoryId is not Guid parentId)
+            if (!parentById.TryGetValue(current, out Guid? parentId))
             {
                 return false;
             }
 
-            current = await context.MaterialCategories
-                .SingleOrDefaultAsync(category => category.Id == parentId, cancellationToken);
+            currentId = parentId;
         }
 
         return false;
