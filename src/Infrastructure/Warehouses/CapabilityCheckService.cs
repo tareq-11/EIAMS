@@ -22,10 +22,6 @@ internal sealed class CapabilityCheckService(
         CancellationToken cancellationToken)
     {
         Guid[] domainIds = materialDomainIds.Distinct().Order().ToArray();
-        if (domainIds.Length == 0)
-        {
-            return Result.Success();
-        }
 
         Warehouse? warehouse = await context.Warehouses.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == warehouseId, cancellationToken);
@@ -37,6 +33,11 @@ internal sealed class CapabilityCheckService(
         if (warehouse.Status != Status.Active)
         {
             return Result.Failure(WarehouseErrors.Inactive(warehouseId));
+        }
+
+        if (domainIds.Length == 0)
+        {
+            return Result.Success();
         }
 
         List<MaterialDomain> domains = await context.MaterialDomains.AsNoTracking()
@@ -82,10 +83,6 @@ internal sealed class CapabilityCheckService(
         CancellationToken cancellationToken)
     {
         Guid[] domainIds = materialDomainIds.Distinct().ToArray();
-        if (domainIds.Length == 0)
-        {
-            return Result.Success();
-        }
 
         Warehouse? warehouse = await context.Warehouses
             .AsNoTracking()
@@ -104,6 +101,11 @@ internal sealed class CapabilityCheckService(
         if (!migrationOptions.Value.UseOperationCapabilities && !warehouse.CanHoldStock)
         {
             return Result.Failure(WarehouseErrors.CannotHoldStock(warehouseId));
+        }
+
+        if (domainIds.Length == 0)
+        {
+            return Result.Success();
         }
 
         List<MaterialDomain> materialDomains = await context.MaterialDomains

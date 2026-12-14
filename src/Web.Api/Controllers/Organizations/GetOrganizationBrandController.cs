@@ -1,4 +1,3 @@
-using Application.Abstractions.Authorization;
 using Application.Abstractions.Messaging;
 using Application.Organizations.GetBrand;
 using Microsoft.AspNetCore.Authorization;
@@ -16,9 +15,9 @@ namespace Web.Api.Controllers.Organizations;
 /// The global per-caller rate limiter still applies to this route.
 /// </summary>
 [ApiController]
-[HasPermission(PermissionCodes.Organizations.View)]
 [Route("organization-brand")]
 [Tags(Tags.Organizations)]
+[AllowAnonymous]
 public sealed class GetOrganizationBrandController(
     IQueryHandler<GetOrganizationBrandQuery, OrganizationBrandResponse> handler)
     : ControllerBase

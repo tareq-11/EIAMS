@@ -14,7 +14,8 @@ public sealed class EndpointAuthorizationTests : BaseTest
         "Web.Api.Controllers.Users.RecoverAdministratorController",
         "Web.Api.Controllers.Users.LoginController",
         "Web.Api.Controllers.Users.RefreshTokenController",
-        "Web.Api.Controllers.Users.LogoutController"
+        "Web.Api.Controllers.Users.LogoutController",
+        "Web.Api.Controllers.Organizations.GetOrganizationBrandController"
     ];
 
     private static readonly HashSet<string> AuthenticatedUserAllowlist =
