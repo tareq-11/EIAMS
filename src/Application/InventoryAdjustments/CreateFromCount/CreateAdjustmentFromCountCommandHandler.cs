@@ -1,14 +1,17 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.Idempotency;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.WarehouseDocuments;
+using Application.WarehouseDocuments.Create;
 using Domain.Common;
 using Domain.DocumentLines;
 using Domain.InventoryAdjustments;
 using Domain.InventoryCounts;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.InventoryAdjustments.CreateFromCount;
@@ -19,14 +22,28 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
     IScopeAuthorizationService scopeAuthorizationService,
     IWarehouseDocumentDraftFactory draftFactory,
     IDatabaseExceptionClassifier databaseExceptionClassifier,
-    IApplicationTransaction transaction)
+    IApplicationTransaction transaction,
+    IIdempotencyService idempotencyService,
+    IOptions<WarehouseDocumentIdempotencyOptions> idempotencyOptions)
     : ICommandHandler<CreateAdjustmentFromCountCommand, Guid>
 {
     public async Task<Result<Guid>> Handle(CreateAdjustmentFromCountCommand command, CancellationToken cancellationToken)
-        => await transaction.ExecuteAsync(ct => CreateInTransactionAsync(command, ct), cancellationToken);
+    {
+        IdempotencyRequest? idempotencyRequest = command.IdempotencyKey.HasValue
+            ? IdempotencyRequest.Create(
+                command.IdempotencyKey.Value,
+                "inventory-adjustment.create-from-count",
+                $"{command.CountId:D}")
+            : null;
+
+        return await transaction.ExecuteAsync(
+            ct => CreateInTransactionAsync(command, idempotencyRequest, ct),
+            cancellationToken);
+    }
 
     private async Task<Result<Guid>> CreateInTransactionAsync(
         CreateAdjustmentFromCountCommand command,
+        IdempotencyRequest? idempotencyRequest,
         CancellationToken cancellationToken)
     {
         if (!await AdjustmentWriteAuthorization.HasCreateAndPostPermissionsAsync(
@@ -48,9 +65,28 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
         }
 
+        if (idempotencyOptions.Value.RequireKey && !command.IdempotencyKey.HasValue)
+        {
+            return Result.Failure<Guid>(WarehouseDocumentErrors.IdempotencyKeyRequired);
+        }
+
         if (count.Status != InventoryCountStatus.Closed)
         {
             return Result.Failure<Guid>(InventoryCountErrors.NotFound(command.CountId));
+        }
+
+        if (idempotencyRequest is not null)
+        {
+            Result<IdempotencyReplay<Guid>> begin = await idempotencyService.TryBeginAsync<Guid>(
+                idempotencyRequest, userContext.UserId, cancellationToken);
+            if (begin.IsFailure)
+            {
+                return Result.Failure<Guid>(begin.Error);
+            }
+            if (begin.Value.HasResponse)
+            {
+                return begin.Value.Response!;
+            }
         }
 
         if (await context.InventoryAdjustments.AnyAsync(item => item.CountId == count.Id, cancellationToken))
@@ -136,6 +172,11 @@ internal sealed class CreateAdjustmentFromCountCommandHandler(
 
         try
         {
+            if (idempotencyRequest is not null)
+            {
+                idempotencyService.Complete(idempotencyRequest, userContext.UserId, document.Value.Id);
+            }
+
             await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (databaseExceptionClassifier.IsUniqueConstraintViolation(exception))

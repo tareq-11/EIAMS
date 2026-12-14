@@ -4027,6 +4027,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "responses": {
@@ -12919,6 +12927,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -14447,6 +14463,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         ],
         "requestBody": {
@@ -14603,6 +14627,14 @@
             "name": "documentId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -14911,6 +14943,14 @@
             "name": "documentId",
             "in": "path",
             "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
             "schema": {
               "type": "string",
               "format": "uuid"
@@ -18130,6 +18170,20 @@
               "minimum": 1,
               "type": "integer",
               "format": "int32"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "isActive",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -23389,6 +23443,7 @@
           "documentType",
           "id",
           "lines",
+          "openingIsZeroStock",
           "rowVersion",
           "systemReferenceNumber",
           "warehouseCode",
@@ -23466,6 +23521,14 @@
           "rowVersion": {
             "type": "integer",
             "format": "int32"
+          },
+          "openingAsOfDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "openingIsZeroStock": {
+            "type": "boolean"
           },
           "receivingInfo": {
             "$ref": "#/components/schemas/Application.WarehouseDocuments.GetById.ReceivingInfoResponse"
@@ -23589,6 +23652,7 @@
           "documentStatus",
           "documentType",
           "id",
+          "openingIsZeroStock",
           "rowVersion",
           "systemReferenceNumber",
           "warehouseId"
@@ -23638,6 +23702,14 @@
           "createdAtUtc": {
             "type": "string",
             "format": "date-time"
+          },
+          "openingAsOfDate": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "openingIsZeroStock": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

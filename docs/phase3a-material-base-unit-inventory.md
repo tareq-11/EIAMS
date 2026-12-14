@@ -307,6 +307,7 @@ Tests currently mentioning or exercising material classification/tracking are:
   validator's three-purpose branches.
 - `tests/Application.UnitTests/M7/PlanInventoryCountCommandHandlerTests.cs`
 - `tests/Application.UnitTests/InventoryAdjustments/CreateAdjustmentFromCountCommandHandlerTests.cs`
+- `tests/Application.UnitTests/WarehouseMaterialSettings/GetWarehouseMaterialSettingsQueryHandlerTests.cs`
 - `tests/Application.UnitTests/WarehouseDocuments/OpeningPostingStrategyTests.cs`
 - `tests/Application.UnitTests/WarehouseDocuments/WarehouseDocumentProjectionTests.cs`
 - `tests/Application.UnitTests/MaterialUnitConversions/MaterialUnitConversionHandlerTests.cs`

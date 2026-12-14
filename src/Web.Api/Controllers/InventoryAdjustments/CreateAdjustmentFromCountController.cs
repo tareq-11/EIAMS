@@ -15,9 +15,13 @@ public sealed class CreateAdjustmentFromCountController(ICommandHandler<CreateAd
     [HttpPost]
     [ProducesResponseType<ApiResponse<ResourceIdResponse>>(StatusCodes.Status201Created)]
     [HasPermission(PermissionCodes.WarehouseDocuments.Create)]
-    public async Task<IResult> Handle(Guid countId, CancellationToken cancellationToken)
+    /// <param name="idempotencyKey">GUID key, retained for 24 hours. Optional (honored when present) until WarehouseDocuments:Idempotency:RequireKey is enabled; malformed or empty GUIDs are rejected.</param>
+    public async Task<IResult> Handle(
+        Guid countId,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        Result<Guid> result = await handler.Handle(new CreateAdjustmentFromCountCommand(countId), cancellationToken);
+        Result<Guid> result = await handler.Handle(new CreateAdjustmentFromCountCommand(countId, idempotencyKey), cancellationToken);
         return result.ToCreatedApiResponse(HttpContext, id => $"/api/v1/adjustments/{id}");
     }
 }

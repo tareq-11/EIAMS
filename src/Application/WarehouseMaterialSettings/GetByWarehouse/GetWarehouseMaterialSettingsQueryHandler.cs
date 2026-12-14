@@ -3,6 +3,7 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Pagination;
+using Application.Abstractions.Searching;
 using Domain.Common;
 using Domain.WarehouseMaterialSettings;
 using Domain.Warehouses;
@@ -40,11 +41,20 @@ internal sealed class GetWarehouseMaterialSettingsQueryHandler(
                 WarehouseErrors.NotFound(query.WarehouseId));
         }
 
+        string? search = SqlLikePattern.CreateContains(query.Search, normalizeToUpper: true);
+
         PagedResult<WarehouseMaterialSettingResponse> settings = await (
                 from setting in context.WarehouseMaterialSettings
                 where setting.WarehouseId == query.WarehouseId
                 join material in context.Materials
                     on setting.MaterialId equals material.Id
+#pragma warning disable CA1304, CA1311 // Translated by EF Core into SQL UPPER (same pattern as GetMaterialsQueryHandler).
+                where search == null ||
+                    EF.Functions.Like(material.NameAr.ToUpper(), search, SqlLikePattern.EscapeCharacter) ||
+                    EF.Functions.Like(material.Code.ToUpper(), search, SqlLikePattern.EscapeCharacter)
+#pragma warning restore CA1304, CA1311
+                where query.IsActive == null ||
+                    setting.Status == Status.Active == query.IsActive.Value
                 select new WarehouseMaterialSettingResponse
                 {
                     Id = setting.Id,

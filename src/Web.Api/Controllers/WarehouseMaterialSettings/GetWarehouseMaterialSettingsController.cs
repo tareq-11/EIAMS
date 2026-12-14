@@ -25,12 +25,16 @@ public sealed class GetWarehouseMaterialSettingsController(
     public async Task<IResult> Handle(
         [FromRoute] Guid warehouseId,
         [FromQuery] PaginationQueryParameters pagination,
+        [FromQuery] string? search,
+        [FromQuery] bool? isActive,
         CancellationToken cancellationToken)
     {
         var query = new GetWarehouseMaterialSettingsQuery(
             warehouseId,
             pagination.Page,
-            pagination.PageSize);
+            pagination.PageSize,
+            search,
+            isActive);
 
         Result<PagedResult<WarehouseMaterialSettingResponse>> result = await handler.Handle(
             query,
