@@ -73,6 +73,13 @@ public static class OpeningDocumentErrors
     /// (stock movements, asset issues, custody, or referential documents) depend on the
     /// opening state (PRD §6.12).
     /// </summary>
+    /// <remarks>
+    /// <c>downstream_asset_issue_count</c> counts dependent ROWS, not distinct assets: rows
+    /// referencing a source asset through custodies, document-line asset selections, and
+    /// inventory-count lines are summed across all three (on top of the downstream asset-issue
+    /// history rows), so the count may exceed the number of distinct dependent assets (one
+    /// asset referenced by several rows counts once per row). The key name is unchanged.
+    /// </remarks>
     public static Error OpeningReversalBlockedByDownstream(
         Guid documentId,
         Guid warehouseId,

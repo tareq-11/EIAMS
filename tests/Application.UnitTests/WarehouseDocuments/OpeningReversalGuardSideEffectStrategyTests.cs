@@ -2,6 +2,7 @@ using Application.UnitTests.Abstractions;
 using Domain.Assets;
 using Domain.Common;
 using Domain.Custodies;
+using Domain.DocumentLineAssetSelections;
 using Domain.DocumentLines;
 using Domain.InventoryCounts;
 using Domain.WarehouseDocuments;
@@ -192,6 +193,33 @@ public sealed class OpeningReversalGuardSideEffectStrategyTests : BaseHandlerTes
 
         result.IsFailure.ShouldBeTrue();
         result.Error.Code.ShouldBe(BlockedCode);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_Should_Block_WhenOpeningAssetHasDocumentLineSelectionReference()
+    {
+        await using TestDbContext context = CreateDbContext();
+        (WarehouseDocument source, Guid lineId, Guid materialId) = CreatePostedOpeningWithAssetLine(context);
+        Asset asset = CreateOpeningAsset(context, source, lineId, materialId);
+
+        DocumentLineAssetSelection selection = DocumentLineAssetSelection.Create(
+            Guid.NewGuid(), Guid.NewGuid(), lineId, asset.Id).Value;
+        context.DocumentLineAssetSelections.Add(selection);
+        await context.SaveChangesAsync();
+
+        var reversal = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(), source.WarehouseId, DocumentType.Opening,
+            $"REV-{Guid.NewGuid():N}", source.Id);
+
+        Result result = await new OpeningReversalGuardSideEffectStrategy(context)
+            .ValidateAsync(source, reversal, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+        // Validate is read-only: the persisted asset and its dependent selection survive.
+        (await context.Assets.AsNoTracking().AnyAsync(item => item.Id == asset.Id)).ShouldBeTrue();
+        (await context.DocumentLineAssetSelections.AsNoTracking()
+            .AnyAsync(item => item.Id == selection.Id)).ShouldBeTrue();
     }
 
     private static Asset CreateOpeningAsset(

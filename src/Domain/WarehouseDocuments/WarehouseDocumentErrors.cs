@@ -138,6 +138,14 @@ public static class WarehouseDocumentErrors
     /// the Arabic remediation text let the UI explain the dependency and direct the user to a
     /// compensating Adjustment document instead of a destructive reversal.
     /// </summary>
+    /// <remarks>
+    /// <c>downstream_asset_count</c> = (when downstream usage exists) the distinct source-asset
+    /// count + a dependent-reference component. Only that component counts dependent ROWS, not
+    /// distinct assets: rows referencing a source asset through custodies, document-line asset
+    /// selections, and inventory-count lines are summed across all three, so that component may
+    /// exceed the number of distinct dependent assets (one asset referenced by several rows counts
+    /// once per row). The key name is unchanged.
+    /// </remarks>
     public static Error ReceivingReversalBlockedByDownstream(
         Guid documentId,
         Guid warehouseId,

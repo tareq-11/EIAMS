@@ -59,10 +59,15 @@ internal sealed class OpeningSubmissionValidator(IApplicationDbContext context)
         }
 
         // PRD §6.2 / D-OPEN-02: warehouse-level one-time initialization state.
+        // BE-FIX-J Item 1: mirror the posting disposition check - load ANY existing state
+        // row, whatever its disposition. Filtering to Initialized let a Reversed row submit
+        // successfully and only fail 409 at posting; every existing row (Initialized real,
+        // Initialized zero-stock, or Reversed) now rejects here with the same
+        // WarehouseAlreadyInitialized error posting uses.
         WarehouseInitializationState? existingState = await context.WarehouseInitializationStates
             .AsNoTracking()
             .FirstOrDefaultAsync(
-                s => s.WarehouseId == document.WarehouseId && s.Status == InitializationStatus.Initialized,
+                s => s.WarehouseId == document.WarehouseId,
                 cancellationToken);
 
         if (existingState is not null)
