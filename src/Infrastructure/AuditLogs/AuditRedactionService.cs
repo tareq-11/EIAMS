@@ -194,6 +194,7 @@ internal sealed class AuditRedactionService : IAuditRedactionService
         ["has_expiry"] = ("هل له تاريخ انتهاء", "Has Expiry"),
         ["initialized_at_utc"] = ("وقت التهيئة", "Initialized At (UTC)"),
         ["initialized_by"] = ("معرف من قام بالتهيئة", "Initialized By"),
+        ["is_cancelled"] = ("إلغاء تسجيل الأصل", "Is Cancelled"),
         ["is_zero_stock"] = ("مخزون صفري", "Is Zero Stock"),
         ["issue_document_id"] = ("معرف مستند الصرف", "Issue Document ID"),
         ["job_title"] = ("المسمى الوظيفي", "Job Title"),
