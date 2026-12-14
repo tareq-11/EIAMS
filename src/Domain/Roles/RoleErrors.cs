@@ -6,14 +6,14 @@ public static class RoleErrors
 {
     public static Error AllowedScopeTypesConflictWithAssignments(Guid roleId) => Error.Conflict(
         "Roles.AllowedScopeTypesConflictWithAssignments",
-        $"The allowed scope types for role '{roleId}' would invalidate an existing user assignment");
+        $"أنواع النطاق المسموحة للدور '{roleId}' من شأنها إبطال إسناد مستخدم قائم.");
     public static Error NotFound(Guid roleId) => Error.NotFound(
         "Roles.NotFound",
-        $"The role with the Id = '{roleId}' was not found");
+        $"لم يتم العثور على الدور بالمعرّف '{roleId}'");
 
     public static Error RowVersionMismatch(Guid roleId, int expected, int? current) => Error.Conflict(
         "Roles.RowVersionMismatch",
-        "The role was modified by another request.",
+        "تم تعديل الدور بواسطة طلب آخر.",
         new { role_id = roleId, expected_row_version = expected, current_row_version = current });
 
     /// <summary>
@@ -22,7 +22,7 @@ public static class RoleErrors
     /// </summary>
     public static Error UnknownPermissionCodes(IReadOnlyCollection<string> codes) => Error.Problem(
         "Roles.UnknownPermissionCodes",
-        "One or more permission codes are not part of the active permission catalog.",
+        "واحد أو أكثر من رموز الصلاحيات ليست جزءاً من كتالوج الصلاحيات النشط.",
         new { permission_codes = codes });
 
     /// <summary>
@@ -34,24 +34,24 @@ public static class RoleErrors
     public static Error PermissionCodesNotAllowedForRoleScopes(
         IReadOnlyCollection<IncompatiblePermissionCode> incompatible) => Error.Problem(
         "Roles.PermissionCodesNotAllowedForRoleScopes",
-        "One or more permissions cannot be granted to this role because their allowed scope types do not overlap the role's.",
+        "لا يمكن منح صلاحية أو أكثر لهذا الدور لأن أنواع نطاقاتها المسموحة لا تتداخل مع نطاقات الدور.",
         new { incompatible });
 
     public static readonly Error NameNotUnique = Error.Conflict(
         "Roles.NameNotUnique",
-        "The provided role name is not unique");
+        "اسم الدور المقدم غير فريد");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "Roles.Forbidden",
-        "You are not authorized to manage roles.");
+        "لا تملك صلاحية إدارة الأدوار.");
 
     public static readonly Error OrganizationalUnitAssignmentNotAllowed = Error.Problem(
         "Roles.OrganizationalUnitAssignmentNotAllowed",
-        "OrganizationalUnit is a business resource and cannot be declared as a role assignment scope.");
+        "الوحدة التنظيمية مورد أعمال ولا يمكن إعلانه كنطاق إسناد للدور.");
 
     public static readonly Error BuiltInRoleImmutable = Error.Conflict(
         "Roles.BuiltInRoleImmutable",
-        "The built-in Administrator role cannot be modified.");
+        "لا يمكن تعديل دور المسؤول المدمج في النظام.");
 
     /// <summary>
     /// A seeded reference role was asked to change the scope types it may be assigned at.
@@ -66,7 +66,7 @@ public static class RoleErrors
         Guid roleId,
         IReadOnlyCollection<string> requestedScopeTypes) => Error.Conflict(
         "Roles.SeededRoleScopeTypesImmutable",
-        "The scope types of a seeded reference role are fixed at creation and cannot be changed.",
+        "أنواع نطاق دور مرجعي مُعدّ مسبقاً ثابتة عند الإنشاء ولا يمكن تغييرها.",
         new { role_id = roleId, requested_scope_types = requestedScopeTypes });
 
     /// <summary>

@@ -70,10 +70,10 @@ public sealed class StrictCountRequestBodyFilter : IAsyncResourceFilter
                 ApiResults.CreateErrorResponse(
                     context.HttpContext,
                     "REQUEST_VALIDATION_FAILED",
-                    "One or more request values are invalid.",
+                    "قيمة طلب واحدة أو أكثر غير صالحة.",
                     new Dictionary<string, string[]>
                     {
-                        ["body"] = [$"The request body exceeds the {MaxInspectedBodyBytes / 1024} KiB that can be validated."]
+                        ["body"] = [$"يتجاوز حجم جسم الطلب {MaxInspectedBodyBytes / 1024} KiB التي يمكن التحقق منها."]
                     }));
             return;
         }
@@ -88,11 +88,11 @@ public sealed class StrictCountRequestBodyFilter : IAsyncResourceFilter
             ApiResults.CreateErrorResponse(
                 context.HttpContext,
                 "REQUEST_VALIDATION_FAILED",
-                "One or more request values are invalid.",
+                "قيمة طلب واحدة أو أكثر غير صالحة.",
                 new Dictionary<string, string[]>
                 {
                     ["body"] = inspection.UnknownKeys
-                        .Select(name => $"The JSON property '{name}' is not recognized by this request.")
+                        .Select(name => $"خاصية JSON '{name}' غير معروفة في هذا الطلب.")
                         .ToArray(),
                 }));
     }

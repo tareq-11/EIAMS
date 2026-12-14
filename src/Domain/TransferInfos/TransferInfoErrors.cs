@@ -6,26 +6,26 @@ public static class TransferInfoErrors
 {
     public static Error Required(Guid documentId) => Error.Problem(
         "TransferInfos.Required",
-        "Transfer destination information is required before the document can be submitted or posted.",
+        "معلومات وجهة التحويل مطلوبة قبل إمكانية تقديم المستند أو ترحيله.",
         new { document_id = documentId });
 
     public static Error WrongDocumentType(Guid documentId) => Error.Problem(
         "TransferInfos.WrongDocumentType",
-        "Transfer information can only be attached to a Transfer document.",
+        "لا يمكن إرفاق معلومات التحويل إلا بمستند تحويل.",
         new { document_id = documentId });
 
     public static Error DestinationSameAsSource(Guid documentId, Guid warehouseId) => Error.Problem(
         "TransferInfos.DestinationSameAsSource",
-        "Transfer destination must differ from the source warehouse.",
+        "يجب أن تختلف وجهة التحويل عن المستودع المصدر.",
         new { document_id = documentId, warehouse_id = warehouseId });
 
     public static readonly Error DestinationRequired = Error.Problem(
         "TransferInfos.DestinationRequired",
-        "DestinationWarehouseId is required.");
+        "DestinationWarehouseId مطلوب.");
 
     public static readonly Error TransferReasonInvalid = Error.Problem(
         "TransferInfos.TransferReasonInvalid",
-        "Transfer reason is required and must not exceed 200 characters.");
+        "سبب التحويل مطلوب ويجب ألا يتجاوز 200 حرف.");
 
     /// <summary>
     /// R11 (decision D-RAE-01): individual asset transfer between warehouses is deferred to v2, so a
@@ -33,7 +33,7 @@ public static class TransferInfoErrors
     /// </summary>
     public static Error AssetLineNotSupported(Guid documentId) => Error.Problem(
         "TransferInfos.AssetLineNotSupported",
-        "A Transfer document cannot carry an asset line.",
+        "لا يمكن لمستند التحويل أن يتضمن بند أصل.",
         new { document_id = documentId });
 }
 

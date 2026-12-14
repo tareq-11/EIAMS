@@ -16,10 +16,10 @@ internal sealed class UpdateAdjustmentDraftCommandValidator : AbstractValidator<
                 line.Reason.Length <= 200 &&
                 line.AssetId is null))
             .WithMessage(
-                "Adjustment draft lines require a material and a reason; asset references are not accepted.");
+                "تتطلب بنود مسودة التسوية مادة وسبباً؛ ولا تُقبل إشارات الأصول.");
         RuleFor(command => command.Lines).Must(lines => lines
                 .Where(line => line.AdjustmentLineId is null)
                 .All(line => line.QuantityDelta != 0m))
-            .WithMessage("A newly added adjustment line requires a non-zero quantity delta.");
+            .WithMessage("يتطلب بند التسوية المضاف حديثاً فرق كمية غير صفرية.");
     }
 }

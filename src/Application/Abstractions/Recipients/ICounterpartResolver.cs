@@ -46,23 +46,23 @@ public sealed record CounterpartResolution(
 public static class CounterpartErrors
 {
     public static readonly Error TypeInvalid = Error.Problem(
-        "Counterparts.TypeInvalid", "The counterpart type is invalid.");
+        "Counterparts.TypeInvalid", "نوع الجهة المحددة غير صالح.");
 
     public static Error NotFound(PartyType type, Guid id) => Error.NotFound(
-        "Counterparts.NotFound", "The counterpart was not found.",
+        "Counterparts.NotFound", "لم يتم العثور على الجهة المحددة.",
         new { type = type.ToString(), id });
 
     public static Error Inactive(PartyType type, Guid id) => Error.Problem(
-        "Counterparts.Inactive", "The counterpart is inactive and cannot be used for a new operation.",
+        "Counterparts.Inactive", "الجهة المحددة غير نشطة.",
         new { type = type.ToString(), id });
 
     public static readonly Error OutsideScope = Error.Forbidden(
-        "Counterparts.OutsideScope", "The counterpart is outside the user's effective scope.");
+        "Counterparts.OutsideScope", "الجهة المحددة خارج نطاق صلاحيتك.");
 
     public static readonly Error PersonalRequiresEmployee = Error.Problem(
-        "Counterparts.PersonalRequiresEmployee", "Personal custody requires an Employee counterpart.");
+        "Counterparts.PersonalRequiresEmployee", "العهدة الشخصية تتطلب جهة من نوع موظف.");
 
     public static readonly Error OperationalRequiresNonEmployee = Error.Problem(
         "Counterparts.OperationalRequiresNonEmployee",
-        "Operational custody requires an OrganizationalUnit, Site, or External counterpart.");
+        "العهدة التشغيلية تتطلب جهة من نوع وحدة تنظيمية أو موقع أو جهة خارجية.");
 }

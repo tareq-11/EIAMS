@@ -6,29 +6,29 @@ public static class EmployeeErrors
 {
     public static Error NotFound(Guid employeeId) => Error.NotFound(
         "Employees.NotFound",
-        $"The employee with the Id = '{employeeId}' was not found");
+        $"لم يتم العثور على الموظف بالمعرّف '{employeeId}'.");
 
     public static readonly Error EmployeeNumberNotUnique = Error.Conflict(
         "Employees.EmployeeNumberNotUnique",
-        "The provided employee number is not unique");
+        "رقم الموظف المقدم غير فريد");
 
     public static readonly Error EmailNotUnique = Error.Conflict(
         "Employees.EmailNotUnique",
-        "The provided email is not unique");
+        "البريد الإلكتروني المقدم غير فريد");
 
     public static readonly Error CannotDepartInactiveEmployee = Error.Conflict(
         "Employees.CannotDepartInactiveEmployee",
-        "Only an active employee can be marked as departed.");
+        "يمكن وضع علامة مغادر على الموظف النشط فقط.");
 
     public static readonly Error CannotReturnActiveEmployee = Error.Conflict(
         "Employees.CannotReturnActiveEmployee",
-        "Only a departed employee can be returned.");
+        "يمكن إعادة الموظف المغادر فقط.");
 
     public static Error OrganizationalUnitNotFound(Guid organizationalUnitId) => Error.NotFound(
         "Employees.OrganizationalUnitNotFound",
-        $"The organizational unit with the Id = '{organizationalUnitId}' was not found");
+        $"لم يتم العثور على الوحدة التنظيمية بالمعرّف '{organizationalUnitId}'");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "Employees.Forbidden",
-        "You are not authorized to manage employees in this site.");
+        "لا تملك صلاحية إدارة الموظفين في هذا الموقع.");
 }

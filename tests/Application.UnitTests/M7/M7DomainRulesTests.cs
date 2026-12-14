@@ -147,8 +147,8 @@ public sealed class M7DomainRulesTests
         count.CompletedAtUtc.ShouldBeNull();
 
         // The message names both gated transitions.
-        refusedComplete.Error.Description.ShouldContain("completed");
-        refusedComplete.Error.Description.ShouldContain("closed");
+        refusedComplete.Error.Description.ShouldContain("إكمال");
+        refusedComplete.Error.Description.ShouldContain("إغلاقه");
 
         count.Complete(plannedAt.AddMinutes(2), true).IsSuccess.ShouldBeTrue();
         count.Status.ShouldBe(InventoryCountStatus.Completed);

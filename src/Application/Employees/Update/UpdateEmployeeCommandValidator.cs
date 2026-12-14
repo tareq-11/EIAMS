@@ -14,14 +14,14 @@ internal sealed class UpdateEmployeeCommandValidator : AbstractValidator<UpdateE
         RuleFor(c => c.Email)
             .EmailAddress()
             .Must(email => email is null || email.All(character => character <= '\u007F'))
-            .WithMessage("Email must contain ASCII characters only.")
+            .WithMessage("يجب أن يحتوي البريد الإلكتروني على أحرف ASCII فقط.")
             .MaximumLength(EmployeeContactRules.EmailMaxLength)
             .When(c => !string.IsNullOrWhiteSpace(c.Email));
 
         RuleFor(c => c.Phone)
             .NotEmpty()
             .Must(phone => EmployeeContactRules.IsValidPhone(phone))
-            .WithMessage("Phone must be a valid Syrian mobile number.")
+            .WithMessage("يجب أن يكون رقم الهاتف رقم جوال سورياً صالحاً.")
             .MaximumLength(20);
     }
 }

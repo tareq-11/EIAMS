@@ -76,7 +76,7 @@ public sealed class CreateInventoryAdjustmentController(
         {
             return Result.Failure<Guid>(new ValidationError(
             [
-                Error.Problem("Lines", "A disposal line must reference the asset it disposes.")
+                Error.Problem("Lines", "يجب أن يشير بند الإعدام إلى الأصل الذي يُعدمه.")
             ]));
         }
 

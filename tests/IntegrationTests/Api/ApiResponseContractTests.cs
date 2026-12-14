@@ -97,7 +97,7 @@ public sealed class ApiResponseContractTests(IntegrationTestWebAppFactory factor
         body.RootElement.GetProperty("success").GetBoolean().ShouldBeFalse();
         error.GetProperty("code").GetString().ShouldBe("REQUEST_VALIDATION_FAILED");
         details.TryGetProperty("allowedScopeTypes", out JsonElement fieldErrors).ShouldBeTrue();
-        fieldErrors[0].GetString().ShouldBe("The submitted value has an invalid format.");
+        fieldErrors[0].GetString().ShouldBe("القيمة المقدمة ذات تنسيق غير صالح.");
         details.TryGetProperty("request", out _).ShouldBeFalse();
         responseJson.ShouldNotContain("System.");
         responseJson.ShouldNotContain("Domain.");

@@ -13,16 +13,16 @@ internal sealed class RecordInventoryCountActualsCommandValidator
         RuleFor(command => command.Actuals)
             .NotEmpty()
             .Must(items => items.Count <= PaginationDefaults.MaximumPageSize)
-            .WithMessage($"A batch cannot contain more than {PaginationDefaults.MaximumPageSize} lines.")
+            .WithMessage($"لا يمكن أن تحتوي الدفعة على أكثر من {PaginationDefaults.MaximumPageSize} بند.")
             .Must(items => items.Select(item => item.LineId).Distinct().Count() == items.Count)
-            .WithMessage("Line ids must be unique within a batch.");
+            .WithMessage("يجب أن تكون معرّفات البنود فريدة داخل الدفعة.");
         RuleForEach(command => command.Actuals).ChildRules(item =>
         {
             item.RuleFor(value => value.LineId).NotEmpty();
             item.RuleFor(value => value.ActualQuantity)
                 .GreaterThanOrEqualTo(0)
                 .Must(value => decimal.Round(value, 3) == value)
-                .WithMessage("Actual quantity cannot have more than three decimal places.");
+                .WithMessage("لا يمكن أن تحتوي الكمية الفعلية على أكثر من ثلاث خانات عشرية.");
         });
     }
 }

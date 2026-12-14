@@ -34,13 +34,13 @@ internal sealed class PlanInventoryCountCommandValidator : AbstractValidator<Pla
         RuleFor(command => command.MaterialIds)
             .NotEmpty()
             .When(command => command.ScopeType == InventoryCountScopeType.SelectedMaterials)
-            .WithMessage("At least one material is required for a selected-materials count.");
+            .WithMessage("يجب تحديد مادة واحدة على الأقل لجرد المواد المحددة.");
         RuleFor(command => command.MaterialIds)
             .Must(ids => ids.Count <= 100)
-            .WithMessage("A selected-materials count cannot contain more than 100 materials.");
+            .WithMessage("لا يمكن أن يحتوي جرد المواد المحددة على أكثر من 100 مادة.");
         RuleFor(command => command.MaterialIds)
             .Must(ids => ids.Distinct().Count() == ids.Count)
-            .WithMessage("Selected material ids must be unique.");
+            .WithMessage("يجب أن تكون معرّفات المواد المحددة فريدة.");
         RuleFor(command => command.MaterialIds)
             .Empty()
             .When(command => command.ScopeType != InventoryCountScopeType.SelectedMaterials);

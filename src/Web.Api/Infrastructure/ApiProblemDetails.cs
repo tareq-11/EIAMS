@@ -9,7 +9,7 @@ namespace Web.Api.Infrastructure;
 
 internal static class ApiProblemDetails
 {
-    private const string InvalidFormatMessage = "The submitted value has an invalid format.";
+    private const string InvalidFormatMessage = "القيمة المقدمة ذات تنسيق غير صالح.";
 
     /// <summary>
     /// F-07: when the multipart body exceeds Kestrel's
@@ -54,7 +54,7 @@ internal static class ApiProblemDetails
         ApiErrorResponse response = ApiResults.CreateErrorResponse(
             context.HttpContext,
             "REQUEST_VALIDATION_FAILED",
-            "One or more request values are invalid.",
+            "قيمة طلب واحدة أو أكثر غير صالحة.",
             details);
 
         return new BadRequestObjectResult(response);
@@ -110,7 +110,7 @@ internal static class ApiProblemDetails
         }
 
         return string.IsNullOrWhiteSpace(error.ErrorMessage)
-            ? "The submitted value is invalid."
+            ? "القيمة المقدمة غير صالحة."
             : error.ErrorMessage;
     }
 

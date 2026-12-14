@@ -16,7 +16,7 @@ public sealed class GetWarehouseDocumentsQueryValidator : AbstractValidator<GetW
         RuleFor(query => query.PaperDocumentNumber).MaximumLength(200);
         RuleFor(query => query)
             .Must(query => DateRangeLimits.IsValid(query.FromDateUtc, query.ToDateUtc))
-            .WithMessage("FromDateUtc and ToDateUtc must form a half-open range no longer than 366 days.");
+            .WithMessage("يجب أن يشكل FromDateUtc وToDateUtc نطاقاً نصف مفتوح لا تزيد مدته عن 366 يوماً.");
         RuleFor(query => query.Page)
             .InclusiveBetween(PaginationDefaults.DefaultPage, PaginationDefaults.MaximumPage);
         RuleFor(query => query.PageSize)

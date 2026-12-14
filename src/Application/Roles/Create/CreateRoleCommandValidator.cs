@@ -27,6 +27,6 @@ internal sealed class CreateRoleCommandValidator : AbstractValidator<CreateRoleC
         RuleForEach(c => c.AllowedScopeTypes)
             .IsInEnum()
             .Must(UserAssignmentScopeTypes.IsAllowed)
-            .WithMessage("OrganizationalUnit is not an allowed user assignment scope.");
+            .WithMessage("لا يمكن إسناد وحدة تنظيمية كنطاق للمستخدم.");
     }
 }

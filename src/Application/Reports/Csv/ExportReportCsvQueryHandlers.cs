@@ -236,7 +236,7 @@ public static class CsvReportExportLimits
     public static Result<CsvReportExportResult> Exceeded(int total) => Result.Failure<CsvReportExportResult>(
         Error.Problem(
             "Reports.ExportRowLimitExceeded",
-            "The filtered result exceeds the maximum CSV export row count.",
+            "تتجاوز النتيجة المفلترة أقصى عدد لصفوف تصدير CSV.",
             new { limit = MaximumRows, totalRows = total }));
 }
 

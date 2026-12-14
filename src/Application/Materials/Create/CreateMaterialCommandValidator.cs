@@ -16,16 +16,16 @@ internal sealed class CreateMaterialCommandValidator : AbstractValidator<CreateM
         RuleFor(c => c.TrackingType).IsInEnum();
         RuleFor(c => c.Attributes)
             .Must(MaterialAttributesJson.IsValid)
-            .WithMessage("Attributes must contain a valid JSON object.");
+            .WithMessage("يجب أن تحتوي الخصائص على كائن JSON صالح.");
 
         RuleFor(c => c.TrackingType)
             .Equal(TrackingType.Quantity)
             .When(c => c.MaterialKind == MaterialKind.Consumable)
-            .WithMessage("Consumable materials must use Quantity tracking type.");
+            .WithMessage("يجب أن تستخدم المواد الاستهلاكية نوع التتبع Quantity.");
 
         RuleFor(c => c.TrackingType)
             .Equal(TrackingType.Serial)
             .When(c => c.MaterialKind == MaterialKind.Asset)
-            .WithMessage("Asset materials must use Serial tracking type.");
+            .WithMessage("يجب أن تستخدم مواد الأصول نوع التتبع Serial.");
     }
 }

@@ -29,7 +29,7 @@ internal sealed class GetCustodiesQueryHandler(
                 userContext.UserId, PermissionCodes.Custodies.View, cancellationToken))
         {
             return Result.Failure<PagedResult<CustodyResponse>>(Error.Forbidden(
-                "Custodies.Unauthorized", "You do not have permission to view custody records."));
+                "Custodies.Unauthorized", "لا تملك صلاحية عرض سجلات العهدة."));
         }
 
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(

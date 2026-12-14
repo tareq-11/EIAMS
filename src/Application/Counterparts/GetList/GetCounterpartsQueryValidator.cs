@@ -10,18 +10,18 @@ internal sealed class GetCounterpartsQueryValidator : AbstractValidator<GetCount
         RuleFor(query => query.Operation)
             .Must(operation => operation is OperationType.Receiving or OperationType.Issue
                 or OperationType.Transfer or OperationType.Return)
-            .WithMessage("Operation must support counterpart selection.");
+            .WithMessage("يجب أن تدعم العملية اختيار الجهة المقابلة.");
         RuleFor(query => query.Type)
             .Must(type => type is null || Enum.IsDefined(type.Value))
-            .WithMessage("Type must be a known counterpart type.");
+            .WithMessage("يجب أن يكون النوع نوع جهة مقابلة معروفاً.");
         RuleFor(query => query)
             .Must(query => query.Operation != OperationType.Receiving ||
                 query.Type is null or PartyType.External)
-            .WithMessage("Receiving counterparts must be External parties.");
+            .WithMessage("يجب أن تكون جهات الاستلام أطرافاً خارجية.");
         RuleFor(query => query)
             .Must(query => query.Operation != OperationType.Issue ||
                 query.Type is null or PartyType.Employee or PartyType.OrganizationalUnit or PartyType.Site)
-            .WithMessage("Issue counterparts must be internal parties.");
+            .WithMessage("يجب أن تكون جهات الصرف أطرافاً داخلية.");
         RuleFor(query => query.Search).MaximumLength(200);
     }
 }

@@ -19,7 +19,7 @@ public sealed class GetCustodiesQueryValidator : AbstractValidator<GetCustodiesQ
         RuleFor(query => query.Status)
             .Must(BeKnownStatus)
             .When(query => !string.IsNullOrWhiteSpace(query.Status))
-            .WithMessage("Status must be a known value.");
+            .WithMessage("يجب أن تكون الحالة قيمة معروفة.");
         RuleFor(query => query.Page)
             .InclusiveBetween(PaginationDefaults.DefaultPage, PaginationDefaults.MaximumPage);
         RuleFor(query => query.PageSize)

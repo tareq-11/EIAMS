@@ -5,23 +5,23 @@ namespace Domain.Custodies;
 
 public static class CustodyErrors
 {
-    public static Error NotFound(Guid custodyId) => Error.NotFound("Custodies.NotFound", "Custody was not found.", new { custody_id = custodyId });
-    public static Error NoActiveCustody(Guid assetId) => Error.Problem("Custodies.NoActiveCustody", "Asset does not have an active custody.", new { asset_id = assetId });
-    public static Error ActiveCustodyExists(Guid assetId) => Error.Conflict("Custodies.ActiveCustodyExists", "Asset already has an active custody.", new { asset_id = assetId });
-    public static Error NotOperational(Guid custodyId) => Error.Problem("Custodies.NotOperational", "Custody is not operational.", new { custody_id = custodyId });
-    public static Error HolderNotFound(PartyType holderType, Guid holderId) => Error.Problem("Custodies.HolderNotFound", "Custody holder does not exist.", new { holder_type = holderType.ToString(), holder_id = holderId });
-    public static Error HolderInactive(PartyType holderType, Guid holderId) => Error.Problem("Custodies.HolderInactive", "Custody holder is inactive.", new { holder_type = holderType.ToString(), holder_id = holderId });
-    public static readonly Error ExternalHolderNotSupported = Error.Problem("Custodies.ExternalHolderNotSupported", "External holders are not supported until an active external-party master is available.");
-    public static Error RowVersionMismatch(Guid custodyId, int expected, int? current) => Error.Conflict("Custodies.RowVersionMismatch", "Custody was modified by another request.", new { custody_id = custodyId, expected_row_version = expected, current_row_version = current });
-    public static Error CannotReverseChangedCustody(Guid custodyId) => Error.Conflict("Custodies.CannotReverseChangedCustody", "Custody changed after the original operation and cannot be reversed.", new { custody_id = custodyId });
-    public static readonly Error IdentityRequired = Error.Problem("Custodies.IdentityRequired", "Custody identity values are required.");
-    public static readonly Error HolderTypeInvalid = Error.Problem("Custodies.HolderTypeInvalid", "HolderType must be a known value.");
-    public static readonly Error CustodyKindInvalid = Error.Problem("Custodies.CustodyKindInvalid", "CustodyKind must be a known value.");
-    public static readonly Error StatusInvalid = Error.Problem("Custodies.StatusInvalid", "CustodyStatus must be a known value.");
-    public static readonly Error PersonalRequiresEmployee = Error.Problem("Custodies.PersonalRequiresEmployee", "Personal custody requires an Employee holder.");
-    public static readonly Error OperationalRequiresNonEmployee = Error.Problem("Custodies.OperationalRequiresNonEmployee", "Operational custody requires an OrganizationalUnit, Site, or External holder.");
-    public static readonly Error NotActive = Error.Problem("Custodies.NotActive", "Only an active custody can be closed.");
-    public static readonly Error CloseTimeInvalid = Error.Problem("Custodies.CloseTimeInvalid", "Custody close time must be after its open time.");
-    public static readonly Error ReturnDocumentRequired = Error.Problem("Custodies.ReturnDocumentRequired", "A return document is required when closing custody for a return.");
-    public static readonly Error DisposalDocumentRequired = Error.Problem("Custodies.DisposalDocumentRequired", "A disposal document is required when closing custody for disposal.");
+    public static Error NotFound(Guid custodyId) => Error.NotFound("Custodies.NotFound", "لم يتم العثور على العهدة.", new { custody_id = custodyId });
+    public static Error NoActiveCustody(Guid assetId) => Error.Problem("Custodies.NoActiveCustody", "ليس لدى الأصل عهدة نشطة.", new { asset_id = assetId });
+    public static Error ActiveCustodyExists(Guid assetId) => Error.Conflict("Custodies.ActiveCustodyExists", "لدى الأصل عهدة نشطة مسبقًا.", new { asset_id = assetId });
+    public static Error NotOperational(Guid custodyId) => Error.Problem("Custodies.NotOperational", "العهدة ليست تشغيلية.", new { custody_id = custodyId });
+    public static Error HolderNotFound(PartyType holderType, Guid holderId) => Error.Problem("Custodies.HolderNotFound", "حامل العهدة غير موجود.", new { holder_type = holderType.ToString(), holder_id = holderId });
+    public static Error HolderInactive(PartyType holderType, Guid holderId) => Error.Problem("Custodies.HolderInactive", "حامل العهدة غير نشط.", new { holder_type = holderType.ToString(), holder_id = holderId });
+    public static readonly Error ExternalHolderNotSupported = Error.Problem("Custodies.ExternalHolderNotSupported", "لا يتم دعم الحاملين الخارجيين حتى يتوفر سجل رئيسي نشط لطرف خارجي.");
+    public static Error RowVersionMismatch(Guid custodyId, int expected, int? current) => Error.Conflict("Custodies.RowVersionMismatch", "تغيّرت البيانات من قبل مستخدم آخر. حدّث الصفحة ثم أعد المحاولة.", new { custody_id = custodyId, expected_row_version = expected, current_row_version = current });
+    public static Error CannotReverseChangedCustody(Guid custodyId) => Error.Conflict("Custodies.CannotReverseChangedCustody", "تغيّرت العهدة بعد العملية الأصلية ولا يمكن عكسها.", new { custody_id = custodyId });
+    public static readonly Error IdentityRequired = Error.Problem("Custodies.IdentityRequired", "قيم معرّفات العهدة مطلوبة.");
+    public static readonly Error HolderTypeInvalid = Error.Problem("Custodies.HolderTypeInvalid", "يجب أن يكون HolderType قيمة معروفة.");
+    public static readonly Error CustodyKindInvalid = Error.Problem("Custodies.CustodyKindInvalid", "يجب أن يكون CustodyKind قيمة معروفة.");
+    public static readonly Error StatusInvalid = Error.Problem("Custodies.StatusInvalid", "يجب أن يكون CustodyStatus قيمة معروفة.");
+    public static readonly Error PersonalRequiresEmployee = Error.Problem("Custodies.PersonalRequiresEmployee", "العهدة الشخصية تتطلب حاملاً من الموظفين.");
+    public static readonly Error OperationalRequiresNonEmployee = Error.Problem("Custodies.OperationalRequiresNonEmployee", "تتطلب العهدة التشغيلية حاملاً من نوع وحدة تنظيمية أو موقع أو خارجي.");
+    public static readonly Error NotActive = Error.Problem("Custodies.NotActive", "يمكن إغلاق العهدة النشطة فقط.");
+    public static readonly Error CloseTimeInvalid = Error.Problem("Custodies.CloseTimeInvalid", "يجب أن يكون وقت إغلاق العهدة بعد وقت فتحها.");
+    public static readonly Error ReturnDocumentRequired = Error.Problem("Custodies.ReturnDocumentRequired", "مطلوب مستند إرجاع عند إغلاق العهدة للإرجاع.");
+    public static readonly Error DisposalDocumentRequired = Error.Problem("Custodies.DisposalDocumentRequired", "مطلوب مستند إتلاف عند إغلاق العهدة للإتلاف.");
 }

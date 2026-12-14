@@ -6,23 +6,23 @@ public static class ReceivingInfoErrors
 {
     public static Error Required(Guid documentId) => Error.Problem(
         "ReceivingInfo.Required",
-        "Receiving information is required before the document can be submitted or posted.",
+        "معلومات الاستلام مطلوبة قبل تقديم المستند أو ترحيله.",
         new { document_id = documentId });
 
     public static Error WrongDocumentType(Guid documentId) => Error.Problem(
         "ReceivingInfo.WrongDocumentType",
-        "Receiving information can only be attached to a Receiving document.",
+        "لا يمكن إرفاق معلومات الاستلام إلا بمستند استلام.",
         new { document_id = documentId });
 
     public static readonly Error SupplierRefInvalid = Error.Problem(
         "ReceivingInfo.SupplierRefInvalid",
-        "Supplier reference is required and must not exceed 200 characters.");
+        "مرجع المورّد مطلوب ويجب ألا يتجاوز 200 حرف.");
 
     public static readonly Error SupplierInvoiceRefTooLong = Error.Problem(
         "ReceivingInfo.SupplierInvoiceRefTooLong",
-        "Supplier invoice reference must not exceed 100 characters.");
+        "يجب ألا يتجاوز مرجع فاتورة المورّد 100 حرف.");
 
     public static readonly Error ReceivingTypeInvalid = Error.Problem(
         "ReceivingInfo.ReceivingTypeInvalid",
-        "Receiving type must be Supplier. Transfers and returns use their own document workflows.");
+        "يجب أن يكون نوع الاستلام مورّداً. وتستخدم التحويلات والمرتجعات مسارات مستندات خاصة بها.");
 }

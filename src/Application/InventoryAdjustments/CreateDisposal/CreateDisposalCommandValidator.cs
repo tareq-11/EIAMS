@@ -14,7 +14,7 @@ internal sealed class CreateDisposalCommandValidator : AbstractValidator<CreateD
         RuleForEach(command => command.AssetIds).NotEmpty()
             .When(command => command.AssetIds is not null);
         RuleFor(command => command.AssetIds).Must(ids => ids is not null && ids.Distinct().Count() == ids.Count)
-            .WithMessage("AssetIds must not contain duplicates.");
+            .WithMessage("يجب ألا تحتوي معرّفات الأصول على تكرار.");
         RuleFor(command => command.Reason).NotEmpty().MaximumLength(200);
     }
 }

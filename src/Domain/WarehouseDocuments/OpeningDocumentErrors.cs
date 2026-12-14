@@ -6,17 +6,17 @@ public static class OpeningDocumentErrors
 {
     public static Error CorrectionRequiresAdjustment(Guid documentId, Guid lineId) => Error.Problem(
         "OpeningDocuments.CorrectionRequiresAdjustment",
-        "Opening corrections must be recorded through an Adjustment document.",
+        "يجب تسجيل تصحيحات الافتتاح عبر مستند تسوية.",
         new { document_id = documentId, line_id = lineId });
 
     public static Error DuplicateMaterial(Guid documentId, Guid materialId) => Error.Problem(
         "OpeningDocuments.DuplicateMaterial",
-        "An Opening document can contain a material only once.",
+        "يمكن أن يحتوي المستند الافتتاحي على المادة مرة واحدة فقط.",
         new { document_id = documentId, material_id = materialId });
 
     public static Error AlreadyInitialized(Guid warehouseId, Guid materialId) => Error.Conflict(
         "OpeningDocuments.AlreadyInitialized",
-        "This warehouse and material already have stock history and cannot receive an Initial Opening balance.",
+        "لدى هذا المستودع وهذه المادة سجل مخزون مسبقًا ولا يمكنهما تلقي رصيد افتتاحي أولي.",
         new { warehouse_id = warehouseId, material_id = materialId });
 
     /// <summary>
@@ -26,7 +26,7 @@ public static class OpeningDocumentErrors
     /// </summary>
     public static Error WarehouseAlreadyInitialized(Guid warehouseId, DateOnly? asOfDate, bool? zeroStock) => Error.Conflict(
         "OpeningDocuments.WarehouseAlreadyInitialized",
-        "This warehouse has already completed initialization. Post-posting corrections must use the Adjustment workflow.",
+        "أكمل هذا المستودع التهيئة مسبقًا. يجب أن تستخدم تصحيحات ما بعد الترحيل سير عمل التسوية.",
         new { warehouse_id = warehouseId, as_of_date = asOfDate, zero_stock = zeroStock });
 
     /// <summary>
@@ -35,7 +35,7 @@ public static class OpeningDocumentErrors
     /// </summary>
     public static Error OpeningAsOfDateRequired(Guid documentId) => Error.Problem(
         "OpeningDocuments.OpeningAsOfDateRequired",
-        "Opening documents must declare the cut-off date the stock physically represents.",
+        "يجب أن تعلن المستندات الافتتاحية عن تاريخ القطع الذي يمثل المخزون فعلياً.",
         new { document_id = documentId });
 
     /// <summary>
@@ -45,7 +45,7 @@ public static class OpeningDocumentErrors
     /// </summary>
     public static Error OpeningCapabilityNotGranted(Guid warehouseId, Guid materialId) => Error.Problem(
         "OpeningDocuments.OpeningCapabilityNotGranted",
-        "The warehouse is not granted the Opening operation for this material's domain. Grant the Opening capability before posting.",
+        "لم يُمنح المستودع عملية الفتح لمجال هذه المادة. امنح قدرة الفتح قبل الترحيل.",
         new { warehouse_id = warehouseId, material_id = materialId });
 
     /// <summary>
@@ -55,7 +55,7 @@ public static class OpeningDocumentErrors
     /// </summary>
     public static Error OpeningQuantityMustBePositive(Guid documentId, Guid lineId, decimal quantity) => Error.Problem(
         "OpeningDocuments.OpeningQuantityMustBePositive",
-        "Each persisted Initial Opening line must carry a strictly positive base quantity. Use zero-stock initialization for empty warehouses.",
+        "يجب أن يحمل كل بند افتتاحي أولي محفوظ كمية أساسية موجبة تماماً. استخدم التهيئة بالمخزون الصفري للمستودعات الفارغة.",
         new { document_id = documentId, line_id = lineId, quantity });
 
     /// <summary>
@@ -65,7 +65,7 @@ public static class OpeningDocumentErrors
     /// </summary>
     public static Error UseZeroStockInitialization(Guid warehouseId) => Error.Problem(
         "OpeningDocuments.UseZeroStockInitialization",
-        "Empty warehouses must be initialized through the zero-stock initialization path, not an empty Opening document.",
+        "يجب تهيئة المستودعات الفارغة عبر مسار التهيئة بالمخزون الصفري، وليس عبر مستند افتتاحي فارغ.",
         new { warehouse_id = warehouseId });
 
     /// <summary>
@@ -79,7 +79,7 @@ public static class OpeningDocumentErrors
         int downstreamMovementCount,
         int downstreamAssetIssueCount) => Error.Conflict(
         "OpeningDocuments.ReversalBlockedByDownstream",
-        "The Opening document cannot be reversed: subsequent receiving/issue/transfer/adjustment movements or custody references depend on it. Issue compensating Adjustment documents instead.",
+        "لا يمكن عكس مستند الفتح: تعتمد عليه حركات استلام أو صرف أو تحويل أو تسوية لاحقة أو مراجع عهدة لاحقة. أصدر بدلاً منه مستندات تسوية تعويضية.",
         new
         {
             document_id = documentId,

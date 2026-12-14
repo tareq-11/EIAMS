@@ -9,12 +9,12 @@ internal sealed class CreateInventoryAdjustmentCommandValidator : AbstractValida
     {
         RuleFor(command => command.WarehouseId).NotEmpty();
         RuleFor(command => command.Purpose).Must(purpose => purpose is AdjustmentKind.CountVariance or AdjustmentKind.DirectCorrection)
-            .WithMessage("Only CountVariance and DirectCorrection adjustments can be created by this command.")
+            .WithMessage("لا يمكن إنشاء إلا تسويات CountVariance وDirectCorrection بواسطة هذا الأمر.")
             .IsInEnum();
         RuleFor(command => command.Reason).NotEmpty().MaximumLength(500);
         RuleFor(command => command)
             .Must(command => command.Purpose == AdjustmentKind.CountVariance == command.CountId.HasValue)
-            .WithMessage("A count variance adjustment requires its inventory count; directly corrected adjustments cannot have one.");
+            .WithMessage("تتطلب تسوية فروق الجرد تحديد الجرد المرتبط بها؛ ولا يمكن أن يكون للتسويات المصححة مباشرة جرد مرتبط.");
         RuleFor(command => command.CountId).NotEmpty()
             .When(command => command.Purpose == AdjustmentKind.CountVariance && command.CountId.HasValue);
         RuleFor(command => command.Lines).Must(lines => lines is null || lines.All(line =>
@@ -25,6 +25,6 @@ internal sealed class CreateInventoryAdjustmentCommandValidator : AbstractValida
                 line.AssetId is null &&
                 line.AdjustmentLineId is null))
             .WithMessage(
-                "Adjustment lines require a material, a non-zero quantity delta and a reason; assets and existing line references are not accepted.");
+                "تتطلب بنود التسوية مادة وفرق كمية غير صفري وسبباً؛ ولا تُقبل الأصول ولا إشارات البنود الموجودة.");
     }
 }

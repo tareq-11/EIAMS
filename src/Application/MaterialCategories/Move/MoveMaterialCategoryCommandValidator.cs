@@ -10,6 +10,6 @@ internal sealed class MoveMaterialCategoryCommandValidator : AbstractValidator<M
         RuleFor(command => command.ParentCategoryId)
             .NotEqual(command => command.MaterialCategoryId)
             .When(command => command.ParentCategoryId.HasValue)
-            .WithMessage("A category cannot be its own parent.");
+            .WithMessage("لا يمكن أن يكون التصنيف هو الأب لنفسه.");
     }
 }

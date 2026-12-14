@@ -20,73 +20,73 @@ public static class DocumentAttachmentErrors
 
     public static Error NotFound(Guid attachmentId) => Error.NotFound(
         "DocumentAttachments.NotFound",
-        $"The document attachment with the Id = '{attachmentId}' was not found",
+        $"لم يتم العثور على مرفق المستند بالمعرّف '{attachmentId}'.",
         new { attachment_id = attachmentId });
 
     public static Error SignedOriginalAlreadyExists(Guid documentId) => Error.Conflict(
         "DocumentAttachments.SignedOriginalAlreadyExists",
-        $"The document with the Id = '{documentId}' already has an active SignedOriginal attachment.",
+        $"المستند بالمعرّف '{documentId}' لديه مرفق نسخة موقعة أصلية نشط مسبقاً.",
         new { document_id = documentId });
 
     public static Error AlreadyArchived(Guid attachmentId) => Error.Conflict(
         "DocumentAttachments.AlreadyArchived",
-        $"The document attachment with the Id = '{attachmentId}' is already archived.",
+        $"مرفق المستند بالمعرّف '{attachmentId}' مؤرشف مسبقاً.",
         new { attachment_id = attachmentId });
 
     public static Error OnlySignedOriginalCanBeArchived(Guid attachmentId) => Error.Problem(
         "DocumentAttachments.OnlySignedOriginalCanBeArchived",
-        "Only a SignedOriginal attachment can be archived during replacement.",
+        "يمكن أرشفة مرفق SignedOriginal فقط أثناء الاستبدال.",
         new { attachment_id = attachmentId });
 
     public static Error InvalidReplacement(Guid attachmentId) => Error.Problem(
         "DocumentAttachments.InvalidReplacement",
-        "A SignedOriginal attachment cannot replace itself.",
+        "لا يمكن لمرفق SignedOriginal أن يحل محل نفسه.",
         new { attachment_id = attachmentId });
 
     public static Error ArchivedCannotBeRemoved(Guid attachmentId) => Error.Conflict(
         "DocumentAttachments.ArchivedCannotBeRemoved",
-        "An archived SignedOriginal is immutable and cannot be removed.",
+        "المرفق الأصلي الموقّع المؤرشف غير قابل للتغيير ولا يمكن إزالته.",
         new { attachment_id = attachmentId });
 
     public static readonly Error FileEmpty = Error.Problem(
         FileEmptyCode,
-        "The uploaded file is empty.");
+        "الملف المحمّل فارغ.");
 
     public static Error FileTooLarge(long maxSizeInBytes) => Error.Problem(
         FileTooLargeCode,
-        $"The uploaded file exceeds the maximum allowed size of {maxSizeInBytes} bytes.",
+        $"يتجاوز الملف المحمّل الحد الأقصى المسموح به البالغ {maxSizeInBytes} بايت.",
         new { max_size_in_bytes = maxSizeInBytes });
 
     public static Error MimeTypeNotAllowed(string mimeType) => Error.Problem(
         MimeTypeNotAllowedCode,
-        $"The MIME type '{mimeType}' is not allowed for document attachments.",
+        $"نوع MIME '{mimeType}' غير مسموح لمرفقات المستندات.",
         new { mime_type = mimeType });
 
     public static readonly Error FileSignatureMismatch = Error.Problem(
         FileSignatureMismatchCode,
-        "The file content does not match its declared MIME type.");
+        "محتوى الملف لا يطابق نوع MIME المعلن له.");
 
     public static readonly Error MalwareScanRejected = Error.Problem(
         "DocumentAttachments.MalwareScanRejected",
-        "The attachment could not pass the required security scan.");
+        "تعذّر على المرفق اجتياز الفحص الأمني المطلوب.");
 
     public static readonly Error MalwareScannerUnavailable = Error.Unavailable(
         "DocumentAttachments.MalwareScannerUnavailable",
-        "The attachment security scan is temporarily unavailable.");
+        "الفحص الأمني للمرفق غير متاح مؤقتاً.");
 
     public static readonly Error MalwareScanRequired = Error.Unavailable(
         "DocumentAttachments.MalwareScanRequired",
-        "The attachment is unavailable until it has passed the required security scan.");
+        "المرفق غير متاح حتى يجتاز الفحص الأمني المطلوب.");
 
     public static readonly Error NotEditable = Error.Conflict(
         "DocumentAttachments.NotEditable",
-        "Attachments can only be uploaded to or removed from a Draft document.");
+        "لا يمكن رفع المرفقات أو إزالتها إلا من مستند في حالة المسودة.");
 
     public static readonly Error StorageFailure = Error.Failure(
         "DocumentAttachments.StorageFailure",
-        "The file could not be stored.");
+        "تعذّر تخزين الملف.");
 
     public static readonly Error ContentNotFound = Error.NotFound(
         "DocumentAttachments.ContentNotFound",
-        "The attachment's stored file content could not be found.");
+        "تعذّر العثور على محتوى الملف المخزّن للمرفق.");
 }

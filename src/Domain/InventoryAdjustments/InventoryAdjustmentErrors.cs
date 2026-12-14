@@ -4,21 +4,21 @@ namespace Domain.InventoryAdjustments;
 
 public static class InventoryAdjustmentErrors
 {
-    public static Error NotFound(Guid documentId) => Error.NotFound("InventoryAdjustments.NotFound", "Inventory adjustment was not found.", new { document_id = documentId });
-    public static Error Required(Guid documentId) => Error.Problem("InventoryAdjustments.Required", "Adjustment details are required.", new { document_id = documentId });
-    public static Error WrongDocumentType(Guid documentId) => Error.Problem("InventoryAdjustments.WrongDocumentType", "Adjustment details can only be attached to an Adjustment document.", new { document_id = documentId });
-    public static readonly Error IdentityRequired = Error.Problem("InventoryAdjustments.IdentityRequired", "Adjustment identity is required.");
-    public static readonly Error KindInvalid = Error.Problem("InventoryAdjustments.KindInvalid", "Adjustment kind is invalid.");
-    public static readonly Error CountIdRequired = Error.Problem("InventoryAdjustments.CountIdRequired", "A count variance adjustment must reference its closed inventory count.");
-    public static readonly Error CountIdForbidden = Error.Problem("InventoryAdjustments.CountIdForbidden", "Only a count variance adjustment can reference an inventory count.");
-    public static readonly Error ReasonRequired = Error.Problem("InventoryAdjustments.ReasonRequired", "Adjustment reason is required.");
-    public static readonly Error ReasonTooLong = Error.Problem("InventoryAdjustments.ReasonTooLong", "Adjustment reason cannot exceed 500 characters.");
-    public static Error InvalidTransition(Guid adjustmentId) => Error.Problem("InventoryAdjustments.InvalidTransition", "The adjustment cannot move to the requested state.", new { adjustment_id = adjustmentId });
-    public static Error AlreadyExistsForCount(Guid countId) => Error.Conflict("InventoryAdjustments.AlreadyExistsForCount", "An adjustment already exists for this count.", new { count_id = countId });
-    public static Error DisposalReversalNotAllowed(Guid adjustmentId) => Error.Conflict("Disposals.ReversalNotAllowed", "A disposal is terminal and cannot be reversed.", new { adjustment_id = adjustmentId });
+    public static Error NotFound(Guid documentId) => Error.NotFound("InventoryAdjustments.NotFound", "لم يتم العثور على تسوية الجرد.", new { document_id = documentId });
+    public static Error Required(Guid documentId) => Error.Problem("InventoryAdjustments.Required", "مطلوب تفاصيل التسوية.", new { document_id = documentId });
+    public static Error WrongDocumentType(Guid documentId) => Error.Problem("InventoryAdjustments.WrongDocumentType", "لا يمكن إرفاق تفاصيل التسوية إلا بمستند التسوية.", new { document_id = documentId });
+    public static readonly Error IdentityRequired = Error.Problem("InventoryAdjustments.IdentityRequired", "مطلوب معرّف التسوية.");
+    public static readonly Error KindInvalid = Error.Problem("InventoryAdjustments.KindInvalid", "نوع التسوية غير صالح.");
+    public static readonly Error CountIdRequired = Error.Problem("InventoryAdjustments.CountIdRequired", "يجب أن تشير تسوية فروق الجرد إلى جردها المغلق.");
+    public static readonly Error CountIdForbidden = Error.Problem("InventoryAdjustments.CountIdForbidden", "يمكن لتسوية انحراف الجرد فقط الإشارة إلى الجرد.");
+    public static readonly Error ReasonRequired = Error.Problem("InventoryAdjustments.ReasonRequired", "مطلوب سبب التسوية.");
+    public static readonly Error ReasonTooLong = Error.Problem("InventoryAdjustments.ReasonTooLong", "لا يمكن أن يتجاوز سبب التسوية 500 حرف.");
+    public static Error InvalidTransition(Guid adjustmentId) => Error.Problem("InventoryAdjustments.InvalidTransition", "لا يمكن نقل التسوية إلى الحالة المطلوبة.", new { adjustment_id = adjustmentId });
+    public static Error AlreadyExistsForCount(Guid countId) => Error.Conflict("InventoryAdjustments.AlreadyExistsForCount", "توجد تسوية لهذا الجرد مسبقًا.", new { count_id = countId });
+    public static Error DisposalReversalNotAllowed(Guid adjustmentId) => Error.Conflict("Disposals.ReversalNotAllowed", "الإتلاف نهائي ولا يمكن التراجع عنه.", new { adjustment_id = adjustmentId });
     public static Error CountSourceDrifted(Guid countId) => Error.Conflict(
         "InventoryAdjustments.CountSourceDrifted",
-        "The adjustment no longer exactly matches its closed inventory count.",
+        "لم تعد التسوية تطابق جردها المغلق تماماً.",
         new { count_id = countId });
     /// <summary>
     /// One adjusted draft line whose material exists in the count's variance but disagrees with
@@ -42,24 +42,24 @@ public static class InventoryAdjustmentErrors
         if (missingMaterialIds.Count > 0)
         {
             problems.Add(
-                $"missing lines: the count has variance lines for materials [{string.Join(", ", missingMaterialIds)}] that the adjustment does not have — create one line for each with the same quantity difference and the variance reason copied from the count line.");
+                $"بنود ناقصة: يحتوي الجرد على بنود فروق لمواد [{string.Join(", ", missingMaterialIds)}] لا تحتويها التسوية — أنشئ بنداً لكل منها بالفرق الكمي نفسه وانسخ سبب الفرق من بند الجرد.");
         }
 
         if (extraMaterialIds.Count > 0)
         {
             problems.Add(
-                $"extra lines: the adjustment has lines for materials [{string.Join(", ", extraMaterialIds)}] that this closed count has no variance line for — remove those lines; they do not belong to this adjustment.");
+                $"بنود زائدة: تحتوي التسوية على بنود لمواد [{string.Join(", ", extraMaterialIds)}] لا يوجد لها بند فرق في هذا الجرد المغلق — احذف هذه البنود؛ فهي لا تخص هذه التسوية.");
         }
 
         if (mismatchedLines.Count > 0)
         {
             problems.Add(
-                $"mismatched lines: the adjustment's lines for materials [{string.Join(", ", mismatchedLines.Select(item => item.MaterialId))}] disagree with their count line (the expected difference and reason are in the details) — set the difference listed there and copy the count line's variance reason exactly.");
+                $"بنود مختلفة: بنود التسوية لمواد [{string.Join(", ", mismatchedLines.Select(item => item.MaterialId))}] تختلف عن بند الجرد المقابل (الفرق والسبب المتوقعان في التفاصيل) — اضبط الفرق المذكور هناك وانسخ سبب فرق بند الجرد حرفياً.");
         }
 
         return Error.Problem(
             "InventoryAdjustments.CountVarianceMismatch",
-            $"The adjustment lines do not match this closed inventory count ({countId}). {string.Join(" ", problems)}",
+            $"بنود التسوية لا تطابق هذا الجرد المغلق ({countId}). {string.Join(" ", problems)}",
             new
             {
                 count_id = countId,
@@ -77,11 +77,11 @@ public static class InventoryAdjustmentErrors
     }
     public static Error CountLinkedImmutable(Guid adjustmentId) => Error.Conflict(
         "InventoryAdjustments.CountLinkedImmutable",
-        "Lines generated from an inventory count cannot be edited manually.",
+        "لا يمكن تحرير البنود المنشأة من الجرد يدوياً.",
         new { adjustment_id = adjustmentId });
 
     public static Error CountVarianceLinesRequired(Guid countId) => Error.Problem(
         "InventoryAdjustments.CountVarianceLinesRequired",
-        "A count variance adjustment must be created with lines: its lines must mirror the count's variance lines and cannot be added later.",
+        "يجب إنشاء تسوية فروق الجرد مع البنود: يجب أن تطابق بنودها بنود فروق الجرد ولا يمكن إضافتها لاحقًا.",
         new { count_id = countId });
 }

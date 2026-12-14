@@ -43,7 +43,7 @@ public sealed class ExportStockMovementsCsvController(
         if (format is not null && !string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
         {
             return CsvExportHttpResult.Create(HttpContext, Result.Failure<CsvReportExportResult>(
-                Error.Problem("Reports.ExportFormatInvalid", "The requested export format is not supported.")), format);
+                Error.Problem("Reports.ExportFormatInvalid", "تنسيق التصدير المطلوب غير مدعوم.")), format);
         }
 
         var parsedSortBy = SortValue<StockMovementSortField>.FromQuery(sortBy);
@@ -51,7 +51,7 @@ public sealed class ExportStockMovementsCsvController(
         if (parsedSortBy.IsMalformed || parsedSortDirection.IsMalformed)
         {
             return CustomResults.Problem(Result.Failure(new ValidationError([
-                Error.Problem("SortBy", "SortBy or SortDirection is not a supported contract value.")
+                Error.Problem("SortBy", "SortBy أو SortDirection ليست قيمة مدعومة في العقد.")
             ])), HttpContext);
         }
 

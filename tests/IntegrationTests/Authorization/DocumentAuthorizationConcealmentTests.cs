@@ -167,9 +167,9 @@ public sealed class DocumentAuthorizationConcealmentTests : BaseIntegrationTest
 
         // The only difference between the two bodies is the id the caller already supplied.
         existingError.GetProperty("message").GetString()
-            .ShouldBe($"The warehouse document with the Id = '{existing.Id}' was not found");
+            .ShouldBe($"لم يتم العثور على مستند المستودع بالمعرّف '{existing.Id}'");
         missingError.GetProperty("message").GetString()
-            .ShouldBe($"The warehouse document with the Id = '{missingDocumentId}' was not found");
+            .ShouldBe($"لم يتم العثور على مستند المستودع بالمعرّف '{missingDocumentId}'");
         ErrorKeys(existingError).ShouldBe(ErrorKeys(missingError));
 
         string rawExisting = existingBody.RootElement.ToString();

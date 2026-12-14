@@ -86,5 +86,5 @@ internal static class CreationMaterialErrors
 {
     public static readonly Error InvalidRecheckRequest = Error.Problem(
         "WarehouseDocuments.InvalidMaterialRecheck",
-        "Provide between 1 and 100 distinct material ids.");
+        "قدّم ما بين 1 و100 معرّف مادة مميز.");
 }

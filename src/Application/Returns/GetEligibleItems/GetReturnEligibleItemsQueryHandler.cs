@@ -28,7 +28,7 @@ internal sealed class GetReturnEligibleItemsQueryHandler(
                 userContext.UserId, PermissionCodes.WarehouseDocuments.View, cancellationToken))
         {
             return Result.Failure<PagedResult<ReturnEligibleItemResponse>>(Error.Forbidden(
-                "Returns.Unauthorized", "You do not have permission to view items from issue documents."));
+                "Returns.Unauthorized", "لا تملك صلاحية عرض بنود مستندات الصرف."));
         }
 
         WarehouseDocument? originalIssue = await context.WarehouseDocuments

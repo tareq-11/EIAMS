@@ -29,7 +29,7 @@ internal sealed class GetEmployeesQueryHandler(
             return Result.Failure<PagedResult<EmployeeResponse>>(
                 Error.Problem(
                     "Employees.InvalidSortBy",
-                    "sortBy is not a supported employee sort field."));
+                    "sortBy ليس حقل فرز موظفين مدعوماً."));
         }
 
         OrganizationalUnitPermissionScope permissionScope =

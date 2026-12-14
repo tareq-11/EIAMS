@@ -519,7 +519,7 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
                     blockers.Add(new DocumentPolicyBlockerResponse(
                         Post,
                         "InventoryBalances.InsufficientQuantity",
-                        $"Material '{materialId}' requires {quantity} but only {available} is currently available."));
+                        $"المادة '{materialId}' تتطلب كمية {quantity} بينما المتاح حالياً {available}."));
                 }
             }
         }

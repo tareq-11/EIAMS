@@ -15,7 +15,7 @@ internal sealed class CreateUserCommandValidator : AbstractValidator<CreateUserC
             .NotEmpty()
             .EmailAddress()
             .Must(email => email is not null && email.All(character => character <= '\u007F'))
-            .WithMessage("Email must contain ASCII characters only.")
+            .WithMessage("يجب أن يحتوي البريد الإلكتروني على أحرف ASCII فقط.")
             .MaximumLength(256);
         RuleFor(command => command.Password)
             .NotEmpty()

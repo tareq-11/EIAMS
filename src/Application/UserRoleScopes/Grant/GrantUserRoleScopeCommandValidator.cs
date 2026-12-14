@@ -12,16 +12,16 @@ internal sealed class GrantUserRoleScopeCommandValidator : AbstractValidator<Gra
         RuleFor(c => c.ScopeType)
             .IsInEnum()
             .Must(UserAssignmentScopeTypes.IsAllowed)
-            .WithMessage("OrganizationalUnit is not an allowed user assignment scope.");
+            .WithMessage("لا يمكن إسناد وحدة تنظيمية كنطاق للمستخدم.");
 
         RuleFor(c => c.ScopeId)
             .Null()
             .When(c => c.ScopeType == ScopeType.Enterprise)
-            .WithMessage("A scope id must not be provided for Enterprise scoped grants.");
+            .WithMessage("لا يمكن تحديد نطاق مع إسناد على مستوى المؤسسة.");
 
         RuleFor(c => c.ScopeId)
             .NotNull()
             .When(c => c.ScopeType != ScopeType.Enterprise)
-            .WithMessage("A scope id is required for Site and Warehouse assignments.");
+            .WithMessage("معرّف النطاق مطلوب لإسنادات الموقع والمستودع.");
     }
 }

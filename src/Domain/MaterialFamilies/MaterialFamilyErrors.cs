@@ -6,13 +6,13 @@ public static class MaterialFamilyErrors
 {
     public static Error NotFound(Guid familyId) => Error.NotFound(
         "MaterialFamilies.NotFound",
-        $"The material family with the Id = '{familyId}' was not found");
+        $"لم يتم العثور على عائلة المادة بالمعرّف '{familyId}'");
 
     public static Error CategoryNotFound(Guid categoryId) => Error.NotFound(
         "MaterialFamilies.CategoryNotFound",
-        $"The material category with the Id = '{categoryId}' was not found");
+        $"لم يتم العثور على فئة المادة بالمعرّف '{categoryId}'");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "MaterialFamilies.Forbidden",
-        "You are not authorized to manage material families.");
+        "لا تملك صلاحية إدارة عائلات المواد.");
 }

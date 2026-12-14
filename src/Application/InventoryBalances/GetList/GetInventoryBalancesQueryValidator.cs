@@ -16,14 +16,14 @@ public sealed class GetInventoryBalancesQueryValidator : AbstractValidator<GetIn
         RuleFor(query => query.SortBy)
             .IsInEnum()
             .When(query => query.SortBy.HasValue)
-            .WithMessage("SortBy must be a supported contract value.");
+            .WithMessage("يجب أن تكون قيمة SortBy قيمة مدعومة في العقد.");
         RuleFor(query => query.SortDirection)
             .IsInEnum()
             .When(query => query.SortDirection.HasValue)
-            .WithMessage("SortDirection must be Ascending or Descending.");
+            .WithMessage("يجب أن تكون قيمة SortDirection هي Ascending أو Descending.");
         RuleFor(query => query.LowStockState)
             .IsInEnum()
             .When(query => query.LowStockState.HasValue)
-            .WithMessage("LowStockState must be a supported contract value.");
+            .WithMessage("يجب أن تكون قيمة LowStockState قيمة مدعومة في العقد.");
     }
 }

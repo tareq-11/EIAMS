@@ -11,7 +11,7 @@ internal sealed class CompleteWarehouseDocumentDraftCommandValidator
         RuleFor(command => command.DocumentType).IsInEnum();
         RuleFor(command => command.IdempotencyKey).Must(key => !key.HasValue || key.Value != Guid.Empty);
         RuleFor(command => command.Lines).NotNull().NotEmpty().Must(lines => lines.Count <= 250)
-            .WithMessage("A complete draft may contain at most 250 lines.");
+            .WithMessage("قد تحتوي المسودة الكاملة على 250 بنداً كحد أقصى.");
         RuleForEach(command => command.Lines).ChildRules(line =>
         {
             line.RuleFor(item => item.MaterialId).NotEmpty();

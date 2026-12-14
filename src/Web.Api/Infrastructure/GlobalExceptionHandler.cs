@@ -22,7 +22,7 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
                     httpContext,
                     StatusCodes.Status413PayloadTooLarge,
                     "REQUEST_BODY_TOO_LARGE",
-                    "The request body exceeds the configured maximum size.")
+                    "يتجاوز حجم جسم الطلب الحد الأقصى المكون.")
                 : ApiResults.ErrorFromStatusCode(httpContext, badRequestException.StatusCode);
 
             await badRequestResult.ExecuteAsync(httpContext);

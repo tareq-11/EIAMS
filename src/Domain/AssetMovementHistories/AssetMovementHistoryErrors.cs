@@ -4,6 +4,6 @@ namespace Domain.AssetMovementHistories;
 
 public static class AssetMovementHistoryErrors
 {
-    public static readonly Error IdentityRequired = Error.Problem("AssetMovementHistories.IdentityRequired", "Asset movement history identity values are required.");
-    public static readonly Error MovementTypeInvalid = Error.Problem("AssetMovementHistories.MovementTypeInvalid", "AssetMovementType must be a known value.");
+    public static readonly Error IdentityRequired = Error.Problem("AssetMovementHistories.IdentityRequired", "مطلوب قيم معرّفات سجل حركة الأصول.");
+    public static readonly Error MovementTypeInvalid = Error.Problem("AssetMovementHistories.MovementTypeInvalid", "يجب أن يكون AssetMovementType قيمة معروفة.");
 }

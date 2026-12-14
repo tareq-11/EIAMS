@@ -6,24 +6,24 @@ public static class StockMovementErrors
 {
     public static readonly Error Forbidden = Error.Forbidden(
         "StockMovements.Forbidden",
-        "The current user cannot view stock movements in any warehouse.");
+        "لا يمكن للمستخدم الحالي عرض حركات المخزون في أي مستودع.");
 
     public static Error NotFound(Guid movementId) => Error.NotFound(
         "StockMovements.NotFound",
-        $"The stock movement with the identifier '{movementId}' was not found.",
+        $"لم يتم العثور على حركة المخزون بالمعرّف '{movementId}'.",
         new { movement_id = movementId });
 
     public static readonly Error DeltaMustNotBeZero = Error.Problem(
         "StockMovements.DeltaMustNotBeZero",
-        "A stock movement's quantity delta must not be zero.");
+        "يجب ألا يكون فرق كمية حركة المخزون صفرًا.");
 
     public static Error DuplicatePosting(Guid documentId, Guid lineId) => Error.Conflict(
         "StockMovements.DuplicatePosting",
-        "A movement of this type already exists for this document line; posting cannot be repeated.",
+        "توجد حركة من هذا النوع لهذا البند من المستند مسبقًا؛ ولا يمكن تكرار الترحيل.",
         new { document_id = documentId, line_id = lineId });
 
     public static Error DuplicatePosting(Guid documentId) => Error.Conflict(
         "StockMovements.DuplicatePosting",
-        "One or more movements already exist for this document; posting cannot be repeated.",
+        "توجد بالفعل حركة أو أكثر لهذا المستند؛ لا يمكن تكرار الترحيل.",
         new { document_id = documentId });
 }

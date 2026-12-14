@@ -4,8 +4,8 @@ namespace Domain.AuditLogs;
 
 public static class AuditLogEntryErrors
 {
-    public static readonly Error IdentityRequired = Error.Problem("AuditLogs.AuditLogEntryIdentityRequired", "Audit log entry id and audit log id values are required.");
-    public static readonly Error FieldNameInvalid = Error.Problem("AuditLogs.FieldNameInvalid", "Field name must be non-blank lowercase snake_case of at most 100 characters.");
-    public static readonly Error FieldChangeRequired = Error.Problem("AuditLogs.FieldChangeRequired", "At least one of old value or new value is required.");
-    public static readonly Error NoChangePair = Error.Conflict("AuditLogs.NoChangePair", "Old value and new value must differ when both are provided.");
+    public static readonly Error IdentityRequired = Error.Problem("AuditLogs.AuditLogEntryIdentityRequired", "مطلوب معرّف إدخال سجل التدقيق ومعرّف سجل التدقيق.");
+    public static readonly Error FieldNameInvalid = Error.Problem("AuditLogs.FieldNameInvalid", "يجب أن يكون اسم الحقل بصيغة snake_case صغيرة غير فارغة ولا يتجاوز 100 حرف.");
+    public static readonly Error FieldChangeRequired = Error.Problem("AuditLogs.FieldChangeRequired", "مطلوب القيمة القديمة أو القيمة الجديدة على الأقل.");
+    public static readonly Error NoChangePair = Error.Conflict("AuditLogs.NoChangePair", "يجب أن تختلف القيمة القديمة عن القيمة الجديدة عند تقديمهما معاً.");
 }

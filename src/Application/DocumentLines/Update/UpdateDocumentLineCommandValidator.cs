@@ -15,7 +15,7 @@ internal sealed class UpdateDocumentLineCommandValidator : AbstractValidator<Upd
         RuleFor(c => c.BatchNumber).MaximumLength(100);
         RuleFor(c => c.OpeningType)
             .Must(openingType => openingType is null || Enum.IsDefined(openingType.Value))
-            .WithMessage("OpeningType must be a known value.");
+            .WithMessage("يجب أن تكون قيمة OpeningType قيمة معروفة.");
         RuleFor(c => c.ExpectedRowVersion).GreaterThan(0);
     }
 }

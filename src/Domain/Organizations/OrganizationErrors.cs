@@ -6,13 +6,13 @@ public static class OrganizationErrors
 {
     public static Error NotFound(Guid organizationId) => Error.NotFound(
         "Organizations.NotFound",
-        $"The organization with the Id = '{organizationId}' was not found");
+        $"لم يتم العثور على الجهة بالمعرّف '{organizationId}'");
 
     public static readonly Error CodeNotUnique = Error.Conflict(
         "Organizations.CodeNotUnique",
-        "The provided organization code is not unique");
+        "رمز الجهة المقدم غير فريد");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "Organizations.Forbidden",
-        "You are not authorized to manage organizations.");
+        "لا تملك صلاحية إدارة الجهات.");
 }

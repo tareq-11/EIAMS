@@ -6,22 +6,22 @@ public static class ExternalPartyErrors
 {
     public static Error NotFound(Guid id) => Error.NotFound(
         "ExternalParties.NotFound",
-        $"The external party with the Id = '{id}' was not found");
+        $"لم يتم العثور على الجهة الخارجية بالمعرّف '{id}'.");
 
     public static readonly Error NameNotUnique = Error.Conflict(
         "ExternalParties.NameNotUnique",
-        "An external party with the same Arabic name already exists.");
+        "يوجد طرف خارجي بالاسم العربي نفسه مسبقًا.");
 
     public static readonly Error CodeNotUnique = Error.Conflict(
         "ExternalParties.CodeNotUnique",
-        "An external party with the same code already exists.");
+        "يوجد طرف خارجي بالرمز نفسه مسبقًا.");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "ExternalParties.Forbidden",
-        "You are not authorized to manage external parties.");
+        "لا تملك صلاحية إدارة الأطراف الخارجية.");
 
     public static Error RowVersionMismatch(Guid id, int expected, int? current) => Error.Conflict(
         "ExternalParties.RowVersionMismatch",
-        "The external party was modified by another request.",
+        "تم تعديل الجهة الخارجية بطلب آخر.",
         new { external_party_id = id, expected_row_version = expected, current_row_version = current });
 }

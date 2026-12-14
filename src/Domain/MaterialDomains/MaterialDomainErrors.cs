@@ -6,13 +6,13 @@ public static class MaterialDomainErrors
 {
     public static Error NotFound(Guid materialDomainId) => Error.NotFound(
         "MaterialDomains.NotFound",
-        $"The material domain with the Id = '{materialDomainId}' was not found");
+        $"لم يتم العثور على مجال المادة بالمعرّف '{materialDomainId}'");
 
     public static readonly Error CodeNotUnique = Error.Conflict(
         "MaterialDomains.CodeNotUnique",
-        "The provided material domain code is not unique");
+        "رمز مجال المادة المقدم غير فريد");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "MaterialDomains.Forbidden",
-        "You are not authorized to manage material domains.");
+        "لا تملك صلاحية إدارة مجالات المواد.");
 }

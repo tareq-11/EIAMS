@@ -59,6 +59,6 @@ public sealed class GetInventoryBalancesController(
     private static Result UnsupportedContractValue(string parameter) =>
         Result.Failure(new ValidationError(
         [
-            Error.Problem(parameter, $"{parameter} is not a supported contract value.")
+            Error.Problem(parameter, $"{parameter} ليست قيمة مدعومة في العقد.")
         ]));
 }

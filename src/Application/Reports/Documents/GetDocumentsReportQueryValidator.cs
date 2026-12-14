@@ -13,7 +13,7 @@ public sealed class GetDocumentsReportQueryValidator : AbstractValidator<GetDocu
         RuleFor(query => query.Status).IsInEnum().When(query => query.Status.HasValue);
         RuleFor(query => query)
             .Must(query => DateRangeLimits.IsValid(query.FromUtc, query.ToUtc))
-            .WithMessage("FromUtc and ToUtc must form a half-open range no longer than 366 days.");
+            .WithMessage("يجب أن يشكل FromUtc وToUtc نطاقاً نصف مفتوح لا تزيد مدته عن 366 يوماً.");
         RuleFor(query => query.Page)
             .InclusiveBetween(PaginationDefaults.DefaultPage, PaginationDefaults.MaximumPage);
         RuleFor(query => query.PageSize).InclusiveBetween(1, PaginationDefaults.MaximumPageSize);

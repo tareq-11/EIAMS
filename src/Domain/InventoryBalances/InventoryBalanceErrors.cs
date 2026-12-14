@@ -6,22 +6,22 @@ public static class InventoryBalanceErrors
 {
     public static readonly Error Forbidden = Error.Forbidden(
         "InventoryBalances.Forbidden",
-        "The current user cannot view inventory balances in any warehouse.");
+        "لا يمكن للمستخدم الحالي عرض أرصدة المخزون في أي مستودع.");
 
     public static Error NotFound(Guid balanceId) => Error.NotFound(
         "InventoryBalances.NotFound",
-        $"The inventory balance with the identifier '{balanceId}' was not found.",
+        $"لم يتم العثور على رصيد المخزون بالمعرّف '{balanceId}'.",
         new { balance_id = balanceId });
 
     public static Error NegativeQuantity(Guid warehouseId, Guid materialId, decimal quantity) => Error.Problem(
         "InventoryBalances.NegativeQuantity",
-        "InventoryBalance quantity cannot become negative.",
+        "لا يمكن أن تصبح كمية رصيد الجرد سالبة.",
         new { warehouse_id = warehouseId, material_id = materialId, quantity });
 
     public static Error InsufficientQuantity(Guid warehouseId, Guid materialId, decimal available, decimal requested) =>
         Error.Problem(
             "InventoryBalances.InsufficientQuantity",
-            "The requested quantity exceeds the available balance.",
+            "الكمية المطلوبة تتجاوز الرصيد المتاح.",
             new
             {
                 warehouse_id = warehouseId,

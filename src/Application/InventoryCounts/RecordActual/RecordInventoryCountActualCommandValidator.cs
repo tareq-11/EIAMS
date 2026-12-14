@@ -11,7 +11,7 @@ internal sealed class RecordInventoryCountActualCommandValidator : AbstractValid
         RuleFor(command => command.ActualQuantity)
             .GreaterThanOrEqualTo(0)
             .Must(value => decimal.Round(value, 3) == value)
-            .WithMessage("Actual quantity cannot have more than three decimal places.");
+            .WithMessage("لا يمكن أن تحتوي الكمية الفعلية على أكثر من ثلاث خانات عشرية.");
         RuleFor(command => command.ExpectedRowVersion).GreaterThan(0);
     }
 }

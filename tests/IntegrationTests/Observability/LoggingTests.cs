@@ -93,7 +93,7 @@ public sealed class LoggingTests : BaseIntegrationTest
         // Assert
         handled.ShouldBeTrue();
         responseBody.ShouldNotContain(secret);
-        responseBody.ShouldContain("An unexpected server error occurred.");
+        responseBody.ShouldContain("حدث خطأ خادم غير متوقع.");
         LogEvent logEvent = sink.Events.ShouldHaveSingleItem();
         logEvent.Exception.ShouldBeOfType<InvalidOperationException>()
             .Message.ShouldContain(secret);

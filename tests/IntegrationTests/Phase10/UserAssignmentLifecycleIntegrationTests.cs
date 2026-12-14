@@ -168,7 +168,7 @@ public sealed class UserAssignmentLifecycleIntegrationTests : BaseIntegrationTes
             {
                 document.RootElement.GetProperty("error").GetProperty("code").GetString().ShouldBe("SERVER_FAILURE");
                 document.RootElement.GetProperty("error").GetProperty("message").GetString()
-                    .ShouldBe("An unexpected server error occurred.");
+                    .ShouldBe("حدث خطأ خادم غير متوقع.");
             }
 
             await using AsyncServiceScope rollbackVerifyScope = factory.Services.CreateAsyncScope();

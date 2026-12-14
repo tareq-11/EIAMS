@@ -33,20 +33,20 @@ internal static class ApiResults
     {
         (string Code, string Message) error = statusCode switch
         {
-            StatusCodes.Status400BadRequest => ("REQUEST_INVALID", "The request is invalid. Review the submitted values and try again."),
-            StatusCodes.Status401Unauthorized => ("AUTHENTICATION_REQUIRED", "Authentication is required. Provide a valid bearer token and try again."),
-            StatusCodes.Status403Forbidden => ("AUTHORIZATION_FORBIDDEN", "You do not have the required permission to perform this action."),
-            StatusCodes.Status404NotFound => ("RESOURCE_NOT_FOUND", "The requested resource or API route was not found."),
-            StatusCodes.Status405MethodNotAllowed => ("METHOD_NOT_ALLOWED", "The HTTP method used is not allowed for this API route."),
-            StatusCodes.Status409Conflict => ("RESOURCE_CONFLICT", "The request conflicts with the current state of the resource."),
-            StatusCodes.Status413PayloadTooLarge => ("REQUEST_BODY_TOO_LARGE", "The request body exceeds the configured maximum size."),
-            StatusCodes.Status415UnsupportedMediaType => ("UNSUPPORTED_MEDIA_TYPE", "The request body uses an unsupported content type."),
-            StatusCodes.Status422UnprocessableEntity => ("UNPROCESSABLE_ENTITY", "The request values could not be processed."),
-            StatusCodes.Status429TooManyRequests => ("RATE_LIMIT_EXCEEDED", "Too many requests were sent. Wait before trying again."),
-            StatusCodes.Status500InternalServerError => ("SERVER_FAILURE", "An unexpected server error occurred."),
-            StatusCodes.Status503ServiceUnavailable => ("SERVICE_UNAVAILABLE", "The service is temporarily unavailable. Try again later."),
-            StatusCodes.Status504GatewayTimeout => ("REQUEST_TIMEOUT", "The request took too long to complete. Try again."),
-            _ => ("REQUEST_FAILED", "The request could not be completed.")
+            StatusCodes.Status400BadRequest => ("REQUEST_INVALID", "الطلب غير صالح. راجع القيم المقدمة ثم أعد المحاولة."),
+            StatusCodes.Status401Unauthorized => ("AUTHENTICATION_REQUIRED", "انتهت الجلسة. يرجى تسجيل الدخول مجدداً."),
+            StatusCodes.Status403Forbidden => ("AUTHORIZATION_FORBIDDEN", "لا تملك الصلاحية اللازمة لتنفيذ هذا الإجراء."),
+            StatusCodes.Status404NotFound => ("RESOURCE_NOT_FOUND", "المورد أو مسار واجهة البرمجة المطلوب غير موجود."),
+            StatusCodes.Status405MethodNotAllowed => ("METHOD_NOT_ALLOWED", "طريقة HTTP المستخدمة غير مسموحة لمسار واجهة البرمجة هذا."),
+            StatusCodes.Status409Conflict => ("RESOURCE_CONFLICT", "يتعارض الطلب مع الحالة الحالية للمورد."),
+            StatusCodes.Status413PayloadTooLarge => ("REQUEST_BODY_TOO_LARGE", "يتجاوز حجم جسم الطلب الحد الأقصى المكون."),
+            StatusCodes.Status415UnsupportedMediaType => ("UNSUPPORTED_MEDIA_TYPE", "يستخدم جسم الطلب نوع محتوى غير مدعوم."),
+            StatusCodes.Status422UnprocessableEntity => ("UNPROCESSABLE_ENTITY", "تعذر معالجة قيم الطلب."),
+            StatusCodes.Status429TooManyRequests => ("RATE_LIMIT_EXCEEDED", "أُرسل عدد كبير جداً من الطلبات. انتظر ثم أعد المحاولة."),
+            StatusCodes.Status500InternalServerError => ("SERVER_FAILURE", "حدث خطأ خادم غير متوقع."),
+            StatusCodes.Status503ServiceUnavailable => ("SERVICE_UNAVAILABLE", "الخدمة غير متاحة مؤقتاً. أعد المحاولة لاحقاً."),
+            StatusCodes.Status504GatewayTimeout => ("REQUEST_TIMEOUT", "استغرق الطلب وقتاً طويلاً جداً لإكماله. أعد المحاولة."),
+            _ => ("REQUEST_FAILED", "تعذر إكمال الطلب.")
         };
 
         return Error(context, statusCode, error.Code, error.Message);

@@ -27,7 +27,7 @@ internal sealed class ContractEnumModelBinder<TEnum> : IModelBinder
         {
             bindingContext.ModelState.TryAddModelError(
                 bindingContext.ModelName,
-                $"{bindingContext.ModelName} is not a supported contract value.");
+                $"{bindingContext.ModelName} ليست قيمة مدعومة في العقد.");
 
             return Task.CompletedTask;
         }

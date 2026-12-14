@@ -12,7 +12,7 @@ internal sealed class ReplaceUserRoleScopeCommandValidator : AbstractValidator<R
         RuleFor(command => command.ScopeType)
             .IsInEnum()
             .Must(UserAssignmentScopeTypes.IsAllowed)
-            .WithMessage("OrganizationalUnit is not an allowed user assignment scope.");
+            .WithMessage("لا يمكن إسناد وحدة تنظيمية كنطاق للمستخدم.");
 
         RuleFor(command => command.ScopeId)
             .Null()

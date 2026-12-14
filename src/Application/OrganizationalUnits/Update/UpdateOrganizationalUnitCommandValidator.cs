@@ -13,6 +13,6 @@ internal sealed class UpdateOrganizationalUnitCommandValidator : AbstractValidat
             .NotEmpty()
             .MaximumLength(OrganizationalUnitTypes.MaxLength)
             .Must(value => OrganizationalUnitTypes.TryParse(value, out _))
-            .WithMessage("The organizational unit type must be one of the approved organizational unit types.");
+            .WithMessage("يجب أن يكون نوع الوحدة التنظيمية أحد أنواع الوحدات التنظيمية المعتمدة.");
     }
 }

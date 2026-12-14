@@ -24,7 +24,7 @@ internal sealed class GetAssetsQueryHandler(
                 userContext.UserId, PermissionCodes.Assets.View, cancellationToken))
         {
             return Result.Failure<PagedResult<AssetResponse>>(Error.Forbidden(
-                "Assets.Forbidden", "The current user cannot view assets in any warehouse."));
+                "Assets.Forbidden", "لا يملك المستخدم الحالي صلاحية عرض الأصول في أي مستودع."));
         }
 
         WarehousePermissionScope access = await scopeAuthorizationService.GetWarehousePermissionScopeAsync(

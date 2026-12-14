@@ -7,70 +7,70 @@ public static class UserRoleScopeErrors
 {
     public static Error NotFound(Guid userRoleScopeId) => Error.NotFound(
         "UserRoleScopes.NotFound",
-        $"The user role scope with the Id = '{userRoleScopeId}' was not found");
+        $"لم يتم العثور على نطاق دور المستخدم بالمعرّف '{userRoleScopeId}'");
 
     public static readonly Error AlreadyGranted = Error.Conflict(
         "UserRoleScopes.AlreadyGranted",
-        "The user already has this role granted in this scope");
+        "لدى المستخدم هذا الدور ممنوحًا مسبقًا في هذا النطاق");
 
     public static Error AssignmentNotFound(Guid userId) => Error.NotFound(
         "UserRoleScopes.AssignmentNotFound",
-        $"The user with the Id = '{userId}' does not have a role and scope assignment");
+        $"لا يملك المستخدم بالمعرّف '{userId}' تعيين دور ونطاق");
 
     public static Error NoAssignment(Guid userId) => Error.NotFound(
         "UserRoleScopes.NoAssignment",
-        $"The user with the Id = '{userId}' has no active role or scope assigned");
+        $"لا يملك المستخدم بالمعرّف '{userId}' دورًا أو نطاقًا نشطًا مُعيّنًا");
 
     public static Error MultipleAssignments(Guid userId) => Error.Conflict(
         "UserRoleScopes.MultipleAssignments",
-        "The user has multiple active role and scope assignments");
+        "لدى المستخدم تعيينات متعددة نشطة للدور والنطاق");
 
     public static readonly Error UserAlreadyAssigned = Error.Conflict(
         "UserRoleScopes.UserAlreadyAssigned",
-        "The user already has a role and scope assignment. Replace the assignment instead of granting another one");
+        "لدى المستخدم تعيين دور ونطاق مسبقًا. استبدل التعيين بدلًا من منح تعيين آخر");
 
     public static readonly Error ScopeIdRequired = Error.Problem(
         "UserRoleScopes.ScopeIdRequired",
-        "A scope id is required for Site and Warehouse assignments");
+        "مطلوب معرّف النطاق لتعيينات الموقع والمستودع");
 
     public static readonly Error OrganizationalUnitAssignmentNotAllowed = Error.Problem(
         "UserRoleScopes.OrganizationalUnitAssignmentNotAllowed",
-        "OrganizationalUnit is a business resource and cannot be assigned as a user scope");
+        "الوحدة التنظيمية مورد أعمال ولا يمكن إسنادها كنطاق مستخدم");
 
     public static readonly Error ScopeIdMustBeNull = Error.Problem(
         "UserRoleScopes.ScopeIdMustBeNull",
-        "A scope id must not be provided for Enterprise scoped grants");
+        "يجب عدم توفير معرّف النطاق لمنح نطاق المؤسسة");
 
     public static Error ScopeTargetNotFound(Guid scopeId) => Error.NotFound(
         "UserRoleScopes.ScopeTargetNotFound",
-        $"The scope target with the Id = '{scopeId}' was not found");
+        $"لم يتم العثور على هدف النطاق بالمعرّف '{scopeId}'");
 
     public static Error ScopeTargetInactive(Guid scopeId) => Error.Conflict(
         "UserRoleScopes.ScopeTargetInactive",
-        $"The scope target with the Id = '{scopeId}' is inactive");
+        $"هدف النطاق بالمعرّف '{scopeId}' غير مفعّل");
 
     public static Error RoleNotAllowedAtScope(Guid roleId, ScopeType scopeType) => Error.Conflict(
         "UserRoleScopes.RoleNotAllowedAtScope",
-        $"The role with the Id = '{roleId}' cannot be assigned at the '{scopeType}' scope");
+        $"لا يمكن تعيين الدور بالمعرّف '{roleId}' في نطاق '{scopeType}'");
 
     public static readonly Error AssignmentOutsideAdministratorScope = Error.Forbidden(
         "UserRoleScopes.AssignmentOutsideAdministratorScope",
-        "The requested assignment is outside your authorization scope");
+        "التعيين المطلوب خارج نطاق التخويل الخاص بك");
 
     public static readonly Error CannotRemoveLastEnterpriseAdministrator = Error.Conflict(
         "UserRoleScopes.CannotRemoveLastEnterpriseAdministrator",
-        "The last Enterprise Administrator assignment cannot be removed");
+        "لا يمكن إزالة آخر تعيين لمشرف المؤسسة الرئيسي");
 
     public static Error RowVersionMismatch(Guid userId, int expectedRowVersion, int currentRowVersion) => Error.Conflict(
         "UserRoleScopes.RowVersionMismatch",
-        "The role and scope assignment was modified by another request",
+        "تم تعديل تعيين الدور والنطاق بواسطة طلب آخر",
         new { user_id = userId, expected_row_version = expectedRowVersion, current_row_version = currentRowVersion });
 
     public static readonly Error ResourceOutsideScope = Error.Forbidden(
         "UserRoleScopes.ResourceOutsideScope",
-        "The requested resource is outside your authorization scope");
+        "المورد المطلوب خارج نطاق التخويل الخاص بك");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "UserRoleScopes.Forbidden",
-        "You are not authorized to manage role grants.");
+        "لا تملك صلاحية إدارة منح الأدوار.");
 }

@@ -294,7 +294,7 @@ public sealed class LoginFailureWindowIntegrationTests(IntegrationTestWebAppFact
         string message = error.GetProperty("message").GetString()!;
         string details = error.GetProperty("details").ToString();
         code.ShouldBe("USERS_NOT_FOUND");
-        message.ShouldBe("The user with the specified username was not found");
+        message.ShouldBe("لم يتم العثور على المستخدم باسم المستخدم المحدد");
         return new GenericFailure(code, message, details);
     }
 

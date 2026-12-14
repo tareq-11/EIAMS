@@ -6,13 +6,13 @@ public static class UnitOfMeasureErrors
 {
     public static Error NotFound(Guid unitId) => Error.NotFound(
         "UnitsOfMeasure.NotFound",
-        $"The unit of measure with the Id = '{unitId}' was not found");
+        $"لم يتم العثور على وحدة القياس بالمعرّف '{unitId}'");
 
     public static readonly Error Forbidden = Error.Forbidden(
         "UnitsOfMeasure.Forbidden",
-        "You are not authorized to manage units of measure.");
+        "لا تملك صلاحية إدارة وحدات القياس.");
 
     public static Error InUse(Guid unitId) => Error.Conflict(
         "UnitsOfMeasure.InUse",
-        $"The unit of measure with the Id = '{unitId}' is in use and cannot be deactivated.");
+        $"وحدة القياس بالمعرّف '{unitId}' قيد الاستخدام ولا يمكن إلغاء تفعيلها.");
 }

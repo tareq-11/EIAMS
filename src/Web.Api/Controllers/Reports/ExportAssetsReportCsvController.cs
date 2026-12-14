@@ -34,7 +34,7 @@ public sealed class ExportAssetsReportCsvController(
         if (format is not null && !string.Equals(format, "csv", StringComparison.OrdinalIgnoreCase))
         {
             return CsvExportHttpResult.Create(HttpContext, Result.Failure<CsvReportExportResult>(
-                Error.Problem("Reports.ExportFormatInvalid", "The requested export format is not supported.")), format);
+                Error.Problem("Reports.ExportFormatInvalid", "تنسيق التصدير المطلوب غير مدعوم.")), format);
         }
 
         Result<CsvReportExportResult> result = await handler.Handle(

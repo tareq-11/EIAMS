@@ -7,27 +7,27 @@ public static class WarehouseDocumentErrors
 {
     public static readonly Error IdempotencyKeyRequired = Error.Problem(
         "WarehouseDocuments.IdempotencyKeyRequired",
-        "An Idempotency-Key GUID header is required for this request.");
+        "مطلوب ترويسة Idempotency-Key من نوع GUID لهذا الطلب.");
 
     public static Error NotFound(Guid documentId) => Error.NotFound(
         "WarehouseDocuments.NotFound",
-        $"The warehouse document with the Id = '{documentId}' was not found",
+        $"لم يتم العثور على مستند المستودع بالمعرّف '{documentId}'",
         new { document_id = documentId });
 
     public static Error InvalidTransition(Guid documentId, DocumentStatus from, DocumentStatus to) => Error.Problem(
         "WarehouseDocuments.InvalidTransition",
-        $"Cannot move the document from '{from}' to '{to}'.",
+        $"لا يمكن نقل المستند من '{from}' إلى '{to}'.",
         new { document_id = documentId, from_status = from.ToString(), to_status = to.ToString() });
 
     public static Error NotEditable(Guid documentId, DocumentStatus currentStatus) => Error.Problem(
         "WarehouseDocuments.NotEditable",
-        $"The document with the Id = '{documentId}' is '{currentStatus}' and can only be edited while Draft.",
+        $"المستند بالمعرّف '{documentId}' في الحالة '{currentStatus}' ولا يمكن تعديله إلا في حالة المسودة.",
         new { document_id = documentId, current_status = currentStatus.ToString() });
 
     public static Error RowVersionMismatch(Guid documentId, int expectedRowVersion, int? currentRowVersion) =>
         Error.Conflict(
             "WarehouseDocuments.RowVersionMismatch",
-            "The document was modified by another request; reload and try again.",
+            "تم تعديل المستند بطلب آخر؛ أعد التحميل ثم حاول مجدداً.",
             new
             {
                 document_id = documentId,
@@ -37,12 +37,12 @@ public static class WarehouseDocumentErrors
 
     public static Error LinesRequired(Guid documentId) => Error.Problem(
         "WarehouseDocuments.LinesRequired",
-        $"The document with the Id = '{documentId}' must have at least one line before it can be submitted.",
+        $"يجب أن يحتوي المستند بالمعرّف '{documentId}' على بند واحد على الأقل قبل تقديمه.",
         new { document_id = documentId });
 
     public static Error CompleteDraftUnsupportedType(DocumentType documentType) => Error.Problem(
         "WarehouseDocuments.CompleteDraftUnsupportedType",
-        $"The complete-draft endpoint does not support document type '{documentType}'.",
+        $"نقطة نهاية إكمال المسودة لا تدعم نوع المستند '{documentType}'.",
         new { document_type = documentType.ToString() });
 
     /// <summary>
@@ -53,17 +53,17 @@ public static class WarehouseDocumentErrors
     /// </summary>
     public static Error BareCreateUnsupportedType(DocumentType documentType) => Error.Problem(
         "WarehouseDocuments.BareCreateUnsupportedType",
-        $"The create endpoint does not support document type '{documentType}'.",
+        $"نقطة نهاية الإنشاء لا تدعم نوع المستند '{documentType}'.",
         new { document_type = documentType.ToString() });
 
     public static Error CompleteDraftDetailsMismatch(DocumentType documentType) => Error.Problem(
         "WarehouseDocuments.CompleteDraftDetailsMismatch",
-        $"The complete-draft request must include only the type-appropriate details for '{documentType}'.",
+        $"يجب أن يتضمن طلب إكمال المسودة التفاصيل المناسبة للنوع فقط لمستند '{documentType}'.",
         new { document_type = documentType.ToString() });
 
     public static Error CompleteDraftAssetSelectionCount(Guid lineId) => Error.Problem(
         "WarehouseDocuments.CompleteDraftAssetSelectionCount",
-        $"Every serialized asset line must include one asset selection per unit (line '{lineId}').",
+        $"يجب أن يتضمن كل بند أصل مُسلسل اختيار أصل واحد لكل وحدة (بند '{lineId}').",
         new { line_id = lineId });
 
     /// <summary>
@@ -72,64 +72,64 @@ public static class WarehouseDocumentErrors
     /// </summary>
     public static Error CompleteDraftAssetInputCount(Guid lineId, decimal expected, int actual) => Error.Problem(
         "WarehouseDocuments.CompleteDraftAssetInputCount",
-        $"An asset line must carry exactly one captured asset identity per unit (line '{lineId}').",
+        $"يجب أن يتضمن بند الأصل معرّف أصل ملتقطًا واحدًا بالضبط لكل وحدة (البند '{lineId}').",
         new { line_id = lineId, expected_units = expected, actual_units = actual });
 
     public static Error CompleteDraftSerialNumberRequired(Guid lineId, int unitIndex) => Error.Problem(
         "WarehouseDocuments.CompleteDraftSerialNumberRequired",
-        $"A serial-tracked material requires a serial number for unit {unitIndex} (line '{lineId}').",
+        $"تتطلب المادة المتتبعة بالرقم التسلسلي رقمًا تسلسليًا للوحدة {unitIndex} (البند '{lineId}').",
         new { line_id = lineId, unit_index = unitIndex });
 
     public static Error CompleteDraftSerialNumberNotAllowed(Guid lineId, int unitIndex) => Error.Problem(
         "WarehouseDocuments.CompleteDraftSerialNumberNotAllowed",
-        $"A quantity-tracked material does not accept a serial number (unit {unitIndex} of line '{lineId}').",
+        $"لا تقبل المادة المتتبعة بالكمية رقمًا تسلسليًا (الوحدة {unitIndex} من البند '{lineId}').",
         new { line_id = lineId, unit_index = unitIndex });
 
     public static Error CompleteDraftAssetNumberDuplicate(Guid lineId, int unitIndex, string assetNumber) =>
         Error.Problem(
             "WarehouseDocuments.CompleteDraftAssetNumberDuplicate",
-            "The same asset number cannot be used twice on one document.",
+            "لا يمكن استخدام رقم الأصل نفسه مرتين في مستند واحد.",
             new { document_line_id = lineId, unit_index = unitIndex, asset_number = assetNumber });
 
     public static Error CompleteDraftAssetNumberTaken(Guid lineId, int unitIndex, string assetNumber) =>
         Error.Conflict(
             "WarehouseDocuments.CompleteDraftAssetNumberTaken",
-            "An asset with this number already exists; asset numbers must be unique.",
+            "يوجد أصل بهذا الرقم مسبقًا؛ يجب أن تكون أرقام الأصول فريدة.",
             new { document_line_id = lineId, unit_index = unitIndex, asset_number = assetNumber });
 
     public static Error PaperReferenceRequired(Guid documentId) => Error.Problem(
         "WarehouseDocuments.PaperReferenceRequired",
-        $"The document with the Id = '{documentId}' requires a paper document number and year before it can be submitted.",
+        $"يتطلب المستند بالمعرّف '{documentId}' رقم مستند ورقي وسنة قبل تقديمه.",
         new { document_id = documentId });
 
     public static Error SignedCopyRequired(Guid documentId) => Error.Problem(
         "WarehouseDocuments.SignedCopyRequired",
-        $"The document with the Id = '{documentId}' requires a SignedOriginal attachment before it can be posted.",
+        $"يتطلب المستند بالمعرّف '{documentId}' مرفق نسخة موقعة أصلية قبل ترحيله.",
         new { document_id = documentId });
 
     public static Error PostingStrategyNotAvailable(Guid documentId, DocumentType documentType) => Error.Problem(
         "WarehouseDocuments.PostingStrategyNotAvailable",
-        $"No posting strategy is registered yet for document type '{documentType}'.",
+        $"لا توجد استراتيجية ترحيل مسجلة بعد لنوع المستند '{documentType}'.",
         new { document_id = documentId, document_type = documentType.ToString() });
 
     public static Error AlreadyReversed(Guid documentId) => Error.Conflict(
         "WarehouseDocuments.AlreadyReversed",
-        $"The document with the Id = '{documentId}' has already been targeted by a reversal.",
+        $"المستند بالمعرّف '{documentId}' استُهدف مسبقاً بعكس.",
         new { document_id = documentId });
 
     public static Error NotEligibleForReversal(Guid documentId, DocumentStatus currentStatus) => Error.Problem(
         "WarehouseDocuments.NotEligibleForReversal",
-        $"The document with the Id = '{documentId}' is '{currentStatus}' and cannot be reversed; only a Posted, non-reversal document can be.",
+        $"المستند بالمعرّف '{documentId}' في الحالة '{currentStatus}' ولا يمكن عكسه؛ لا يجوز عكس إلا المستند المُرحَّل وغير العكسي.",
         new { document_id = documentId, current_status = currentStatus.ToString() });
 
     public static Error ReversalLineMismatch(Guid documentId) => Error.Problem(
         "WarehouseDocuments.ReversalLineMismatch",
-        $"The reversal document with the Id = '{documentId}' does not exactly match its source lines.",
+        $"مستند التراجع بالمعرّف '{documentId}' لا يطابق بنوده المصدرية مطابقة تامة.",
         new { document_id = documentId });
 
     public static Error ReversalLinesImmutable(Guid documentId) => Error.Problem(
         "WarehouseDocuments.ReversalLinesImmutable",
-        $"The copied lines of reversal document '{documentId}' cannot be added, edited, or removed.",
+        $"لا يمكن إضافة بنود مستند العكس المنسوخة '{documentId}' أو تعديلها أو إزالتها.",
         new { document_id = documentId });
 
     /// <summary>
@@ -155,7 +155,7 @@ public static class WarehouseDocumentErrors
 
     public static readonly Error Forbidden = Error.Forbidden(
         "WarehouseDocuments.Forbidden",
-        "You are not authorized to manage warehouse documents.");
+        "لا تملك صلاحية إدارة مستندات المستودع.");
 
     /// <summary>
     /// Reversal of a posted Transfer document is refused because an asset the transfer moved is no

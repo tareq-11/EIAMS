@@ -16,6 +16,6 @@ internal sealed class UpdateWarehouseMaterialSettingCommandValidator
             .PrecisionScale(18, 3, ignoreTrailingZeros: false);
         RuleFor(c => c.MaxQuantity)
             .GreaterThanOrEqualTo(c => c.MinQuantity)
-            .WithMessage("MaxQuantity must be greater than or equal to MinQuantity.");
+            .WithMessage("يجب أن تكون الكمية القصوى أكبر من الكمية الدنيا أو مساوية لها.");
     }
 }

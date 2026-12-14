@@ -7,33 +7,33 @@ public static class IssueToErrors
 {
     public static Error Required(Guid documentId) => Error.Problem(
         "IssueTos.Required",
-        "Issue recipient information is required before the document can be submitted or posted.",
+        "معلومات مستلم الصرف مطلوبة قبل إرسال المستند أو ترحيله.",
         new { document_id = documentId });
 
     public static Error WrongDocumentType(Guid documentId) => Error.Problem(
         "IssueTos.WrongDocumentType",
-        "Issue recipient information can only be attached to an Issue document.",
+        "لا يمكن إرفاق معلومات مستلم الصرف إلا بمستند صرف.",
         new { document_id = documentId });
 
     public static Error RecipientNotFound(PartyType recipientType, Guid recipientId) => Error.Problem(
         "IssueTos.RecipientNotFound",
-        "The selected issue recipient does not exist.",
+        "متلقي الصرف المحدد غير موجود.",
         new { recipient_type = recipientType.ToString(), recipient_id = recipientId });
 
     public static Error RecipientInactive(PartyType recipientType, Guid recipientId) => Error.Problem(
         "IssueTos.RecipientInactive",
-        "The selected issue recipient is inactive.",
+        "متلقي الصرف المحدد غير مفعّل.",
         new { recipient_type = recipientType.ToString(), recipient_id = recipientId });
 
     public static readonly Error RecipientTypeInvalid = Error.Problem(
         "IssueTos.RecipientTypeInvalid",
-        "RecipientType must be a known value.");
+        "يجب أن تكون قيمة نوع المستلم معروفة.");
 
     public static readonly Error RecipientRequired = Error.Problem(
         "IssueTos.RecipientRequired",
-        "RecipientId is required.");
+        "معرّف المستلم مطلوب.");
 
     public static readonly Error IssueReasonInvalid = Error.Problem(
         "IssueTos.IssueReasonInvalid",
-        "Issue reason is required and must not exceed 200 characters.");
+        "سبب الصرف مطلوب ولا يمكن أن يتجاوز 200 حرف.");
 }

@@ -10,7 +10,7 @@ public static class TransferPolicyErrors
         string sourceGovernorateCode,
         string destinationGovernorateCode) => Error.Conflict(
             "TransferPolicies.CrossGovernorateBlocked",
-            "Transfers between different governorates are blocked by policy.",
+            "تمنع السياسة التحويلات بين محافظات مختلفة.",
             new
             {
                 source_warehouse_id = sourceWarehouseId,
@@ -21,7 +21,7 @@ public static class TransferPolicyErrors
 
     public static Error GovernorateRequired(Guid sourceWarehouseId, Guid destinationWarehouseId) => Error.Problem(
         "TransferPolicies.GovernorateRequired",
-        "Both warehouse sites must have a governorate code before the transfer policy can be evaluated.",
+        "يجب أن يكون لدى موقعي المستودعين رمز محافظة قبل تقييم سياسة التحويل.",
         new
         {
             source_warehouse_id = sourceWarehouseId,

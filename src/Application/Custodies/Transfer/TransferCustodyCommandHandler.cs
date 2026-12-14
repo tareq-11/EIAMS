@@ -67,7 +67,7 @@ internal sealed class TransferCustodyCommandHandler(
                     Result.Failure(DurableCustodyAllocationErrors.NotFound(command.CustodyId)),
                 _ => Result.Failure(Error.Forbidden(
                     "Custodies.Unauthorized",
-                    "You do not have permission to transfer custody."))
+                    "لا تملك صلاحية تحويل العهدة."))
             };
         }
 
@@ -105,7 +105,7 @@ internal sealed class TransferCustodyCommandHandler(
                 {
                     return Result.Failure(Error.Conflict(
                         "Custodies.RowVersionMismatch",
-                        "Custody row version mismatch."));
+                        "تغيرت البيانات من قبل مستخدم آخر. حدّث الصفحة ثم أعد المحاولة."));
                 }
 
                 if (custody.Status != CustodyStatus.Active)
@@ -143,7 +143,7 @@ internal sealed class TransferCustodyCommandHandler(
                     CustodyStatus.Closed,
                     userContext.UserId,
                     nowUtc,
-                    command.Note ?? $"Transferred to {command.NewHolderType} {command.NewHolderId}");
+                    command.Note ?? $"نُقلت إلى {command.NewHolderType} {command.NewHolderId}");
 
                 if (historyResult.IsFailure)
                 {
@@ -166,7 +166,7 @@ internal sealed class TransferCustodyCommandHandler(
                 {
                     return Result.Failure(Error.Conflict(
                         "Custodies.RowVersionMismatch",
-                        "Tracked unit row version mismatch."));
+                        "تغيرت البيانات من قبل مستخدم آخر. حدّث الصفحة ثم أعد المحاولة."));
                 }
 
                 PartyType oldUnitHolderType = unit.HolderType;
@@ -212,7 +212,7 @@ internal sealed class TransferCustodyCommandHandler(
                 {
                     return Result.Failure(Error.Conflict(
                         "Custodies.RowVersionMismatch",
-                        "Durable allocation row version mismatch."));
+                        "تغيرت البيانات من قبل مستخدم آخر. حدّث الصفحة ثم أعد المحاولة."));
                 }
 
                 PartyType oldAllocHolderType = allocation.HolderType;
@@ -246,7 +246,7 @@ internal sealed class TransferCustodyCommandHandler(
                 break;
 
             default:
-                return Result.Failure(Error.Problem("Custodies.InvalidSubjectType", "Invalid custody subject type."));
+                return Result.Failure(Error.Problem("Custodies.InvalidSubjectType", "نوع موضوع العهدة غير صالح."));
         }
 
         try
@@ -257,7 +257,7 @@ internal sealed class TransferCustodyCommandHandler(
         {
             return Result.Failure(Error.Conflict(
                 "Custodies.ConcurrencyConflict",
-                "A concurrency conflict occurred while transferring custody."));
+                "حدث تعارض تزامن أثناء تحويل العهدة."));
         }
 
         return Result.Success();

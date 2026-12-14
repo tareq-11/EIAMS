@@ -7,91 +7,91 @@ public static class DocumentLineErrors
 {
     public static Error NotFound(Guid lineId) => Error.NotFound(
         "DocumentLines.NotFound",
-        $"The document line with the Id = '{lineId}' was not found",
+        $"لم يتم العثور على بند المستند بالمعرّف '{lineId}'.",
         new { line_id = lineId });
 
     public static readonly Error QuantityMustBePositive = Error.Problem(
         "DocumentLines.QuantityMustBePositive",
-        "Quantity must be greater than zero.");
+        "يجب أن تكون الكمية أكبر من صفر.");
 
     public static readonly Error BaseQuantityMustBePositive = Error.Problem(
         "DocumentLines.BaseQuantityMustBePositive",
-        "BaseQuantity must be greater than zero.");
+        "يجب أن تكون BaseQuantity أكبر من صفر.");
 
     public static readonly Error UnitPriceMustBeNonNegative = Error.Problem(
         "DocumentLines.UnitPriceMustBeNonNegative",
-        "UnitPrice, when provided, must be non-negative.");
+        "يجب ألا يكون UnitPrice، عند توفيره، سالبًا.");
 
     public static Error MaterialNotActive(Guid materialId) => Error.Problem(
         "DocumentLines.MaterialNotActive",
-        $"The material with the Id = '{materialId}' must be active to be used on a document line.",
+        $"يجب أن تكون المادة بالمعرّف '{materialId}' مفعّلة لاستخدامها في بند مستند.",
         new { material_id = materialId });
 
     public static Error MaterialFamilyNotActive(Guid familyId) => Error.Problem(
         "DocumentLines.MaterialFamilyNotActive",
-        $"The material family with the Id = '{familyId}' must be active to be used on a document line.",
+        $"يجب أن تكون عائلة المادة بالمعرّف '{familyId}' مفعّلة لاستخدامها في بند مستند.",
         new { family_id = familyId });
 
     public static Error MaterialCategoryNotActive(Guid categoryId) => Error.Problem(
         "DocumentLines.MaterialCategoryNotActive",
-        $"The material category with the Id = '{categoryId}' must be active to be used on a document line.",
+        $"يجب أن تكون فئة المادة بالمعرّف '{categoryId}' مفعّلة لاستخدامها في بند مستند.",
         new { category_id = categoryId });
 
     public static Error MaterialDomainNotActive(Guid materialDomainId) => Error.Problem(
         "DocumentLines.MaterialDomainNotActive",
-        $"The material domain with the Id = '{materialDomainId}' must be active to be used on a document line.",
+        $"يجب أن يكون مجال المادة بالمعرّف '{materialDomainId}' مفعّلاً لاستخدامه في بند مستند.",
         new { material_domain_id = materialDomainId });
 
     public static Error UnitNotFound(Guid unitId) => Error.NotFound(
         "DocumentLines.UnitNotFound",
-        $"The unit of measure with the Id = '{unitId}' was not found.",
+        $"لم يتم العثور على وحدة القياس بالمعرّف '{unitId}'.",
         new { unit_id = unitId });
 
     public static Error UnitConversionNotFound(Guid materialId, Guid unitId) => Error.NotFound(
         "DocumentLines.UnitConversionNotFound",
-        $"No active unit conversion exists from unit '{unitId}' to the material's base unit for material '{materialId}'.",
+        $"لا يوجد تحويل وحدة نشط من الوحدة '{unitId}' إلى الوحدة الأساسية للمادة للمادة '{materialId}'.",
         new { material_id = materialId, unit_id = unitId });
 
     public static readonly Error BaseQuantityOverflow = Error.Problem(
         "DocumentLines.BaseQuantityOverflow",
-        "The computed base quantity does not fit within decimal(18,3).");
+        "الكمية الأساسية المحسوبة لا تتناسب مع decimal(18,3).");
 
     public static readonly Error QuantityPrecisionInvalid = Error.Problem(
         "DocumentLines.QuantityPrecisionInvalid",
-        "Quantity must fit within decimal(18,3).");
+        "يجب أن تتناسب الكمية مع decimal(18,3).");
 
     public static readonly Error UnitPricePrecisionInvalid = Error.Problem(
         "DocumentLines.UnitPricePrecisionInvalid",
-        "UnitPrice must fit within decimal(18,2).");
+        "يجب أن يكون UnitPrice ضمن decimal(18,2).");
 
     public static Error OpeningTypeRequired(Guid documentId) => Error.Problem(
         "DocumentLines.OpeningTypeRequired",
-        "OpeningType is required for every Opening document line.",
+        "OpeningType مطلوب لكل بند مستند افتتاحي.",
         new { document_id = documentId });
 
     public static Error OpeningTypeNotAllowed(Guid documentId) => Error.Problem(
         "DocumentLines.OpeningTypeNotAllowed",
-        "OpeningType can only be supplied for an Opening document line.",
+        "يمكن تقديم OpeningType لبند مستند افتتاحي فقط.",
         new { document_id = documentId });
 
     public static Error OpeningTypeInvalid(Guid documentId, OpeningType openingType) => Error.Problem(
         "DocumentLines.OpeningTypeInvalid",
-        "OpeningType must be a known value.",
+        "يجب أن تكون قيمة OpeningType قيمة معروفة.",
         new { document_id = documentId, opening_type = (int)openingType });
 
     public static Error AssetQuantityMustBeWhole(Guid lineId, decimal baseQuantity) => Error.Problem(
         "DocumentLines.AssetQuantityMustBeWhole",
-        "An asset-tracked line must contain a whole number of base units.",
+        "يجب أن يحتوي بند الأصل المتتبع على عدد صحيح من الوحدات الأساسية.",
         new { line_id = lineId, base_quantity = baseQuantity });
 
     public static Error AssetQuantityLimitExceeded(Guid lineId, decimal baseQuantity, int maximum) => Error.Problem(
         "DocumentLines.AssetQuantityLimitExceeded",
-        $"An asset-tracked line cannot create more than {maximum} assets.",
+        $"لا يمكن لبند الأصل المتتبع أن ينشئ أكثر من {maximum} أصل.",
         new { line_id = lineId, base_quantity = baseQuantity, maximum });
 
     public static Error AssetDocumentLimitExceeded(Guid documentId, decimal totalAssets, int maximum) => Error.Problem(
         "DocumentLines.AssetDocumentLimitExceeded",
-        $"A document cannot create more than {maximum} assets.",
+        $"لا يمكن للمستند أن ينشئ أكثر من {maximum} أصل.",
         new { document_id = documentId, total_assets = totalAssets, maximum });
 
     /// <summary>
@@ -100,18 +100,18 @@ public static class DocumentLineErrors
     /// </summary>
     public static Error AssetInputCountMismatch(Guid lineId, int expectedUnits, int actualUnits) => Error.Problem(
         "DocumentLines.AssetInputCountMismatch",
-        "The captured asset identities no longer match the line's unit count.",
+        "لم تعد هويات الأصول الملتقطة تطابق عدد وحدات البند.",
         new { line_id = lineId, expected_units = expectedUnits, actual_units = actualUnits });
 
     /// <summary>The captured identities do not occupy the line's unit slots exactly once each.</summary>
     public static Error AssetInputIndexMismatch(Guid lineId, int unitCount) => Error.Problem(
         "DocumentLines.AssetInputIndexMismatch",
-        "The captured asset identities must cover every unit slot exactly once.",
+        "يجب أن تغطي هويات الأصول الملتقطة كل خانة وحدة مرة واحدة بالضبط.",
         new { line_id = lineId, unit_count = unitCount });
 
     public static Error LinesLimitExceeded(Guid documentId, int lineCount, int maximum) => Error.Problem(
         "DocumentLines.LinesLimitExceeded",
-        $"A document cannot contain more than {maximum} lines.",
+        $"لا يمكن أن يحتوي المستند على أكثر من {maximum} بند.",
         new { document_id = documentId, line_count = lineCount, maximum });
 
     public static Error BaseQuantityMismatch(
@@ -120,7 +120,7 @@ public static class DocumentLineErrors
         decimal storedBaseQuantity,
         decimal expectedBaseQuantity) => Error.Problem(
             "DocumentLines.BaseQuantityMismatch",
-            "The stored base quantity no longer matches the active unit conversion.",
+            "الكمية الأساسية المخزنة لم تعد تطابق تحويل الوحدة المفعّل.",
             new
             {
                 document_id = documentId,
@@ -135,7 +135,7 @@ public static class DocumentLineErrors
         DocumentLineType currentLineType,
         DocumentLineType expectedLineType) => Error.Problem(
             "DocumentLines.LineTypeMismatch",
-            "The document line type no longer matches the material kind.",
+            "لم يعد نوع بند المستند يطابق نوع المادة.",
             new
             {
                 document_id = documentId,
@@ -151,7 +151,7 @@ public static class DocumentLineErrors
         int capturedMaterialVersion,
         int currentMaterialVersion) => Error.Conflict(
             "DocumentLines.MaterialProvenanceStale",
-            $"The line was captured against material catalog version {capturedMaterialVersion}, but the material is now at version {currentMaterialVersion}. Update the line to re-capture its provenance.",
+            $"تم التقاط البند مقابل إصدار كتالوج المادة {capturedMaterialVersion}، لكن المادة أصبحت الآن في الإصدار {currentMaterialVersion}. حدّث البند لإعادة التقاط مصدره.",
             new
             {
                 document_id = documentId,
@@ -168,7 +168,7 @@ public static class DocumentLineErrors
         Guid capturedBaseUnitId,
         Guid currentBaseUnitId) => Error.Conflict(
             "DocumentLines.BaseUnitProvenanceStale",
-            "The line was captured against a different material base unit. Update the line to re-capture its provenance.",
+            "تم التقاط البند مقابل وحدة أساسية مختلفة للمادة. حدّث البند لإعادة التقاط مصدره.",
             new
             {
                 document_id = documentId,
@@ -185,7 +185,7 @@ public static class DocumentLineErrors
         string capturedClassification,
         string currentClassification) => Error.Conflict(
             "DocumentLines.ClassificationProvenanceStale",
-            "The line was captured against a different material classification. Update the line to re-capture its provenance.",
+            "تم التقاط البند مقابل تصنيف مختلف للمادة. حدّث البند لإعادة التقاط مصدره.",
             new
             {
                 document_id = documentId,
@@ -202,7 +202,7 @@ public static class DocumentLineErrors
         Guid? capturedConversionId,
         Guid? currentConversionId) => Error.Conflict(
             "DocumentLines.ConversionProvenanceStale",
-            "The unit conversion captured with the line is no longer the active conversion for its unit. Update the line to re-capture its provenance.",
+            "تحويل الوحدة الملتقط مع البند لم يعد هو التحويل المفعّل لوحدته. حدّث البند لإعادة التقاط مصدره.",
             new
             {
                 document_id = documentId,
@@ -219,7 +219,7 @@ public static class DocumentLineErrors
         decimal capturedFactor,
         decimal currentFactor) => Error.Conflict(
             "DocumentLines.ConversionProvenanceChanged",
-            "The unit conversion factor used by the line has changed since the line was captured. Update the line to re-capture its provenance.",
+            "تغيّر عامل تحويل الوحدة الذي يستخدمه البند منذ التقاط البند. حدّث البند لإعادة التقاط مصدره.",
             new
             {
                 document_id = documentId,
@@ -238,18 +238,18 @@ public static class DocumentLineErrors
     /// </summary>
     public static Error ProvenanceNotCaptured(Guid documentId, Guid lineId) => Error.Conflict(
         "DocumentLines.ProvenanceNotCaptured",
-        "The document line was created before material provenance was captured, so the catalog revision it was written against is unknown and it cannot be submitted or posted. Update the line to re-capture its provenance against the current catalog, or cancel the document.",
+        "أُنشئ بند المستند قبل التقاط مصدر المادة، لذلك مراجعة الكتالوج التي كُتب مقابلها غير معروفة ولا يمكن تقديمه أو ترحيله. حدّث البند لإعادة التقاط مصدره مقابل الكتالوج الحالي، أو ألغِ المستند.",
         new { document_id = documentId, line_id = lineId });
 
     /// <summary>
     /// The stored snapshot is incomplete: a catalog revision was recorded but part of the snapshot is
     /// missing. This is a corrupt row rather than a legacy fact, so it is reported distinctly instead
-    /// of being treated as "never captured".
+    /// of being treated as "لم يتم الالتقاط مطلقًا".
     /// </summary>
     public static Error ProvenanceIncomplete(Guid documentId, Guid lineId, int? storedMaterialVersion) =>
         Error.Conflict(
             "DocumentLines.ProvenanceIncomplete",
-            "The document line stores a partial material provenance snapshot, which cannot be interpreted. Update the line to re-capture its provenance against the current catalog.",
+            "يخزّن بند المستند لقطة جزئية لمصدر المادة، ولا يمكن تفسيرها. حدّث البند لإعادة التقاط مصدره مقابل الكتالوج الحالي.",
             new
             {
                 document_id = documentId,
@@ -260,6 +260,6 @@ public static class DocumentLineErrors
     /// <summary>An incomplete provenance capture was rejected before it could be stored.</summary>
     public static Error ProvenanceCaptureInvalid(string field, string reason) => Error.Problem(
         "DocumentLines.ProvenanceCaptureInvalid",
-        $"The captured material provenance is incomplete: {field} {reason}.",
+        $"مصدر المادة الملتقط غير كامل: {field} {reason}.",
         new { field });
 }
