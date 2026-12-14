@@ -1,4 +1,5 @@
 using Application.UnitTests.Abstractions;
+using Domain.AssetMovementHistories;
 using Domain.Assets;
 using Domain.Common;
 using Domain.Custodies;
@@ -62,8 +63,12 @@ public sealed class OpeningReversalGuardSideEffectStrategyTests : BaseHandlerTes
 
         result.IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
-        (await context.Assets.AnyAsync(item => item.Id == asset.Id)).ShouldBeFalse();
+        (await context.Assets.SingleAsync(item => item.Id == asset.Id)).IsCancelled.ShouldBeTrue();
         (await context.Assets.AnyAsync(item => item.Id == unrelated.Id)).ShouldBeTrue();
+        AssetMovementHistory reversalMovement = await context.AssetMovementHistories
+            .SingleAsync(item => item.AssetId == asset.Id);
+        reversalMovement.DocumentId.ShouldBe(source.Id);
+        reversalMovement.MovementType.ShouldBe(AssetMovementType.RegistrationReversed);
     }
 
     [Fact]

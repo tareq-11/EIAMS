@@ -3,8 +3,9 @@ using SharedKernel;
 namespace Domain.Assets;
 
 /// <summary>
-/// One individually numbered asset created by Receiving or Opening posting. Current state is
-/// deliberately not stored here; M6 derives it from custody and movement history (D-AST-02).
+/// One individually numbered asset created by Receiving or Opening posting. Operational state is
+/// derived from custody and movement history (D-AST-02); registration cancellation is persisted
+/// separately so its status remains reliable even when history timestamps tie.
 /// </summary>
 public sealed class Asset : Entity
 {
@@ -18,6 +19,18 @@ public sealed class Asset : Entity
     public DateOnly AcquisitionDate { get; private set; }
     public DateOnly? WarrantyExpiry { get; private set; }
     public int RowVersion { get; private set; }
+    public bool IsCancelled { get; private set; }
+
+    public void CancelRegistration()
+    {
+        if (IsCancelled)
+        {
+            return;
+        }
+
+        IsCancelled = true;
+        RowVersion++;
+    }
 
     public static Result<Asset> CreateReceived(
         Guid id,

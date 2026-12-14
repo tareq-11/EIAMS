@@ -42,6 +42,7 @@ internal sealed class GetAssetsQueryHandler(
             where query.WarehouseId == null || asset.WarehouseId == query.WarehouseId
             where query.MaterialId == null || asset.MaterialId == query.MaterialId
             where query.Status == null || current.CurrentStatus == query.Status
+            where query.Status != null || current.CurrentStatus != AssetCurrentStatus.Cancelled
 #pragma warning disable CA1304, CA1311 // Translated by EF Core into SQL UPPER.
             where search == null || EF.Functions.Like(asset.AssetNumber.ToUpper(), search, SqlLikePattern.EscapeCharacter) ||
                   asset.SerialNumber != null && EF.Functions.Like(asset.SerialNumber.ToUpper(), search, SqlLikePattern.EscapeCharacter) ||

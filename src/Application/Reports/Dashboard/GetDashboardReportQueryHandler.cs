@@ -61,13 +61,13 @@ internal sealed class GetDashboardReportQueryHandler(
                     .Sum(balance => (decimal?)balance.Quantity) ?? 0m,
                 canViewAssets
                     ? context.Assets.AsNoTracking().Count(asset =>
-                        asset.WarehouseId != null && warehouses.Contains(asset.WarehouseId.Value))
+                        !asset.IsCancelled && asset.WarehouseId != null && warehouses.Contains(asset.WarehouseId.Value))
                     : null,
                 canViewCustodies
                     ? context.Custodies.AsNoTracking()
                         .Where(custody => custody.Status == CustodyStatus.Active)
                         .Join(context.Assets.AsNoTracking(), custody => custody.AssetId, asset => asset.Id, (_, asset) => asset)
-                        .Count(asset => asset.WarehouseId != null && warehouses.Contains(asset.WarehouseId.Value))
+                        .Count(asset => !asset.IsCancelled && asset.WarehouseId != null && warehouses.Contains(asset.WarehouseId.Value))
                     : null,
                 canViewDocuments
                     ? context.WarehouseDocuments.AsNoTracking().Count(document =>

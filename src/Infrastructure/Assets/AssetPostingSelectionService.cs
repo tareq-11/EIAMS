@@ -359,7 +359,7 @@ internal sealed class AssetPostingSelectionService(
         }
 
         return await query
-            .Where(asset => assetIds.Contains(asset.Id))
+            .Where(asset => assetIds.Contains(asset.Id) && !asset.IsCancelled)
             .OrderBy(asset => asset.Id)
             .ToListAsync(cancellationToken);
     }

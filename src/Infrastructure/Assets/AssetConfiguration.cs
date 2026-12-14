@@ -24,6 +24,7 @@ internal sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
         builder.Property(asset => asset.SerialNumber).HasMaxLength(200);
 
         builder.Property(asset => asset.RowVersion).IsConcurrencyToken();
+        builder.Property(asset => asset.IsCancelled).IsRequired();
 
         builder.ToTable(tableBuilder =>
         {

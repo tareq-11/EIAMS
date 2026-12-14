@@ -14,5 +14,7 @@ public enum AssetMovementType
     /// initialization time (PRD §6.9, D-OPEN-02). Recorded with the opening document as
     /// <c>document_id</c>; the asset enters the warehouse's stock immediately at <c>InStock</c>.
     /// </summary>
-    OpeningRegistered
+    OpeningRegistered,
+    /// <summary>Registration reversed by a posted Receiving or Opening reversal.</summary>
+    RegistrationReversed
 }

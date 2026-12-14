@@ -50,6 +50,7 @@ internal sealed class GetAssetsReportQueryHandler(
             where hasEnterpriseAccess || warehouseIds.Contains(warehouse.Id)
             where query.WarehouseId == null || asset.WarehouseId == query.WarehouseId
             where query.Status == null || current.CurrentStatus == query.Status
+            where current.CurrentStatus != Domain.Common.AssetCurrentStatus.Cancelled
             group asset by new { warehouse.Id, warehouse.Code, warehouse.Name, current.CurrentStatus } into grouped
             orderby grouped.Key.Code, grouped.Key.CurrentStatus, grouped.Key.Id
             select new AssetsReportRow(

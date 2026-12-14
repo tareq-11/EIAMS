@@ -1,6 +1,7 @@
 using Application.Abstractions.Assets;
 using Application.Abstractions.Data;
 using Application.Abstractions.Posting;
+using Domain.AssetMovementHistories;
 using Domain.Assets;
 using Domain.Common;
 using Domain.DocumentLines;
@@ -140,7 +141,7 @@ internal sealed class ReceivingReversalGuardSideEffectStrategy(
 
         // Last-line guard (BE-INF-BUG-004): ValidateAsync already refused dependents, but a
         // dependent row appearing between validation and apply must still surface as the same
-        // domain refusal here, before any asset is marked for deletion.
+        // domain refusal here, before any asset is cancelled.
         int dependentReferenceCount = await CountAssetDependentReferencesAsync(
             assets, cancellationToken);
         if (dependentReferenceCount > 0)
@@ -148,7 +149,22 @@ internal sealed class ReceivingReversalGuardSideEffectStrategy(
             return Blocked(source, movementCount: 0, dependentReferenceCount);
         }
 
-        dbContext.Assets.RemoveRange(assets);
+        foreach (Asset asset in assets)
+        {
+            asset.CancelRegistration();
+            Result<AssetMovementHistory> movementResult = AssetMovementHistory.Create(
+                Guid.NewGuid(),
+                asset.Id,
+                source.Id,
+                AssetMovementType.RegistrationReversed,
+                postedAtUtc);
+            if (movementResult.IsFailure)
+            {
+                return Result.Failure(movementResult.Error);
+            }
+
+            dbContext.AssetMovementHistories.Add(movementResult.Value);
+        }
 
         return Result.Success();
     }

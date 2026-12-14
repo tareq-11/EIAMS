@@ -1,4 +1,5 @@
 using Application.UnitTests.Abstractions;
+using Domain.AssetMovementHistories;
 using Domain.Assets;
 using Domain.Common;
 using Domain.Custodies;
@@ -184,7 +185,7 @@ public sealed class ReceivingReversalGuardSideEffectStrategyTests : BaseHandlerT
     }
 
     [Fact]
-    public async Task ApplyAsync_Should_RemoveSourceAssets_WhenReversalIsSafe()
+    public async Task ApplyAsync_Should_CancelAndRetainSourceAssetsWithReversalMovement_WhenSafe()
     {
         await using TestDbContext context = CreateDbContext();
         var warehouseId = Guid.NewGuid();
@@ -202,16 +203,22 @@ public sealed class ReceivingReversalGuardSideEffectStrategyTests : BaseHandlerT
         context.Assets.Add(asset);
         await context.SaveChangesAsync();
 
+        WarehouseDocument reversal = CreateReversal(context, source);
         Result result = await CreateStrategy(context).ApplyAsync(
             source,
-            CreateReversal(context, source),
+            reversal,
             Guid.NewGuid(),
             ReceiptPostedAtUtc.AddHours(1),
             CancellationToken.None);
 
         result.IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
-        (await context.Assets.AnyAsync(item => item.ReceiptLineId == lineIds[0])).ShouldBeFalse();
+        Asset retained = await context.Assets.SingleAsync(item => item.ReceiptLineId == lineIds[0]);
+        retained.IsCancelled.ShouldBeTrue();
+        AssetMovementHistory cancellation = await context.AssetMovementHistories
+            .SingleAsync(item => item.AssetId == retained.Id);
+        cancellation.DocumentId.ShouldBe(source.Id);
+        cancellation.MovementType.ShouldBe(AssetMovementType.RegistrationReversed);
     }
 
     [Fact]

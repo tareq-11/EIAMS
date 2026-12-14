@@ -79,7 +79,7 @@ namespace Infrastructure.Migrations
 
                     b.ToTable("asset_movement_history", "public", t =>
                         {
-                            t.HasCheckConstraint("ck_asset_movement_history_type_valid", "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed', 'OpeningRegistered')");
+                            t.HasCheckConstraint("ck_asset_movement_history_type_valid", "movement_type IN ('Received', 'Transferred', 'Issued', 'Returned', 'Disposed', 'OpeningRegistered', 'RegistrationReversed')");
                         });
                 });
 
@@ -99,6 +99,10 @@ namespace Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
                         .HasColumnName("asset_number");
+
+                    b.Property<bool>("IsCancelled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_cancelled");
 
                     b.Property<Guid>("MaterialId")
                         .HasColumnType("uuid")

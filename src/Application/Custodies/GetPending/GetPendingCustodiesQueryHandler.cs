@@ -39,6 +39,7 @@ internal sealed class GetPendingCustodiesQueryHandler(
         var page = await (
                 from custody in context.Custodies.AsNoTracking()
                 join asset in context.Assets.AsNoTracking() on custody.AssetId equals asset.Id
+                where !asset.IsCancelled
                 join issue in context.WarehouseDocuments.AsNoTracking() on custody.IssueDocumentId equals issue.Id
                 where issue.WarehouseId == query.WarehouseId
                 where custody.Status == CustodyStatus.Active && custody.CustodyKind == CustodyKind.Operational

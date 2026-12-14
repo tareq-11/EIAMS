@@ -6,5 +6,6 @@ public enum AssetCurrentStatus
     Issued,
     InCustody,
     Disposed,
-    Unknown
+    Unknown,
+    Cancelled
 }

@@ -1,5 +1,6 @@
 using Application.Abstractions.Posting;
 using Application.Abstractions.Idempotency;
+using Domain.AssetMovementHistories;
 using Domain.Assets;
 using Domain.Common;
 using Domain.DocumentAttachments;
@@ -223,7 +224,7 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
     }
 
     [Fact]
-    public async Task ReceivingReversal_Should_NegateBalanceAndRemoveSourceAssetsAtomically()
+    public async Task ReceivingReversal_Should_NegateBalanceAndCancelSourceAssetsAtomically()
     {
         M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: true);
         SubmittedDocument source = await CreateSubmittedDocumentAsync(
@@ -258,7 +259,275 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
                 item.MaterialId == seed.AssetMaterialId)
             .SumAsync(item => item.QuantityDelta);
         movementTotal.ShouldBe(0m);
-        (await dbContext.Assets.AnyAsync(item => item.ReceiptLineId == source.LineIds[0])).ShouldBeFalse();
+        List<Asset> retainedAssets = await dbContext.Assets
+            .Where(item => item.ReceiptLineId == source.LineIds[0])
+            .ToListAsync();
+        retainedAssets.Count.ShouldBe(2);
+        retainedAssets.ShouldAllBe(item => item.IsCancelled);
+        List<AssetMovementHistory> reversalHistory = await dbContext.AssetMovementHistories
+            .Where(item =>
+                item.DocumentId == source.Id &&
+                item.MovementType == AssetMovementType.RegistrationReversed)
+            .ToListAsync();
+        reversalHistory.Count.ShouldBe(2);
+        (await dbContext.WarehouseDocuments
+            .Where(item => item.Id == reversal.Id)
+            .Select(item => item.ReversalOfDocumentId)
+            .SingleAsync()).ShouldBe(source.Id);
+        (await dbContext.AssetCurrentStatuses
+            .Where(item => retainedAssets.Select(asset => asset.Id).Contains(item.AssetId))
+            .AllAsync(item => item.CurrentStatus == AssetCurrentStatus.Cancelled)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task OpeningReversal_Should_NegateBalanceAndCancelSourceAssetsAtomically()
+    {
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: false, includeOpeningCapability: true);
+        SubmittedDocument source = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Opening,
+            [new LineSpec(seed.AssetMaterialId, 1m, OpeningType.Initial)]);
+        (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+
+        SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, source.Id);
+        (await PostAsync(reversal.Id, reversal.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Asset retained = await dbContext.Assets.SingleAsync(item => item.ReceiptLineId == source.LineIds[0]);
+        retained.IsCancelled.ShouldBeTrue();
+        AssetMovementHistory cancellation = await dbContext.AssetMovementHistories
+            .SingleAsync(item =>
+                item.AssetId == retained.Id &&
+                item.DocumentId == source.Id &&
+                item.MovementType == AssetMovementType.RegistrationReversed);
+        cancellation.DocumentId.ShouldBe(source.Id);
+        (await dbContext.WarehouseDocuments
+            .Where(item => item.Id == reversal.Id)
+            .Select(item => item.ReversalOfDocumentId)
+            .SingleAsync()).ShouldBe(source.Id);
+        (await dbContext.AssetCurrentStatuses
+            .Where(item => item.AssetId == retained.Id)
+            .Select(item => item.CurrentStatus)
+            .SingleAsync()).ShouldBe(AssetCurrentStatus.Cancelled);
+        (await dbContext.InventoryBalances
+            .Where(item => item.WarehouseId == seed.WarehouseId && item.MaterialId == seed.AssetMaterialId)
+            .Select(item => item.Quantity)
+            .SingleAsync()).ShouldBe(0m);
+        (await dbContext.WarehouseInitializationStates
+            .Where(item => item.WarehouseId == seed.WarehouseId)
+            .Select(item => item.Status)
+            .SingleAsync()).ShouldBe(InitializationStatus.Reversed);
+    }
+
+    [Fact]
+    public async Task OpeningReversal_Should_RollBackWhenDownstreamMovementExists()
+    {
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: false, includeOpeningCapability: true);
+        SubmittedDocument source = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Opening,
+            [new LineSpec(seed.AssetMaterialId, 1m, OpeningType.Initial)]);
+        (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        await AddDownstreamOutboundMovementAsync(seed, seed.AssetMaterialId, DocumentLineType.Asset);
+        SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, source.Id);
+
+        Result<Guid> result = await PostAsync(reversal.Id, reversal.RowVersion, seed.UserId);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe("OpeningDocuments.ReversalBlockedByDownstream");
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Asset asset = await dbContext.Assets.SingleAsync(item => item.ReceiptLineId == source.LineIds[0]);
+        asset.IsCancelled.ShouldBeFalse();
+        (await dbContext.AssetMovementHistories.AnyAsync(item =>
+            item.DocumentId == source.Id && item.MovementType == AssetMovementType.RegistrationReversed))
+            .ShouldBeFalse();
+        (await dbContext.StockMovements.CountAsync(item => item.DocumentId == source.Id)).ShouldBe(1);
+        (await dbContext.WarehouseDocuments
+            .Where(item => item.Id == source.Id)
+            .Select(item => item.DocumentStatus)
+            .SingleAsync()).ShouldBe(DocumentStatus.Posted);
+        (await dbContext.WarehouseDocuments
+            .Where(item => item.Id == reversal.Id)
+            .Select(item => item.DocumentStatus)
+            .SingleAsync()).ShouldBe(DocumentStatus.Submitted);
+    }
+
+    [Fact]
+    public async Task CancelledRegistration_ShouldNotQualifyForActiveAssetStatusOrDefaultList()
+    {
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: true);
+        SubmittedDocument source = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Receiving,
+            [new LineSpec(seed.AssetMaterialId, 1m)]);
+        (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, source.Id);
+        (await PostAsync(reversal.Id, reversal.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Guid assetId = await dbContext.Assets
+            .Where(item => item.ReceiptLineId == source.LineIds[0])
+            .Select(item => item.Id)
+            .SingleAsync();
+
+        (await dbContext.AssetCurrentStatuses
+            .Where(item => item.AssetId == assetId && item.CurrentStatus == AssetCurrentStatus.InStock)
+            .AnyAsync()).ShouldBeFalse();
+        (await (from asset in dbContext.Assets.AsNoTracking()
+                join status in dbContext.AssetCurrentStatuses.AsNoTracking() on asset.Id equals status.AssetId
+                where asset.WarehouseId != null && status.CurrentStatus != AssetCurrentStatus.Cancelled
+                select asset.Id)
+            .AnyAsync(id => id == assetId)).ShouldBeFalse();
+        (await dbContext.AssetMovementHistories
+            .AnyAsync(item => item.AssetId == assetId &&
+                item.DocumentId == source.Id &&
+                item.MovementType == AssetMovementType.RegistrationReversed)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task AssetCancellationMigration_ShouldDowngradeAndUpgradeWhenNoCancellationDataExists()
+    {
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: true);
+        SubmittedDocument source = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Receiving,
+            [new LineSpec(seed.AssetMaterialId, 1m)]);
+        (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Guid assetId = await dbContext.Assets
+            .Where(item => item.ReceiptLineId == source.LineIds[0])
+            .Select(item => item.Id)
+            .SingleAsync();
+        (await dbContext.AssetCurrentStatuses
+            .Where(item => item.AssetId == assetId)
+            .Select(item => item.CurrentStatus)
+            .SingleAsync()).ShouldBe(AssetCurrentStatus.InStock);
+
+        await dbContext.Database.MigrateAsync(AssetCancellationPreviousMigrationId);
+
+        (await IsAssetCancellationMigrationAppliedAsync(dbContext)).ShouldBeFalse();
+        (await IsCancellationColumnPresentAsync(dbContext)).ShouldBeFalse();
+        (await dbContext.AssetCurrentStatuses
+            .Where(item => item.AssetId == assetId)
+            .Select(item => item.CurrentStatus)
+            .SingleAsync()).ShouldBe(AssetCurrentStatus.InStock);
+
+        await dbContext.Database.MigrateAsync();
+
+        (await IsAssetCancellationMigrationAppliedAsync(dbContext)).ShouldBeTrue();
+        (await IsCancellationColumnPresentAsync(dbContext)).ShouldBeTrue();
+        (await dbContext.AssetCurrentStatuses
+            .Where(item => item.AssetId == assetId)
+            .Select(item => item.CurrentStatus)
+            .SingleAsync()).ShouldBe(AssetCurrentStatus.InStock);
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task AssetCancellationMigration_ShouldRefuseDowngradeAndPreserveData(
+        bool cancelAsset,
+        bool appendReversalMovement)
+    {
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: true);
+        SubmittedDocument source = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Receiving,
+            [new LineSpec(seed.AssetMaterialId, 1m)]);
+        (await PostAsync(source.Id, source.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Asset asset = await dbContext.Assets.SingleAsync(item => item.ReceiptLineId == source.LineIds[0]);
+        if (cancelAsset)
+        {
+            asset.CancelRegistration();
+        }
+
+        if (appendReversalMovement)
+        {
+            Result<AssetMovementHistory> historyResult = AssetMovementHistory.Create(
+                Guid.NewGuid(),
+                asset.Id,
+                source.Id,
+                AssetMovementType.RegistrationReversed,
+                DateTime.UtcNow);
+            historyResult.IsSuccess.ShouldBeTrue();
+            dbContext.AssetMovementHistories.Add(historyResult.Value);
+        }
+
+        await dbContext.SaveChangesAsync();
+        AssetCurrentStatus expectedStatus = cancelAsset
+            ? AssetCurrentStatus.Cancelled
+            : AssetCurrentStatus.Unknown;
+
+        Exception migrationException = await Should.ThrowAsync<InvalidOperationException>(
+            () => dbContext.Database.MigrateAsync(AssetCancellationPreviousMigrationId));
+        PostgresException exception = migrationException.InnerException.ShouldBeOfType<PostgresException>();
+        exception.SqlState.ShouldBe("55000");
+        exception.MessageText.ShouldContain("Cannot downgrade RetainAssetsOnRegistrationReversal");
+        (exception.Hint ?? string.Empty).ShouldContain("Keep this migration applied");
+
+        (await IsAssetCancellationMigrationAppliedAsync(dbContext)).ShouldBeTrue();
+        (await IsCancellationColumnPresentAsync(dbContext)).ShouldBeTrue();
+        (await dbContext.Assets.AsNoTracking()
+            .Where(item => item.Id == asset.Id)
+            .Select(item => item.IsCancelled)
+            .SingleAsync()).ShouldBe(cancelAsset);
+        (await dbContext.AssetCurrentStatuses.AsNoTracking()
+            .Where(item => item.AssetId == asset.Id)
+            .Select(item => item.CurrentStatus)
+            .SingleAsync()).ShouldBe(expectedStatus);
+        (await dbContext.AssetMovementHistories.AsNoTracking().CountAsync(item =>
+            item.AssetId == asset.Id && item.MovementType == AssetMovementType.RegistrationReversed))
+            .ShouldBe(appendReversalMovement ? 1 : 0);
+
+        await dbContext.Database.MigrateAsync();
+        (await IsAssetCancellationMigrationAppliedAsync(dbContext)).ShouldBeTrue();
+        (await dbContext.AssetCurrentStatuses.AsNoTracking()
+            .Where(item => item.AssetId == asset.Id)
+            .Select(item => item.CurrentStatus)
+            .SingleAsync()).ShouldBe(expectedStatus);
+    }
+
+    [Fact]
+    public async Task ReceivingReversal_Should_AllowCorrectedReentryWithNewInternalNumberAndSameSerial()
+    {
+        M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: true);
+        const string manufacturerSerial = "MFG-REENTRY-001";
+        SubmittedDocument original = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Receiving,
+            [new LineSpec(seed.AssetMaterialId, 1m)],
+            assetNumber: "AST-REENTRY-ORIGINAL",
+            serialNumber: manufacturerSerial);
+        (await PostAsync(original.Id, original.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+        SubmittedDocument reversal = await CreateSubmittedReversalAsync(seed, original.Id);
+        (await PostAsync(reversal.Id, reversal.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+
+        SubmittedDocument corrected = await CreateSubmittedDocumentAsync(
+            seed,
+            DocumentType.Receiving,
+            [new LineSpec(seed.AssetMaterialId, 1m)],
+            assetNumber: "AST-REENTRY-CORRECTED",
+            serialNumber: manufacturerSerial);
+        (await PostAsync(corrected.Id, corrected.RowVersion, seed.UserId)).IsSuccess.ShouldBeTrue();
+
+        await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
+        ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+        Asset oldAsset = await dbContext.Assets.SingleAsync(item => item.ReceiptLineId == original.LineIds[0]);
+        Asset newAsset = await dbContext.Assets.SingleAsync(item => item.ReceiptLineId == corrected.LineIds[0]);
+        oldAsset.IsCancelled.ShouldBeTrue();
+        newAsset.IsCancelled.ShouldBeFalse();
+        oldAsset.Id.ShouldNotBe(newAsset.Id);
+        oldAsset.AssetNumber.ShouldNotBe(newAsset.AssetNumber);
+        oldAsset.SerialNumber.ShouldBe(manufacturerSerial);
+        newAsset.SerialNumber.ShouldBe(manufacturerSerial);
     }
 
     [Fact]
@@ -375,7 +644,14 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         (await dbContext.StockMovements.AnyAsync(item => item.DocumentId == reversal.Id)).ShouldBeFalse();
         (await dbContext.StockMovements.CountAsync(item => item.DocumentId == source.Id)).ShouldBe(1);
-        (await dbContext.Assets.CountAsync(item => item.ReceiptLineId == source.LineIds[0])).ShouldBe(2);
+        List<Asset> retainedAssets = await dbContext.Assets
+            .Where(item => item.ReceiptLineId == source.LineIds[0])
+            .ToListAsync();
+        retainedAssets.Count.ShouldBe(2);
+        retainedAssets.ShouldAllBe(item => !item.IsCancelled);
+        (await dbContext.AssetMovementHistories.AnyAsync(item =>
+            item.DocumentId == source.Id && item.MovementType == AssetMovementType.RegistrationReversed))
+            .ShouldBeFalse();
         DocumentStatus sourceStatus = await dbContext.WarehouseDocuments
             .Where(item => item.Id == source.Id)
             .Select(item => item.DocumentStatus)
@@ -474,6 +750,8 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
         Asset existing = await dbContext.Assets.SingleAsync(item => item.ReceiptLineId == document.LineIds[0]);
+        existing.CancelRegistration();
+        await dbContext.SaveChangesAsync();
         Result<Asset> duplicate = Asset.CreateReceived(
             Guid.NewGuid(),
             existing.MaterialId,
@@ -490,6 +768,39 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         postgresException.SqlState.ShouldBe(PostgresErrorCodes.UniqueViolation);
         postgresException.ConstraintName.ShouldBe("ix_assets_asset_number");
     }
+
+    private static async Task<bool> IsAssetCancellationMigrationAppliedAsync(ApplicationDbContext dbContext) =>
+        (await dbContext.Database.GetAppliedMigrationsAsync())
+        .Contains(AssetCancellationMigrationId, StringComparer.Ordinal);
+
+    private static async Task<bool> IsCancellationColumnPresentAsync(ApplicationDbContext dbContext)
+    {
+        await dbContext.Database.OpenConnectionAsync();
+        try
+        {
+            await using NpgsqlCommand command = ((NpgsqlConnection)dbContext.Database.GetDbConnection())
+                .CreateCommand();
+            command.CommandText =
+                """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM information_schema.columns
+                    WHERE table_schema = 'public'
+                      AND table_name = 'assets'
+                      AND column_name = 'is_cancelled');
+                """;
+            return (bool)(await command.ExecuteScalarAsync())!;
+        }
+        finally
+        {
+            await dbContext.Database.CloseConnectionAsync();
+        }
+    }
+
+    private const string AssetCancellationMigrationId =
+        "20261214190116_RetainAssetsOnRegistrationReversal";
+    private const string AssetCancellationPreviousMigrationId =
+        "20261124104757_MaterialUnitConversionHistory";
 
     private async Task<M4Seed> SeedCatalogAsync(bool includeReceivingCapability, bool includeOpeningCapability = false)
     {
@@ -599,7 +910,9 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
         M4Seed seed,
         DocumentType documentType,
         IReadOnlyList<LineSpec> lineSpecs,
-        bool includeReceivingInfo = true)
+        bool includeReceivingInfo = true,
+        string? assetNumber = null,
+        string? serialNumber = null)
     {
         await using AsyncServiceScope scope = factory.Services.CreateAsyncScope();
         ApplicationDbContext dbContext = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
@@ -648,6 +961,19 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
                 provenance: provenance);
             lineResult.IsSuccess.ShouldBeTrue();
             dbContext.DocumentLines.Add(lineResult.Value);
+            if (lineSpec.MaterialId == seed.AssetMaterialId &&
+                (assetNumber is not null || serialNumber is not null))
+            {
+                Result<DocumentLineAssetInput> inputResult = DocumentLineAssetInput.Create(
+                    Guid.NewGuid(),
+                    document.Id,
+                    lineId,
+                    unitIndex: 0,
+                    assetNumber,
+                    serialNumber);
+                inputResult.IsSuccess.ShouldBeTrue();
+                dbContext.DocumentLineAssetInputs.Add(inputResult.Value);
+            }
         }
 
         if (documentType == DocumentType.Receiving && includeReceivingInfo)
@@ -741,6 +1067,10 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
             source.DocumentType,
             $"REV-{suffix}",
             source.Id);
+        if (source.DocumentType == DocumentType.Opening)
+        {
+            reversal.SetOpeningAsOfDate(source.OpeningAsOfDate!.Value).IsSuccess.ShouldBeTrue();
+        }
         reversal.UpdatePaperReference($"RP-{suffix}", 2026).IsSuccess.ShouldBeTrue();
         dbContext.WarehouseDocuments.Add(reversal);
 

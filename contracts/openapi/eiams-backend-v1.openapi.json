@@ -24162,7 +24162,8 @@
           "Issued",
           "InCustody",
           "Disposed",
-          "Unknown"
+          "Unknown",
+          "Cancelled"
         ],
         "type": "string"
       },

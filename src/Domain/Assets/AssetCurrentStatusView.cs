@@ -2,7 +2,7 @@ using Domain.Common;
 
 namespace Domain.Assets;
 
-/// <summary>Read-only projection of PostgreSQL view <c>v_asset_current_status</c>.</summary>
+/// <summary>Read-only projection of PostgreSQL view <c>v_asset_current_status</c>, including cancelled registrations.</summary>
 public sealed class AssetCurrentStatusView
 {
     public Guid AssetId { get; init; }

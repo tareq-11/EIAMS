@@ -65,6 +65,11 @@ internal sealed class AddDocumentLineAssetSelectionCommandHandler(
             return Result.Failure<Guid>(AssetErrors.NotFound(command.AssetId));
         }
 
+        if (asset.IsCancelled)
+        {
+            return Result.Failure<Guid>(AssetErrors.RegistrationCancelled(asset.Id));
+        }
+
         if (asset.MaterialId != line.MaterialId)
         {
             return Result.Failure<Guid>(

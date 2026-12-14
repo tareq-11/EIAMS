@@ -31,6 +31,11 @@ public static class AssetErrors
         "لدى الأصول التي أنشأها هذا المستند استخدام لاحق مسبقًا ولا يمكن إزالتها.",
         new { document_id = documentId });
 
+    public static Error RegistrationCancelled(Guid assetId) => Error.Conflict(
+        "Assets.RegistrationCancelled",
+        "أُلغي تسجيل هذا الأصل ولا يجوز استخدامه في العمليات؛ لإعادة إدخال الجهاز نفسه، سجّله برقم أصل داخلي جديد.",
+        new { asset_id = assetId });
+
     public static readonly Error WarehouseIdRequired = Error.Problem(
         "Assets.WarehouseIdRequired",
         "مطلوب مستودع وجهة غير فارغ لنقل الأصل.");
