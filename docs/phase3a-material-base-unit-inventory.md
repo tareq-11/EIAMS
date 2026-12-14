@@ -306,6 +306,9 @@ Tests currently mentioning or exercising material classification/tracking are:
   seeds material classification fixtures to exercise the adjustment submission
   validator's three-purpose branches.
 - `tests/Application.UnitTests/M7/PlanInventoryCountCommandHandlerTests.cs`
+- `tests/Application.UnitTests/InventoryAdjustments/CreateAdjustmentFromCountCommandHandlerTests.cs`
+- `tests/Application.UnitTests/WarehouseDocuments/OpeningPostingStrategyTests.cs`
+- `tests/Application.UnitTests/WarehouseDocuments/WarehouseDocumentProjectionTests.cs`
 - `tests/Application.UnitTests/MaterialUnitConversions/MaterialUnitConversionHandlerTests.cs`
 - `tests/IntegrationTests/M0M1/M0M1AuthorizationAndDatabaseTests.cs`
 - `tests/IntegrationTests/M4/M4PostingTests.cs`
