@@ -5136,6 +5136,181 @@
         }
       }
     },
+    "/api/v1/inventory/balances/mismatches/export": {
+      "get": {
+        "tags": [
+          "InventoryLedger"
+        ],
+        "operationId": "InventoryBalances_ExportInventoryBalanceMismatchesCsv_GET_api_v1_inventory_balances_mismatches_export",
+        "parameters": [
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "materialId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV file",
+            "headers": {
+              "X-Export-Row-Limit": {
+                "description": "Maximum rows allowed for the export.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              "X-Export-Total-Rows": {
+                "description": "Total rows matching the filters before export.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              "X-Export-Row-Count": {
+                "description": "Rows included in the CSV file.",
+                "schema": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              },
+              "Content-Disposition": {
+                "description": "Attachment filename for the CSV file.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Content",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/inventory/balances/{balanceId}": {
       "get": {
         "tags": [
@@ -5170,6 +5345,154 @@
               "text/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetList.InventoryBalanceResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/balances/mismatches": {
+      "get": {
+        "tags": [
+          "InventoryLedger"
+        ],
+        "operationId": "InventoryBalances_GetInventoryBalanceMismatches_GET_api_v1_inventory_balances_mismatches",
+        "parameters": [
+          {
+            "name": "warehouseId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "materialId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Page",
+            "in": "query",
+            "schema": {
+              "maximum": 21474836,
+              "minimum": 1,
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "PageSize",
+            "in": "query",
+            "schema": {
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchPageResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchPageResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchPageResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
                 }
               }
             }
@@ -5653,6 +5976,155 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/inventory/balances/repair": {
+      "post": {
+        "tags": [
+          "InventoryLedger"
+        ],
+        "operationId": "InventoryBalances_RepairInventoryBalances_POST_api_v1_inventory_balances_repair",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Application.InventoryBalances.RepairBalances.RepairInventoryBalancesCommand"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Application.InventoryBalances.RepairBalances.RepairInventoryBalancesCommand"
+              }
+            },
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/Application.InventoryBalances.RepairBalances.RepairInventoryBalancesCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.Repair.InventoryBalanceRepairResult, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.Repair.InventoryBalanceRepairResult, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.Repair.InventoryBalanceRepairResult, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "text/plain": {
                 "schema": {
@@ -21007,6 +21479,269 @@
         },
         "additionalProperties": false
       },
+      "Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchPageResponse": {
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "summary",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchResponse"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "pageSize": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalItems": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "totalPages": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.Reconciliation.InventoryBalanceReconciliationSummary"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchResponse": {
+        "required": [
+          "difference",
+          "kind",
+          "ledgerQuantity",
+          "materialCode",
+          "materialId",
+          "materialNameAr",
+          "movementCount",
+          "warehouseCode",
+          "warehouseId",
+          "warehouseName"
+        ],
+        "type": "object",
+        "properties": {
+          "warehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "warehouseCode": {
+            "type": "string"
+          },
+          "warehouseName": {
+            "type": "string"
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "materialCode": {
+            "type": "string"
+          },
+          "materialNameAr": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.Reconciliation.InventoryBalanceMismatchKind"
+          },
+          "balanceId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          },
+          "cachedQuantity": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "ledgerQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "difference": {
+            "type": "number",
+            "format": "double"
+          },
+          "movementCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "balanceRowVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "lastMovementPostedAtUtc": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryBalances.Reconciliation.InventoryBalanceMismatchKind": {
+        "enum": [
+          "Drifted",
+          "MissingCacheRow",
+          "OrphanCacheRow",
+          "NegativeLedgerSum"
+        ],
+        "type": "string"
+      },
+      "Application.InventoryBalances.Reconciliation.InventoryBalanceReconciliationSummary": {
+        "required": [
+          "matchedCount",
+          "mismatchCount",
+          "negativeLedgerSumCount",
+          "orphanZeroCount",
+          "totalKeysCompared"
+        ],
+        "type": "object",
+        "properties": {
+          "totalKeysCompared": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "matchedCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mismatchCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "negativeLedgerSumCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "orphanZeroCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryBalances.Repair.InventoryBalanceRepairResult": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Application.InventoryBalances.Repair.InventoryBalanceRepairedItem"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryBalances.Repair.InventoryBalanceRepairedItem": {
+        "required": [
+          "afterQuantity",
+          "materialId",
+          "rowVersion",
+          "warehouseId"
+        ],
+        "type": "object",
+        "properties": {
+          "warehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "beforeQuantity": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "afterQuantity": {
+            "type": "number",
+            "format": "double"
+          },
+          "rowVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryBalances.RepairBalances.RepairInventoryBalanceItem": {
+        "required": [
+          "expectedLedgerQuantity",
+          "kind",
+          "materialId",
+          "warehouseId"
+        ],
+        "type": "object",
+        "properties": {
+          "warehouseId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "materialId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.Reconciliation.InventoryBalanceMismatchKind"
+          },
+          "expectedCachedQuantity": {
+            "type": "number",
+            "format": "double",
+            "nullable": true
+          },
+          "expectedRowVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "expectedLedgerQuantity": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Application.InventoryBalances.RepairBalances.RepairInventoryBalancesCommand": {
+        "required": [
+          "confirmed",
+          "items",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Application.InventoryBalances.RepairBalances.RepairInventoryBalanceItem"
+            }
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmed": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "Application.InventoryCounts.GetById.CountSettlementStatus": {
         "enum": [
           "NotRequired",
@@ -26598,6 +27333,50 @@
           },
           "data": {
             "$ref": "#/components/schemas/Application.InventoryBalances.GetList.InventoryBalanceResponse"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponseMeta"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchPageResponse, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "required": [
+          "meta",
+          "success"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.GetMismatches.InventoryBalanceMismatchPageResponse"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiResponseMeta"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Web.Api.Infrastructure.ApiResponse\u00601[[Application.InventoryBalances.Repair.InventoryBalanceRepairResult, Application, Version=1.0.0.0, Culture=neutral, PublicKeyToken=null]]": {
+        "required": [
+          "meta",
+          "success"
+        ],
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Application.InventoryBalances.Repair.InventoryBalanceRepairResult"
           },
           "pagination": {
             "$ref": "#/components/schemas/Web.Api.Infrastructure.ApiPagination"

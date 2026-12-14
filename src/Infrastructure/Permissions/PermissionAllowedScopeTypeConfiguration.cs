@@ -77,6 +77,7 @@ internal static class PermissionAllowedScopeTypeSeed
         WellKnownDottedPermissions.CatalogViewId,
         WellKnownDottedPermissions.WarehouseViewId,
         WellKnownDottedPermissions.InventoryViewId,
+        WellKnownDottedPermissions.InventoryBalanceVerifyId,
         WellKnownDottedPermissions.DocumentViewId,
         WellKnownDottedPermissions.CountViewId,
         WellKnownDottedPermissions.ReportViewId
@@ -108,7 +109,8 @@ internal static class PermissionAllowedScopeTypeSeed
         WellKnownDottedPermissions.CountEnterId,
         WellKnownDottedPermissions.CountCompleteId,
         WellKnownDottedPermissions.CountCloseId,
-        WellKnownDottedPermissions.CountAbortId
+        WellKnownDottedPermissions.CountAbortId,
+        WellKnownDottedPermissions.InventoryBalanceRepairId
     ];
 
     public static object[] Rows() =>

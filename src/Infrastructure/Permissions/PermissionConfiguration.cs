@@ -131,6 +131,22 @@ internal sealed class PermissionConfiguration : IEntityTypeConfiguration<Permiss
             },
             new
             {
+                Id = WellKnownDottedPermissions.InventoryBalanceVerifyId,
+                Code = "inventory.balance.verify",
+                NameAr = "معاينة فروقات الأرصدة",
+                DescriptionAr = "معاينة فروقات ذاكرة الأرصدة مقارنةً بسجل الحركات ضمن نطاق المستودعات المصرح بها.",
+                Description = (string?)"Preview inventory balance mismatches within the authorized warehouse scope."
+            },
+            new
+            {
+                Id = WellKnownDottedPermissions.InventoryBalanceRepairId,
+                Code = "inventory.balance.repair",
+                NameAr = "إصلاح فروقات الأرصدة",
+                DescriptionAr = "إصلاح فروقات محددة بعد التحقق منها وإدخال سبب وتأكيد صريحين.",
+                Description = (string?)"Repair selected balance mismatches with an explicit reason and confirmation."
+            },
+            new
+            {
                 Id = WellKnownDottedPermissions.DocumentViewId,
                 Code = "document.view",
                 NameAr = "عرض السندات",

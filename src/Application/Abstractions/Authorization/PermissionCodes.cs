@@ -85,6 +85,8 @@ public static class PermissionCodes
     public static class Inventory
     {
         public const string View = "inventory.view";
+        public const string BalanceVerify = "inventory.balance.verify";
+        public const string BalanceRepair = "inventory.balance.repair";
     }
 
     public static class Assets

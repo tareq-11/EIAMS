@@ -2720,6 +2720,22 @@ namespace Infrastructure.Migrations
                         },
                         new
                         {
+                            Id = new Guid("00000000-0000-0000-0000-000000000231"),
+                            Code = "inventory.balance.verify",
+                            Description = "Preview inventory balance mismatches within the authorized warehouse scope.",
+                            DescriptionAr = "معاينة فروقات ذاكرة الأرصدة مقارنةً بسجل الحركات ضمن نطاق المستودعات المصرح بها.",
+                            NameAr = "معاينة فروقات الأرصدة"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000232"),
+                            Code = "inventory.balance.repair",
+                            Description = "Repair selected balance mismatches with an explicit reason and confirmation.",
+                            DescriptionAr = "إصلاح فروقات محددة بعد التحقق منها وإدخال سبب وتأكيد صريحين.",
+                            NameAr = "إصلاح فروقات الأرصدة"
+                        },
+                        new
+                        {
                             Id = new Guid("00000000-0000-0000-0000-000000000213"),
                             Code = "document.view",
                             Description = "View warehouse documents.",
@@ -3293,6 +3309,21 @@ namespace Infrastructure.Migrations
                         },
                         new
                         {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000231"),
+                            ScopeType = "Enterprise"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000231"),
+                            ScopeType = "Site"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000231"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
                             PermissionId = new Guid("00000000-0000-0000-0000-000000000213"),
                             ScopeType = "Enterprise"
                         },
@@ -3439,6 +3470,11 @@ namespace Infrastructure.Migrations
                         new
                         {
                             PermissionId = new Guid("00000000-0000-0000-0000-000000000230"),
+                            ScopeType = "Warehouse"
+                        },
+                        new
+                        {
+                            PermissionId = new Guid("00000000-0000-0000-0000-000000000232"),
                             ScopeType = "Warehouse"
                         });
                 });

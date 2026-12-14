@@ -27,6 +27,7 @@ public static class PermissionVocabulary
         "warehouse.view", "inventory.view", "document.view", "document.create", "document.update",
         "document.submit", "document.cancel", "document.post", "document.reject", "document.reverse",
         "count.view", "count.plan", "count.enter", "count.complete", "count.close", "count.abort",
-        "admin.user.view", "admin.user.manage", "document.revise", "report.view"
+        "admin.user.view", "admin.user.manage", "document.revise", "report.view",
+        PermissionCodes.Inventory.BalanceVerify, PermissionCodes.Inventory.BalanceRepair
     ];
 }

@@ -21,7 +21,8 @@ public sealed class OpenApiResponseMetadataTests : BaseTest
         "Web.Api.Controllers.Reports.ExportAssetsReportCsvController.Handle",
         "Web.Api.Controllers.Reports.ExportCountAdjustmentsReportCsvController.Handle",
         "Web.Api.Controllers.Reports.ExportDocumentsReportCsvController.Handle",
-        "Web.Api.Controllers.Reports.ExportInventoryReportCsvController.Handle"
+        "Web.Api.Controllers.Reports.ExportInventoryReportCsvController.Handle",
+        "Web.Api.Controllers.InventoryBalances.ExportInventoryBalanceMismatchesCsvController.Handle"
     ];
 
     [Fact]

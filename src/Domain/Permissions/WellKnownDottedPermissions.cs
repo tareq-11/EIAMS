@@ -37,6 +37,8 @@ public static class WellKnownDottedPermissions
     public static readonly Guid AdminUserManageId = Guid.Parse("00000000-0000-0000-0000-000000000227");
     public static readonly Guid DocumentReviseId = Guid.Parse("00000000-0000-0000-0000-000000000228");
     public static readonly Guid ReportViewId = Guid.Parse("00000000-0000-0000-0000-000000000229");
+    public static readonly Guid InventoryBalanceVerifyId = Guid.Parse("00000000-0000-0000-0000-000000000231");
+    public static readonly Guid InventoryBalanceRepairId = Guid.Parse("00000000-0000-0000-0000-000000000232");
 
     public static IReadOnlyList<Guid> SystemAdministratorPermissionIds { get; } =
     [

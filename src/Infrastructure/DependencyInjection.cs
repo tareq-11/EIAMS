@@ -17,6 +17,7 @@ using Application.Abstractions.Recipients;
 using Application.Abstractions.Storage;
 using Application.Abstractions.Warehouses;
 using Application.InventoryBalances.Reconciliation;
+using Application.InventoryBalances.Repair;
 using Application.Users.Login;
 using Application.Warehouses;
 using Application.WarehouseDocuments.Create;
@@ -31,6 +32,7 @@ using Infrastructure.InventoryCounts;
 using Infrastructure.Idempotency;
 using Infrastructure.Ledger;
 using Infrastructure.Ledger.Reconciliation;
+using Infrastructure.Ledger.Repair;
 using Infrastructure.Materials;
 using Infrastructure.Numbering;
 using Infrastructure.OrganizationalUnits;
@@ -136,6 +138,8 @@ public static class DependencyInjection
         services.AddScoped<IInventoryBalanceRebuilder, InventoryBalanceRebuilder>();
 
         services.AddScoped<IInventoryBalanceReconciler, InventoryBalanceReconciler>();
+        services.AddScoped<IInventoryBalanceMismatchPageReader, InventoryBalanceMismatchPageReader>();
+        services.AddScoped<IInventoryBalanceRepairer, InventoryBalanceRepairer>();
 
         services.AddScoped<IInventoryKeyLock, PostgresInventoryKeyLock>();
 
