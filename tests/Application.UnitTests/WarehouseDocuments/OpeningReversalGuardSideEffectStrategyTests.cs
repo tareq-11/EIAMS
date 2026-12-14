@@ -1,7 +1,9 @@
 using Application.UnitTests.Abstractions;
 using Domain.Assets;
 using Domain.Common;
+using Domain.Custodies;
 using Domain.DocumentLines;
+using Domain.InventoryCounts;
 using Domain.WarehouseDocuments;
 using Infrastructure.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
@@ -103,6 +105,104 @@ public sealed class OpeningReversalGuardSideEffectStrategyTests : BaseHandlerTes
         persisted.Status.ShouldBe(InitializationStatus.Reversed);
         persisted.ReversedAtUtc.ShouldBe(reversedAtUtc);
         persisted.ReversedBy.ShouldBe(postedBy);
+    }
+
+    private const string BlockedCode = "OpeningDocuments.ReversalBlockedByDownstream";
+
+    [Fact]
+    public async Task ValidateAsync_Should_Block_WhenOpeningAssetHasClosedCustodyReference()
+    {
+        // Any custody row blocks, not only Active: the Restrict FK has no status filter,
+        // a Closed custody is historical (and reopenable), and would still violate the FK.
+        await using TestDbContext context = CreateDbContext();
+        (WarehouseDocument source, Guid lineId, Guid materialId) = CreatePostedOpeningWithAssetLine(context);
+        Asset asset = CreateOpeningAsset(context, source, lineId, materialId);
+
+        Custody custody = Custody.Open(
+            Guid.NewGuid(), asset.Id, PartyType.Employee, Guid.NewGuid(),
+            CustodyKind.Personal, source.Id, PostedAtUtc.AddHours(1)).Value;
+        custody.Close(Guid.NewGuid(), PostedAtUtc.AddDays(1)).IsSuccess.ShouldBeTrue();
+        context.Custodies.Add(custody);
+        await context.SaveChangesAsync();
+
+        var reversal = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(), source.WarehouseId, DocumentType.Opening,
+            $"REV-{Guid.NewGuid():N}", source.Id);
+
+        Result result = await new OpeningReversalGuardSideEffectStrategy(context)
+            .ValidateAsync(source, reversal, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_Should_RefuseAndKeepAssetAndInitializationState_WhenAssetHasCustodyReference()
+    {
+        await using TestDbContext context = CreateDbContext();
+        (WarehouseDocument source, Guid lineId, Guid materialId) = CreatePostedOpeningWithAssetLine(context);
+        Asset asset = CreateOpeningAsset(context, source, lineId, materialId);
+
+        var state = WarehouseInitializationState.RecordInitial(
+            source.WarehouseId, source.Id, new DateOnly(2026, 1, 1),
+            isZeroStock: false, PostedAtUtc, Guid.NewGuid());
+        context.WarehouseInitializationStates.Add(state);
+
+        Custody custody = Custody.Open(
+            Guid.NewGuid(), asset.Id, PartyType.Employee, Guid.NewGuid(),
+            CustodyKind.Personal, source.Id, PostedAtUtc.AddHours(1)).Value;
+        context.Custodies.Add(custody);
+        await context.SaveChangesAsync();
+
+        var reversal = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(), source.WarehouseId, DocumentType.Opening,
+            $"REV-{Guid.NewGuid():N}", source.Id);
+
+        Result result = await new OpeningReversalGuardSideEffectStrategy(context).ApplyAsync(
+            source, reversal, Guid.NewGuid(), PostedAtUtc.AddHours(1), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+        await context.SaveChangesAsync();
+        (await context.Assets.AnyAsync(item => item.Id == asset.Id)).ShouldBeTrue();
+        WarehouseInitializationState persisted = await context.WarehouseInitializationStates
+            .AsNoTracking()
+            .SingleAsync(item => item.WarehouseId == source.WarehouseId);
+        persisted.Status.ShouldBe(InitializationStatus.Initialized);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_Should_Block_WhenOpeningAssetHasInventoryCountLineReference()
+    {
+        await using TestDbContext context = CreateDbContext();
+        (WarehouseDocument source, Guid lineId, Guid materialId) = CreatePostedOpeningWithAssetLine(context);
+        Asset asset = CreateOpeningAsset(context, source, lineId, materialId);
+
+        InventoryCountLine countLine = InventoryCountLine.Create(
+            Guid.NewGuid(), Guid.NewGuid(), materialId, asset.Id, 1m).Value;
+        context.InventoryCountLines.Add(countLine);
+        await context.SaveChangesAsync();
+
+        var reversal = WarehouseDocument.CreateDraft(
+            Guid.NewGuid(), source.WarehouseId, DocumentType.Opening,
+            $"REV-{Guid.NewGuid():N}", source.Id);
+
+        Result result = await new OpeningReversalGuardSideEffectStrategy(context)
+            .ValidateAsync(source, reversal, CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+    }
+
+    private static Asset CreateOpeningAsset(
+        TestDbContext context, WarehouseDocument source, Guid lineId, Guid materialId)
+    {
+        Asset asset = Asset.CreateReceived(
+            Guid.NewGuid(), materialId, source.WarehouseId, lineId,
+            $"AST-{Guid.NewGuid():N}", new DateOnly(2026, 1, 1)).Value;
+        context.Assets.Add(asset);
+        context.SaveChanges();
+        return asset;
     }
 
     private static (WarehouseDocument Source, Guid LineId, Guid MaterialId) CreatePostedOpeningWithAssetLine(

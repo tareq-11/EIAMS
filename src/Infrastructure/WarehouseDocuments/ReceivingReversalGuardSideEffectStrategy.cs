@@ -103,12 +103,21 @@ internal sealed class ReceivingReversalGuardSideEffectStrategy(
             ? sourceAssets.Count
             : 0;
 
-        if (downstreamMovementCount == 0 && downstreamAssetCount == 0)
+        // (c) BE-INF-BUG-004: rows that reference a to-be-deleted asset through a Restrict FK
+        // (custodies, document-line asset selections, inventory-count lines) would make the
+        // deletion fail with a raw rollback instead of this domain refusal.
+        int dependentReferenceCount = await CountAssetDependentReferencesAsync(
+            sourceAssets, cancellationToken);
+
+        if (downstreamMovementCount == 0 && downstreamAssetCount == 0 && dependentReferenceCount == 0)
         {
             return Result.Success();
         }
 
-        return Blocked(source, downstreamMovementCount, downstreamAssetCount);
+        return Blocked(
+            source,
+            downstreamMovementCount,
+            downstreamAssetCount + dependentReferenceCount);
     }
 
     public async Task<Result> ApplyAsync(
@@ -128,9 +137,56 @@ internal sealed class ReceivingReversalGuardSideEffectStrategy(
         }
 
         List<Asset> assets = await LoadSourceAssetsAsync(source.Id, cancellationToken);
+
+        // Last-line guard (BE-INF-BUG-004): ValidateAsync already refused dependents, but a
+        // dependent row appearing between validation and apply must still surface as the same
+        // domain refusal here, before any asset is marked for deletion.
+        int dependentReferenceCount = await CountAssetDependentReferencesAsync(
+            assets, cancellationToken);
+        if (dependentReferenceCount > 0)
+        {
+            return Blocked(source, movementCount: 0, dependentReferenceCount);
+        }
+
         dbContext.Assets.RemoveRange(assets);
 
         return Result.Success();
+    }
+
+    /// <summary>
+    /// Counts rows referencing any of <paramref name="assets"/> through the three Restrict FKs
+    /// to Asset. Any row counts - for custodies that includes Closed rows, not only Active:
+    /// the FK configuration has no status filter (unlike the partial unique index on Active
+    /// custodies), a Closed custody is historical and reopenable, and it would still violate
+    /// the FK on deletion. Document-line selections and inventory-count lines have no status
+    /// either, so any referencing row blocks.
+    /// </summary>
+    private async Task<int> CountAssetDependentReferencesAsync(
+        List<Asset> assets,
+        CancellationToken cancellationToken)
+    {
+        if (assets.Count == 0)
+        {
+            return 0;
+        }
+
+        Guid[] assetIds = assets.Select(asset => asset.Id).Distinct().ToArray();
+
+        int custodyCount = await dbContext.Custodies
+            .AsNoTracking()
+            .CountAsync(custody => assetIds.Contains(custody.AssetId), cancellationToken);
+
+        int selectionCount = await dbContext.DocumentLineAssetSelections
+            .AsNoTracking()
+            .CountAsync(selection => assetIds.Contains(selection.AssetId), cancellationToken);
+
+        int countLineCount = await dbContext.InventoryCountLines
+            .AsNoTracking()
+            .CountAsync(
+                line => line.AssetId != null && assetIds.Contains(line.AssetId.Value),
+                cancellationToken);
+
+        return custodyCount + selectionCount + countLineCount;
     }
 
     private async Task<List<Asset>> LoadSourceAssetsAsync(

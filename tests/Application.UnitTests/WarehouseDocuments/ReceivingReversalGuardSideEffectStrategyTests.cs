@@ -1,7 +1,10 @@
 using Application.UnitTests.Abstractions;
 using Domain.Assets;
 using Domain.Common;
+using Domain.Custodies;
+using Domain.DocumentLineAssetSelections;
 using Domain.DocumentLines;
+using Domain.InventoryCounts;
 using Domain.StockMovements;
 using Domain.WarehouseDocuments;
 using Infrastructure.Assets;
@@ -209,6 +212,139 @@ public sealed class ReceivingReversalGuardSideEffectStrategyTests : BaseHandlerT
         result.IsSuccess.ShouldBeTrue();
         await context.SaveChangesAsync();
         (await context.Assets.AnyAsync(item => item.ReceiptLineId == lineIds[0])).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ValidateAsync_Should_Block_WhenRegisteredAssetHasCustodyReference()
+    {
+        await using TestDbContext context = CreateDbContext();
+        var warehouseId = Guid.NewGuid();
+        var materialId = Guid.NewGuid();
+        (WarehouseDocument source, IReadOnlyList<Guid> lineIds) =
+            CreateReceiving(context, warehouseId, ReceiptPostedAtUtc, materialId);
+        Asset asset = CreateAsset(context, materialId, warehouseId, lineIds[0]);
+
+        Custody custody = Custody.Open(
+            Guid.NewGuid(), asset.Id, PartyType.Employee, Guid.NewGuid(),
+            CustodyKind.Personal, source.Id, ReceiptPostedAtUtc.AddHours(1)).Value;
+        context.Custodies.Add(custody);
+        await context.SaveChangesAsync();
+
+        Result result = await CreateStrategy(context).ValidateAsync(
+            source, CreateReversal(context, source), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+        ReadIntDetail(result.Error, "downstream_asset_count").ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_Should_Block_WhenRegisteredAssetHasClosedCustodyReference()
+    {
+        // Any custody row blocks, not only Active: the Restrict FK has no status filter,
+        // a Closed custody is historical (and reopenable), and would still violate the FK.
+        await using TestDbContext context = CreateDbContext();
+        var warehouseId = Guid.NewGuid();
+        var materialId = Guid.NewGuid();
+        (WarehouseDocument source, IReadOnlyList<Guid> lineIds) =
+            CreateReceiving(context, warehouseId, ReceiptPostedAtUtc, materialId);
+        Asset asset = CreateAsset(context, materialId, warehouseId, lineIds[0]);
+
+        Custody custody = Custody.Open(
+            Guid.NewGuid(), asset.Id, PartyType.Employee, Guid.NewGuid(),
+            CustodyKind.Personal, source.Id, ReceiptPostedAtUtc.AddHours(1)).Value;
+        custody.Close(Guid.NewGuid(), ReceiptPostedAtUtc.AddDays(1)).IsSuccess.ShouldBeTrue();
+        custody.Status.ShouldBe(CustodyStatus.Closed);
+        context.Custodies.Add(custody);
+        await context.SaveChangesAsync();
+
+        Result result = await CreateStrategy(context).ValidateAsync(
+            source, CreateReversal(context, source), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+    }
+
+    [Fact]
+    public async Task ApplyAsync_Should_RefuseAndKeepAsset_WhenAssetHasCustodyReference()
+    {
+        await using TestDbContext context = CreateDbContext();
+        var warehouseId = Guid.NewGuid();
+        var materialId = Guid.NewGuid();
+        (WarehouseDocument source, IReadOnlyList<Guid> lineIds) =
+            CreateReceiving(context, warehouseId, ReceiptPostedAtUtc, materialId);
+        Asset asset = CreateAsset(context, materialId, warehouseId, lineIds[0]);
+
+        Custody custody = Custody.Open(
+            Guid.NewGuid(), asset.Id, PartyType.Employee, Guid.NewGuid(),
+            CustodyKind.Personal, source.Id, ReceiptPostedAtUtc.AddHours(1)).Value;
+        context.Custodies.Add(custody);
+        await context.SaveChangesAsync();
+
+        Result result = await CreateStrategy(context).ApplyAsync(
+            source, CreateReversal(context, source), Guid.NewGuid(),
+            ReceiptPostedAtUtc.AddHours(1), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+        await context.SaveChangesAsync();
+        (await context.Assets.AnyAsync(item => item.Id == asset.Id)).ShouldBeTrue();
+        (await context.Custodies.AnyAsync(item => item.Id == custody.Id)).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ValidateAsync_Should_Block_WhenAssetHasDocumentLineSelectionReference()
+    {
+        await using TestDbContext context = CreateDbContext();
+        var warehouseId = Guid.NewGuid();
+        var materialId = Guid.NewGuid();
+        (WarehouseDocument source, IReadOnlyList<Guid> lineIds) =
+            CreateReceiving(context, warehouseId, ReceiptPostedAtUtc, materialId);
+        Asset asset = CreateAsset(context, materialId, warehouseId, lineIds[0]);
+
+        DocumentLineAssetSelection selection = DocumentLineAssetSelection.Create(
+            Guid.NewGuid(), Guid.NewGuid(), lineIds[0], asset.Id).Value;
+        context.DocumentLineAssetSelections.Add(selection);
+        await context.SaveChangesAsync();
+
+        Result result = await CreateStrategy(context).ValidateAsync(
+            source, CreateReversal(context, source), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+    }
+
+    [Fact]
+    public async Task ValidateAsync_Should_Block_WhenAssetHasInventoryCountLineReference()
+    {
+        await using TestDbContext context = CreateDbContext();
+        var warehouseId = Guid.NewGuid();
+        var materialId = Guid.NewGuid();
+        (WarehouseDocument source, IReadOnlyList<Guid> lineIds) =
+            CreateReceiving(context, warehouseId, ReceiptPostedAtUtc, materialId);
+        Asset asset = CreateAsset(context, materialId, warehouseId, lineIds[0]);
+
+        InventoryCountLine countLine = InventoryCountLine.Create(
+            Guid.NewGuid(), Guid.NewGuid(), materialId, asset.Id, 1m).Value;
+        context.InventoryCountLines.Add(countLine);
+        await context.SaveChangesAsync();
+
+        Result result = await CreateStrategy(context).ValidateAsync(
+            source, CreateReversal(context, source), CancellationToken.None);
+
+        result.IsFailure.ShouldBeTrue();
+        result.Error.Code.ShouldBe(BlockedCode);
+    }
+
+    private static Asset CreateAsset(
+        TestDbContext context, Guid materialId, Guid warehouseId, Guid lineId)
+    {
+        Asset asset = Asset.CreateReceived(
+            Guid.NewGuid(), materialId, warehouseId, lineId,
+            $"AST-{Guid.NewGuid():N}", new DateOnly(2026, 1, 1)).Value;
+        context.Assets.Add(asset);
+        context.SaveChanges();
+        return asset;
     }
 
     private static ReceivingReversalGuardSideEffectStrategy CreateStrategy(TestDbContext context) =>
