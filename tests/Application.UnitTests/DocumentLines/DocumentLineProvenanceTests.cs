@@ -4,12 +4,14 @@ using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
 using Application.Abstractions.Materials;
 using Application.Abstractions.Posting;
+using Application.Abstractions.Idempotency;
 using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Warehouses;
 using Application.DocumentLines;
 using Application.DocumentLines.Add;
 using Application.DocumentLines.Update;
 using Application.UnitTests.Abstractions;
+using Application.WarehouseDocuments.Create;
 using Application.WarehouseDocuments.Submit;
 using Application.Warehouses;
 using Domain.Common;
@@ -265,7 +267,9 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
             CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
-            CreateCapabilities(), AssetOptions(), []);
+            CreateCapabilities(), AssetOptions(), [],
+            Substitute.For<IIdempotencyService>(),
+            Options.Create(new WarehouseDocumentIdempotencyOptions { RequireKey = false }));
 
         // Act
         Result result = await handler.Handle(
@@ -294,7 +298,9 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
             CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
-            CreateCapabilities(), AssetOptions(), []);
+            CreateCapabilities(), AssetOptions(), [],
+            Substitute.For<IIdempotencyService>(),
+            Options.Create(new WarehouseDocumentIdempotencyOptions { RequireKey = false }));
 
         // Act
         Result result = await handler.Handle(
@@ -321,7 +327,9 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
             CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
-            CreateCapabilities(), AssetOptions(), []);
+            CreateCapabilities(), AssetOptions(), [],
+            Substitute.For<IIdempotencyService>(),
+            Options.Create(new WarehouseDocumentIdempotencyOptions { RequireKey = false }));
 
         // Act
         Result result = await handler.Handle(
@@ -342,7 +350,9 @@ public sealed class DocumentLineProvenanceTests : BaseHandlerTest
         var handler = new SubmitDocumentCommandHandler(
             context, CreateUserContext(), CreateAuthorization(true), CreateTransaction(),
             CreateMaterialLock(), CreateWarehouseOperationLock(), CreatePostingScopeResolver(),
-            CreateCapabilities(), AssetOptions(), []);
+            CreateCapabilities(), AssetOptions(), [],
+            Substitute.For<IIdempotencyService>(),
+            Options.Create(new WarehouseDocumentIdempotencyOptions { RequireKey = false }));
 
         // Act
         Result result = await handler.Handle(

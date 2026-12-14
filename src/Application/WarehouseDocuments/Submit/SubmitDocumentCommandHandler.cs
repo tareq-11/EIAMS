@@ -2,12 +2,14 @@ using Application.Abstractions.Assets;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.Idempotency;
 using Application.Abstractions.InventoryCounts;
 using Application.Abstractions.Warehouses;
 using Application.Abstractions.Materials;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Posting;
 using Application.DocumentLines;
+using Application.WarehouseDocuments.Create;
 using Domain.Common;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
@@ -26,7 +28,9 @@ internal sealed class SubmitDocumentCommandHandler(
     IDocumentPostingScopeResolver postingScopeResolver,
     ICapabilityCheckService capabilityCheckService,
     IOptions<AssetCreationOptions> assetCreationOptions,
-    IEnumerable<IDocumentSubmissionValidator> typeValidators)
+    IEnumerable<IDocumentSubmissionValidator> typeValidators,
+    IIdempotencyService idempotencyService,
+    IOptions<WarehouseDocumentIdempotencyOptions> idempotencyOptions)
     : ICommandHandler<SubmitDocumentCommand>
 {
     public Task<Result> Handle(SubmitDocumentCommand command, CancellationToken cancellationToken) =>
@@ -56,6 +60,32 @@ internal sealed class SubmitDocumentCommandHandler(
                 userContext.UserId, document.WarehouseId, cancellationToken))
         {
             return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
+        }
+
+        if (idempotencyOptions.Value.RequireKey && !command.IdempotencyKey.HasValue)
+        {
+            return Result.Failure(WarehouseDocumentErrors.IdempotencyKeyRequired);
+        }
+
+        IdempotencyRequest? idempotencyRequest = command.IdempotencyKey.HasValue
+            ? IdempotencyRequest.Create(
+                command.IdempotencyKey.Value,
+                "warehouse-document.submit",
+                $"{command.DocumentId:D}|{command.ExpectedRowVersion}")
+            : null;
+
+        if (idempotencyRequest is not null)
+        {
+            Result<IdempotencyReplay<Guid>> begin = await idempotencyService.TryBeginAsync<Guid>(
+                idempotencyRequest, userContext.UserId, cancellationToken);
+            if (begin.IsFailure)
+            {
+                return Result.Failure(begin.Error);
+            }
+            if (begin.Value.HasResponse)
+            {
+                return Result.Success();
+            }
         }
 
         if (document.RowVersion != command.ExpectedRowVersion)
@@ -114,6 +144,11 @@ internal sealed class SubmitDocumentCommandHandler(
 
         try
         {
+            if (idempotencyRequest is not null)
+            {
+                idempotencyService.Complete(idempotencyRequest, userContext.UserId, document.Id);
+            }
+
             await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)

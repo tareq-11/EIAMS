@@ -22,9 +22,13 @@ public sealed class RejectDocumentController(ICommandHandler<RejectDocumentComma
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
-    public async Task<IResult> Handle(Guid documentId, RequestBody request, CancellationToken cancellationToken)
+    public async Task<IResult> Handle(
+        Guid documentId,
+        RequestBody request,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        var command = new RejectDocumentCommand(documentId, request.ExpectedRowVersion, request.Reason);
+        var command = new RejectDocumentCommand(documentId, request.ExpectedRowVersion, request.Reason, idempotencyKey);
 
         Result result = await handler.Handle(command, cancellationToken);
 

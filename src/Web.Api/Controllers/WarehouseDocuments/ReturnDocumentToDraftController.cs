@@ -23,9 +23,13 @@ public sealed class ReturnDocumentToDraftController(ICommandHandler<ReturnDocume
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status403Forbidden)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status404NotFound)]
     [ProducesResponseType<ApiErrorResponse>(StatusCodes.Status409Conflict)]
-    public async Task<IResult> Handle(Guid documentId, RequestBody request, CancellationToken cancellationToken)
+    public async Task<IResult> Handle(
+        Guid documentId,
+        RequestBody request,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
+        CancellationToken cancellationToken)
     {
-        var command = new ReturnDocumentToDraftCommand(documentId, request.ExpectedRowVersion, request.Reason);
+        var command = new ReturnDocumentToDraftCommand(documentId, request.ExpectedRowVersion, request.Reason, idempotencyKey);
 
         Result result = await handler.Handle(command, cancellationToken);
 

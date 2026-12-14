@@ -1,10 +1,13 @@
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Authorization;
 using Application.Abstractions.Data;
+using Application.Abstractions.Idempotency;
 using Application.Abstractions.Messaging;
+using Application.WarehouseDocuments.Create;
 using Domain.Common;
 using Domain.WarehouseDocuments;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Application.WarehouseDocuments.ReturnToDraft;
@@ -12,10 +15,18 @@ namespace Application.WarehouseDocuments.ReturnToDraft;
 internal sealed class ReturnDocumentToDraftCommandHandler(
     IApplicationDbContext context,
     IUserContext userContext,
-    IScopeAuthorizationService scopeAuthorizationService)
+    IScopeAuthorizationService scopeAuthorizationService,
+    IApplicationTransaction transaction,
+    IIdempotencyService idempotencyService,
+    IOptions<WarehouseDocumentIdempotencyOptions> idempotencyOptions)
     : ICommandHandler<ReturnDocumentToDraftCommand>
 {
-    public async Task<Result> Handle(ReturnDocumentToDraftCommand command, CancellationToken cancellationToken)
+    public Task<Result> Handle(ReturnDocumentToDraftCommand command, CancellationToken cancellationToken) =>
+        transaction.ExecuteAsync(
+            ct => HandleInTransactionAsync(command, ct),
+            cancellationToken);
+
+    private async Task<Result> HandleInTransactionAsync(ReturnDocumentToDraftCommand command, CancellationToken cancellationToken)
     {
         if (!await scopeAuthorizationService.HasPermissionAsync(
                 userContext.UserId, PermissionCodes.WarehouseDocuments.Revise, cancellationToken))
@@ -37,6 +48,32 @@ internal sealed class ReturnDocumentToDraftCommandHandler(
             return Result.Failure(WarehouseDocumentErrors.NotFound(command.DocumentId));
         }
 
+        if (idempotencyOptions.Value.RequireKey && !command.IdempotencyKey.HasValue)
+        {
+            return Result.Failure(WarehouseDocumentErrors.IdempotencyKeyRequired);
+        }
+
+        IdempotencyRequest? idempotencyRequest = command.IdempotencyKey.HasValue
+            ? IdempotencyRequest.Create(
+                command.IdempotencyKey.Value,
+                "warehouse-document.return-to-draft",
+                $"{command.DocumentId:D}|{command.ExpectedRowVersion}|{command.Reason}")
+            : null;
+
+        if (idempotencyRequest is not null)
+        {
+            Result<IdempotencyReplay<Guid>> begin = await idempotencyService.TryBeginAsync<Guid>(
+                idempotencyRequest, userContext.UserId, cancellationToken);
+            if (begin.IsFailure)
+            {
+                return Result.Failure(begin.Error);
+            }
+            if (begin.Value.HasResponse)
+            {
+                return Result.Success();
+            }
+        }
+
         if (document.RowVersion != command.ExpectedRowVersion)
         {
             return Result.Failure(WarehouseDocumentErrors.RowVersionMismatch(
@@ -54,6 +91,11 @@ internal sealed class ReturnDocumentToDraftCommandHandler(
 
         try
         {
+            if (idempotencyRequest is not null)
+            {
+                idempotencyService.Complete(idempotencyRequest, userContext.UserId, document.Id);
+            }
+
             await context.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException)
