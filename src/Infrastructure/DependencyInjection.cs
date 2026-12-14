@@ -16,6 +16,7 @@ using Application.Abstractions.Posting;
 using Application.Abstractions.Recipients;
 using Application.Abstractions.Storage;
 using Application.Abstractions.Warehouses;
+using Application.InventoryBalances.Reconciliation;
 using Application.Users.Login;
 using Application.Warehouses;
 using Application.WarehouseDocuments.Create;
@@ -29,6 +30,7 @@ using Infrastructure.DocumentLifecycleEvents;
 using Infrastructure.InventoryCounts;
 using Infrastructure.Idempotency;
 using Infrastructure.Ledger;
+using Infrastructure.Ledger.Reconciliation;
 using Infrastructure.Materials;
 using Infrastructure.Numbering;
 using Infrastructure.OrganizationalUnits;
@@ -133,6 +135,8 @@ public static class DependencyInjection
 
         services.AddScoped<IInventoryBalanceRebuilder, InventoryBalanceRebuilder>();
 
+        services.AddScoped<IInventoryBalanceReconciler, InventoryBalanceReconciler>();
+
         services.AddScoped<IInventoryKeyLock, PostgresInventoryKeyLock>();
 
         services.AddScoped<IDocumentPostingCoordinator, DocumentPostingCoordinator>();
@@ -188,6 +192,8 @@ public static class DependencyInjection
         services.AddScoped<IPolymorphicReferenceAuditor, PolymorphicReferenceAuditor>();
 
         services.AddHostedService<PolymorphicReferenceAuditWorker>();
+
+        services.AddHostedService<InventoryBalanceVerificationWorker>();
 
         services.AddScoped<AssetPostingSelectionService>();
 
@@ -286,6 +292,20 @@ public static class DependencyInjection
                 "PolymorphicReferenceAudit:Interval must be greater than zero.")
             .Validate(options => options.MaximumLoggedFindingsPerCycle is > 0 and <= 10_000,
                 "PolymorphicReferenceAudit:MaximumLoggedFindingsPerCycle must be between 1 and 10000.")
+            .ValidateOnStart();
+
+        services.AddOptions<InventoryBalanceVerificationOptions>()
+            .Bind(configuration.GetSection(InventoryBalanceVerificationOptions.SectionName))
+            .Validate(options => options.InitialDelay >= TimeSpan.Zero,
+                "InventoryBalanceVerification:InitialDelay must not be negative.")
+            .Validate(options => options.Interval > TimeSpan.Zero,
+                "InventoryBalanceVerification:Interval must be greater than zero.")
+            .Validate(options => options.MaximumLoggedFindingsPerCycle is > 0 and <= 10_000,
+                "InventoryBalanceVerification:MaximumLoggedFindingsPerCycle must be between 1 and 10000.")
+            .Validate(options => options.WarehouseBatchSize is > 0 and <= 500,
+                "InventoryBalanceVerification:WarehouseBatchSize must be between 1 and 500.")
+            .Validate(options => options.AdvisoryLockKey != 0,
+                "InventoryBalanceVerification:AdvisoryLockKey must not be zero.")
             .ValidateOnStart();
 
         services.AddOptions<BootstrapAdministratorOptions>()

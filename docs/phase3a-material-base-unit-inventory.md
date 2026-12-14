@@ -312,6 +312,10 @@ Tests currently mentioning or exercising material classification/tracking are:
 - `tests/Application.UnitTests/WarehouseDocuments/WarehouseDocumentProjectionTests.cs`
 - `tests/Application.UnitTests/MaterialUnitConversions/MaterialUnitConversionHandlerTests.cs`
 - `tests/IntegrationTests/M0M1/M0M1AuthorizationAndDatabaseTests.cs`
+- `tests/IntegrationTests/InventoryBalances/Reconciliation/InventoryBalanceReconcilerIntegrationTests.cs` —
+  seeds classified materials for the balance reconciliation classification contract.
+- `tests/IntegrationTests/InventoryBalances/Reconciliation/InventoryBalanceVerificationWorkerIntegrationTests.cs` —
+  seeds classified materials for the periodic inventory-balance verification worker contract.
 - `tests/IntegrationTests/M4/M4PostingTests.cs`
 - `tests/IntegrationTests/M5/M5IssueTests.cs`
 - `tests/IntegrationTests/M5/M5TransferAuthorizationTests.cs`
