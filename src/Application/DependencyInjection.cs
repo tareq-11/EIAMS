@@ -1,3 +1,4 @@
+using System.Globalization;
 using Application.Abstractions.Behaviors;
 using Application.Abstractions.Messaging;
 using Application.Abstractions.Posting;
@@ -53,6 +54,10 @@ public static class DependencyInjection
             .AddClasses(classes => classes.AssignableTo(typeof(IDomainEventHandler<>)), publicOnly: false)
             .AsImplementedInterfaces()
             .WithScopedLifetime());
+
+        // Framework-default messages (rules without WithMessage) must reach API consumers in
+        // Arabic like the explicit messages; WithMessage overrides remain unaffected.
+        ValidatorOptions.Global.LanguageManager.Culture = new CultureInfo("ar");
 
         services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly, includeInternalTypes: true);
 

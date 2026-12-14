@@ -1,6 +1,7 @@
 using Application.Abstractions.Audit;
 using Application.Abstractions.Authentication;
 using Application.Abstractions.Messaging;
+using Application.OrganizationalUnits.Create;
 using FluentValidation;
 using FluentValidation.Results;
 using Microsoft.Extensions.DependencyInjection;
@@ -45,6 +46,54 @@ public sealed class DecoratorOrderTests
         result.IsFailure.ShouldBeTrue();
         result.Error.ShouldBeOfType<ValidationError>();
         events.ShouldHaveSingleItem().ShouldBe("validation:no-audit-scope");
+    }
+
+    [Fact]
+    public async Task Pipeline_DefaultRuleFailure_ShouldReturnArabicFrameworkMessage_WhenValidationFails()
+    {
+        // Arrange: BuildProvider calls AddApplication, which registers the Arabic
+        // FluentValidation LanguageManager culture globally. OrderProbeValidator's
+        // Equal rule has no WithMessage, so it emits the framework-default message.
+        List<string> events = [];
+        using ServiceProvider provider = BuildProvider(events);
+        ICommandHandler<OrderProbeCommand> handler =
+            provider.GetRequiredService<ICommandHandler<OrderProbeCommand>>();
+
+        // Act
+        Result result = await handler.Handle(new OrderProbeCommand(FailValidation: true), CancellationToken.None);
+
+        // Assert
+        result.IsFailure.ShouldBeTrue();
+        ValidationError validationError = result.Error.ShouldBeOfType<ValidationError>();
+        validationError.Description.ShouldBe("تعذر تنفيذ الطلب. راجع البيانات المدخلة.");
+        Error error = validationError.Errors.ShouldHaveSingleItem();
+        error.Code.ShouldBe("ORDER_PROBE_INVALID");
+        error.Description.ShouldBe("'Fail Validation' يجب أن يساوي 'False'.");
+    }
+
+    [Fact]
+    public void ScannedValidator_DefaultRuleIsArabicAndExplicitMessageIsUnchanged()
+    {
+        // Arrange: the scanned real validator is resolved through AddApplication.
+        // SiteId has no WithMessage (framework default); Code has an explicit
+        // WithMessage that must remain byte-identical.
+        List<string> events = [];
+        using ServiceProvider provider = BuildProvider(events);
+        IValidator<CreateOrganizationalUnitCommand> validator =
+            provider.GetRequiredService<IValidator<CreateOrganizationalUnitCommand>>();
+
+        // Act
+        ValidationResult result = validator.Validate(
+            new CreateOrganizationalUnitCommand(Guid.Empty, null, "Name", " ", "UnitType"));
+
+        // Assert
+        result.IsValid.ShouldBeFalse();
+        result.Errors.ShouldContain(error =>
+            error.PropertyName == nameof(CreateOrganizationalUnitCommand.SiteId)
+            && error.ErrorMessage == "'Site Id' لا يجب أن يكون فارغاً.");
+        result.Errors.ShouldContain(error =>
+            error.PropertyName == nameof(CreateOrganizationalUnitCommand.Code)
+            && error.ErrorMessage == "رمز الوحدة التنظيمية مطلوب.");
     }
 
     [Fact]

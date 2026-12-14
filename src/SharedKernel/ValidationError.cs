@@ -5,7 +5,7 @@ public sealed record ValidationError : Error
     public ValidationError(Error[] errors)
         : base(
             "Validation.General",
-            "One or more validation errors occurred",
+            "تعذر تنفيذ الطلب. راجع البيانات المدخلة.",
             ErrorType.Validation)
     {
         Errors = errors;
