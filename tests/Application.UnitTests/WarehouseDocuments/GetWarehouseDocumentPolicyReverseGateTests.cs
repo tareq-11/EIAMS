@@ -8,7 +8,9 @@ using Application.Abstractions.Warehouses;
 using Application.UnitTests.Abstractions;
 using Application.WarehouseDocuments.GetPolicy;
 using Application.Warehouses;
+using Domain.Assets;
 using Domain.Common;
+using Domain.Custodies;
 using Domain.DocumentAttachments;
 using Domain.DocumentLines;
 using Domain.StockMovements;
@@ -36,7 +38,7 @@ public sealed class GetWarehouseDocumentPolicyReverseGateTests : BaseHandlerTest
     public async Task Handle_Should_DisableReverseWithArabicReason_WhenDownstreamMovementExists()
     {
         await using TestDbContext context = CreateDbContext();
-        Guid documentId = await SeedPostedReceivingAsync(context, withDownstreamMovement: true);
+        (Guid documentId, _, _, _) = await SeedPostedReceivingAsync(context, withDownstreamMovement: true);
         GetWarehouseDocumentPolicyQueryHandler handler = CreateHandler(context);
 
         Result<WarehouseDocumentPolicyResponse> result =
@@ -56,7 +58,51 @@ public sealed class GetWarehouseDocumentPolicyReverseGateTests : BaseHandlerTest
     public async Task Handle_Should_AllowReverse_WhenNoDownstreamMovementExists()
     {
         await using TestDbContext context = CreateDbContext();
-        Guid documentId = await SeedPostedReceivingAsync(context, withDownstreamMovement: false);
+        (Guid documentId, _, _, _) = await SeedPostedReceivingAsync(context, withDownstreamMovement: false);
+        GetWarehouseDocumentPolicyQueryHandler handler = CreateHandler(context);
+
+        Result<WarehouseDocumentPolicyResponse> result =
+            await handler.Handle(new GetWarehouseDocumentPolicyQuery(documentId), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Actions.Single(action => action.Action == "Reverse").Allowed.ShouldBeTrue();
+        result.Value.Blockers.ShouldNotContain(blocker => blocker.Code == BlockedCode);
+    }
+
+    [Fact]
+    public async Task Handle_Should_DisableReverse_WhenSourceAssetHasCustodyReference()
+    {
+        // BE-INF-BUG-004a: the posting-time guard refuses reversal when a receipt-registered
+        // asset has a dependent custody row, so the policy must surface the same blocker.
+        await using TestDbContext context = CreateDbContext();
+        (Guid documentId, Guid lineId, Guid materialId, Guid warehouseId) =
+            await SeedPostedReceivingAsync(context, withDownstreamMovement: false);
+        Asset asset = SeedSourceAsset(context, materialId, warehouseId, lineId);
+        Custody custody = Custody.Open(
+            Guid.NewGuid(), asset.Id, PartyType.Employee, Guid.NewGuid(),
+            CustodyKind.Personal, documentId, PostedAtUtc.AddHours(1)).Value;
+        context.Custodies.Add(custody);
+        await context.SaveChangesAsync();
+        GetWarehouseDocumentPolicyQueryHandler handler = CreateHandler(context);
+
+        Result<WarehouseDocumentPolicyResponse> result =
+            await handler.Handle(new GetWarehouseDocumentPolicyQuery(documentId), CancellationToken.None);
+
+        result.IsSuccess.ShouldBeTrue();
+        DocumentActionAvailabilityResponse reverse = result.Value.Actions.Single(action => action.Action == "Reverse");
+        reverse.Allowed.ShouldBeFalse();
+        reverse.Presentation.ShouldBe("Disabled");
+        reverse.ReasonCode.ShouldBe(BlockedCode);
+        result.Value.Blockers.ShouldContain(blocker => blocker.Code == BlockedCode);
+    }
+
+    [Fact]
+    public async Task Handle_Should_AllowReverse_WhenSourceAssetHasNoDependentReferences()
+    {
+        await using TestDbContext context = CreateDbContext();
+        (Guid documentId, Guid lineId, Guid materialId, Guid warehouseId) =
+            await SeedPostedReceivingAsync(context, withDownstreamMovement: false);
+        SeedSourceAsset(context, materialId, warehouseId, lineId);
         GetWarehouseDocumentPolicyQueryHandler handler = CreateHandler(context);
 
         Result<WarehouseDocumentPolicyResponse> result =
@@ -119,10 +165,23 @@ public sealed class GetWarehouseDocumentPolicyReverseGateTests : BaseHandlerTest
         original.Checksum.ShouldBe("checksum-1");
     }
 
-    private static async Task<Guid> SeedPostedReceivingAsync(TestDbContext context, bool withDownstreamMovement)
+    private static Asset SeedSourceAsset(
+        TestDbContext context, Guid materialId, Guid warehouseId, Guid lineId)
+    {
+        Asset asset = Asset.CreateReceived(
+            Guid.NewGuid(), materialId, warehouseId, lineId,
+            $"AST-{Guid.NewGuid():N}", new DateOnly(2026, 1, 1)).Value;
+        context.Assets.Add(asset);
+        context.SaveChanges();
+        return asset;
+    }
+
+    private static async Task<(Guid DocumentId, Guid LineId, Guid MaterialId, Guid WarehouseId)> SeedPostedReceivingAsync(
+        TestDbContext context, bool withDownstreamMovement)
     {
         var warehouseId = Guid.NewGuid();
         var materialId = Guid.NewGuid();
+        var lineId = Guid.NewGuid();
         var document = WarehouseDocument.CreateDraft(
             Guid.NewGuid(),
             warehouseId,
@@ -135,7 +194,7 @@ public sealed class GetWarehouseDocumentPolicyReverseGateTests : BaseHandlerTest
         context.WarehouseDocuments.Add(document);
 
         Result<DocumentLine> line = DocumentLine.Create(
-            Guid.NewGuid(),
+            lineId,
             document.Id,
             materialId,
             DocumentLineType.Normal,
@@ -166,7 +225,7 @@ public sealed class GetWarehouseDocumentPolicyReverseGateTests : BaseHandlerTest
             await context.SaveChangesAsync();
         }
 
-        return document.Id;
+        return (document.Id, lineId, materialId, warehouseId);
     }
 
     private static GetWarehouseDocumentPolicyQueryHandler CreateHandler(

@@ -26,7 +26,7 @@ public static class WarehouseCapabilityErrors
 
     public static Error MaterialDomainInactive(Guid materialDomainId) => Error.Problem(
         "WarehouseCapabilities.MaterialDomainInactive",
-        "مجال المادة غير مفعّل ولا يمكن منحه لمستودع.",
+        "مجال المادة غير نشط ولا يمكن منحه لمستودع.",
         new { material_domain_id = materialDomainId });
 
     public static Error NotGranted(Guid warehouseId, Guid materialDomainId) => Error.Problem(

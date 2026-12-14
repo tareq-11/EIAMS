@@ -21,7 +21,7 @@ public static class WarehouseErrors
 
     public static Error SiteInactive(Guid siteId) => Error.Problem(
         "Warehouses.SiteInactive",
-        $"الموقع بالمعرّف '{siteId}' غير مفعّل ولا يمكنه استقبال مستودع جديد.",
+        $"الموقع بالمعرّف '{siteId}' غير نشط ولا يمكنه استقبال مستودع جديد.",
         new { site_id = siteId });
 
     public static Error OrganizationalUnitNotFound(Guid organizationalUnitId) => Error.NotFound(
@@ -31,7 +31,7 @@ public static class WarehouseErrors
 
     public static Error OrganizationalUnitInactive(Guid organizationalUnitId) => Error.Problem(
         "Warehouses.OrganizationalUnitInactive",
-        $"الوحدة التنظيمية بالمعرّف '{organizationalUnitId}' غير مفعّلة.",
+        $"الوحدة التنظيمية بالمعرّف '{organizationalUnitId}' غير نشطة.",
         new { organizational_unit_id = organizationalUnitId });
 
     public static Error OrganizationalUnitInDifferentSite(Guid organizationalUnitId, Guid siteId) => Error.Conflict(

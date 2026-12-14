@@ -251,10 +251,17 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
     }
 
     /// <summary>
-    /// Evaluates the G-1 reversal guard for a posted Receiving document, exactly as the
-    /// posting-time <c>ReceivingReversalGuardSideEffectStrategy</c> does: any outbound movement
+    /// Evaluates the G-1 reversal guard for a posted Receiving document, mirroring the
+    /// posting-time <c>ReceivingReversalGuardSideEffectStrategy</c>: any outbound movement
     /// (Issue, TransferOut, AdjustmentOut) for the same warehouse and one of the receipt's
-    /// materials, posted at or after the receipt, is a dependent that blocks reversal.
+    /// materials, posted at or after the receipt, is a dependent that blocks reversal, as is
+    /// any row referencing a receipt-registered asset through the Restrict FKs to Asset
+    /// (custodies - any status, including Closed - document-line asset selections, and
+    /// inventory-count lines). Dependent rows are summed into the asset-count component of
+    /// <see cref="WarehouseDocumentErrors.ReceivingReversalBlockedByDownstream"/>, following
+    /// the strategy's count semantics. The strategy's (b) source-asset downstream-usage count
+    /// component is not reproduced here, and no counts are surfaced on the policy wire - the
+    /// blocker carries code/message only.
     /// </summary>
     private async Task<Error?> EvaluateReceivingReversalGuardAsync(
         WarehouseDocument document,
@@ -288,13 +295,45 @@ internal sealed class GetWarehouseDocumentPolicyQueryHandler(
                 outboundMovementTypes.Contains(movement.MovementType))
             .CountAsync(cancellationToken);
 
-        return downstreamMovementCount == 0
+        // BE-INF-BUG-004a: rows referencing a receipt-registered asset through a Restrict FK
+        // would make the reversal's asset deletion fail at posting time, so they block here
+        // too. Any row counts (Closed custodies included), mirroring
+        // ReceivingReversalGuardSideEffectStrategy.CountAssetDependentReferencesAsync.
+        Guid[] sourceLineIds = await context.DocumentLines.AsNoTracking()
+            .Where(line => line.DocumentId == document.Id)
+            .Select(line => line.Id)
+            .ToArrayAsync(cancellationToken);
+
+        Guid[] sourceAssetIds = await context.Assets.AsNoTracking()
+            .Where(asset => asset.ReceiptLineId != null && sourceLineIds.Contains(asset.ReceiptLineId.Value))
+            .Select(asset => asset.Id)
+            .Distinct()
+            .ToArrayAsync(cancellationToken);
+
+        int dependentReferenceCount = 0;
+        if (sourceAssetIds.Length > 0)
+        {
+            int custodyCount = await context.Custodies.AsNoTracking()
+                .CountAsync(custody => sourceAssetIds.Contains(custody.AssetId), cancellationToken);
+
+            int selectionCount = await context.DocumentLineAssetSelections.AsNoTracking()
+                .CountAsync(selection => sourceAssetIds.Contains(selection.AssetId), cancellationToken);
+
+            int countLineCount = await context.InventoryCountLines.AsNoTracking()
+                .CountAsync(
+                    line => line.AssetId != null && sourceAssetIds.Contains(line.AssetId.Value),
+                    cancellationToken);
+
+            dependentReferenceCount = custodyCount + selectionCount + countLineCount;
+        }
+
+        return downstreamMovementCount == 0 && dependentReferenceCount == 0
             ? null
             : WarehouseDocumentErrors.ReceivingReversalBlockedByDownstream(
                 document.Id,
                 document.WarehouseId,
                 downstreamMovementCount,
-                0);
+                dependentReferenceCount);
     }
 
     /// <summary>
