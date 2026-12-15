@@ -107,7 +107,9 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
             freezePolicyReason = new string('م', 501)
         });
 
-        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        string responseBody = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, responseBody);
+        responseBody.ShouldContain("لا يمكن أن يتجاوز نص السبب 500 حرف.");
         await AssertValidationErrorAsync(response,
             "InventoryCounts.ReasonTooLong");
     }
@@ -279,10 +281,7 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
         using (HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content })
         {
             HttpResponseMessage response = await HttpClient.SendAsync(request);
-            string body = await response.Content.ReadAsStringAsync();
-            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
-            body.ShouldContain("exceeds");
-            body.ShouldNotContain("not recognized");
+            await AssertOversizedBodyRejectedAsync(response);
         }
 
         using (var content = new StreamContent(new MemoryStream(bytes)))
@@ -291,10 +290,7 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
             content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
             using HttpRequestMessage request = new(HttpMethod.Post, "inventory-counts") { Content = content };
             HttpResponseMessage response = await HttpClient.SendAsync(request);
-            string body = await response.Content.ReadAsStringAsync();
-            response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
-            body.ShouldContain("exceeds");
-            body.ShouldNotContain("not recognized");
+            await AssertOversizedBodyRejectedAsync(response);
         }
     }
 
@@ -335,6 +331,22 @@ public sealed class PlanFreezePolicyValidationApiTests : BaseIntegrationTest
             .ToArray();
         messages.ShouldHaveSingleItem();
         messages[0].ShouldContain(key);
+    }
+
+    private static async Task AssertOversizedBodyRejectedAsync(HttpResponseMessage response)
+    {
+        string body = await response.Content.ReadAsStringAsync();
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest, body);
+        using var document = JsonDocument.Parse(body);
+        JsonElement error = document.RootElement.GetProperty("error");
+        error.GetProperty("code").GetString().ShouldBe("REQUEST_VALIDATION_FAILED");
+        string[] messages = error.GetProperty("details").GetProperty("body")
+            .EnumerateArray()
+            .Select(message => message.GetString() ?? string.Empty)
+            .ToArray();
+        messages.ShouldHaveSingleItem();
+        messages[0].ShouldContain("يتجاوز حجم جسم الطلب");
+        messages[0].ShouldContain("1024 KiB");
     }
 
     private async Task AssertValidationErrorAsync(

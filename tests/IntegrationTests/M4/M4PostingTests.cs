@@ -390,6 +390,14 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
     [Fact]
     public async Task AssetCancellationMigration_ShouldDowngradeAndUpgradeWhenNoCancellationDataExists()
     {
+        await using IntegrationTestWebAppFactory isolatedFactory = new();
+        await isolatedFactory.InitializeAsync();
+        await new M4PostingTests(isolatedFactory)
+            .AssetCancellationMigration_ShouldDowngradeAndUpgradeWhenNoCancellationDataExistsCore();
+    }
+
+    private async Task AssetCancellationMigration_ShouldDowngradeAndUpgradeWhenNoCancellationDataExistsCore()
+    {
         M4Seed seed = await SeedCatalogAsync(includeReceivingCapability: true);
         SubmittedDocument source = await CreateSubmittedDocumentAsync(
             seed,
@@ -431,6 +439,17 @@ public sealed class M4PostingTests(IntegrationTestWebAppFactory factory)
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task AssetCancellationMigration_ShouldRefuseDowngradeAndPreserveData(
+        bool cancelAsset,
+        bool appendReversalMovement)
+    {
+        await using IntegrationTestWebAppFactory isolatedFactory = new();
+        await isolatedFactory.InitializeAsync();
+        await new M4PostingTests(isolatedFactory)
+            .AssetCancellationMigration_ShouldRefuseDowngradeAndPreserveDataCore(
+                cancelAsset, appendReversalMovement);
+    }
+
+    private async Task AssetCancellationMigration_ShouldRefuseDowngradeAndPreserveDataCore(
         bool cancelAsset,
         bool appendReversalMovement)
     {

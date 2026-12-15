@@ -30,6 +30,14 @@ public sealed class InventoryLedgerRecoveryIntegrationTests : BaseIntegrationTes
     [Fact]
     public async Task RebuildAll_ShouldRestoreDriftedAndMissingBalancesOnlyFromImmutableLedger()
     {
+        await using IntegrationTestWebAppFactory isolatedFactory = new();
+        await isolatedFactory.InitializeAsync();
+        await new InventoryLedgerRecoveryIntegrationTests(isolatedFactory)
+            .RebuildAll_ShouldRestoreDriftedAndMissingBalancesOnlyFromImmutableLedgerCore();
+    }
+
+    private async Task RebuildAll_ShouldRestoreDriftedAndMissingBalancesOnlyFromImmutableLedgerCore()
+    {
         RegressionSeedData seed = await RegressionTestHelper.SeedAsync(factory.Services);
         WarehouseDocument firstReceipt = await CreateDocumentAsync(seed, seed.WarehouseId, DocumentType.Receiving,
             [(seed.NormalMaterialId, DocumentLineType.Normal, 10m)]);

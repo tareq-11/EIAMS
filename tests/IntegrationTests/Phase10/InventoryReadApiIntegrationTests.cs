@@ -729,17 +729,18 @@ public sealed class InventoryReadApiIntegrationTests : BaseIntegrationTest
         HttpResponseMessage response = await HttpClient.GetAsync("reports/dashboard");
         string content = await response.Content.ReadAsStringAsync();
 
-        // Assert: report.view exposes the report metrics; an empty permitted scope yields zeros.
+        // Inventory metrics remain visible with inventory.view, while each optional report
+        // section is explicitly null without its section-specific permission.
         response.StatusCode.ShouldBe(HttpStatusCode.OK, content);
         using var body = JsonDocument.Parse(content);
         JsonElement data = body.RootElement.GetProperty("data");
         data.GetProperty("warehouseCount").GetInt32().ShouldBe(0);
         data.GetProperty("stockedMaterialCount").GetInt32().ShouldBe(0);
         data.GetProperty("totalOnHandQuantity").GetDecimal().ShouldBe(0m);
-        data.GetProperty("assetCount").GetInt32().ShouldBe(0);
-        data.GetProperty("activeCustodyCount").GetInt32().ShouldBe(0);
-        data.GetProperty("openDocumentCount").GetInt32().ShouldBe(0);
-        data.GetProperty("activeInventoryCountCount").GetInt32().ShouldBe(0);
+        data.GetProperty("assetCount").ValueKind.ShouldBe(JsonValueKind.Null);
+        data.GetProperty("activeCustodyCount").ValueKind.ShouldBe(JsonValueKind.Null);
+        data.GetProperty("openDocumentCount").ValueKind.ShouldBe(JsonValueKind.Null);
+        data.GetProperty("activeInventoryCountCount").ValueKind.ShouldBe(JsonValueKind.Null);
     }
 
     [Fact]

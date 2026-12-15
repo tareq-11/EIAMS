@@ -189,7 +189,9 @@ public sealed class PermissionMappingPhase1IntegrationTests(IntegrationTestWebAp
             ["admin.user.manage"] = WellKnownDottedPermissions.AdminUserManageId,
             ["document.revise"] = WellKnownDottedPermissions.DocumentReviseId,
             ["report.view"] = WellKnownDottedPermissions.ReportViewId,
-            ["count.abort"] = WellKnownDottedPermissions.CountAbortId
+            ["count.abort"] = WellKnownDottedPermissions.CountAbortId,
+            ["inventory.balance.verify"] = WellKnownDottedPermissions.InventoryBalanceVerifyId,
+            ["inventory.balance.repair"] = WellKnownDottedPermissions.InventoryBalanceRepairId
         };
 
         Dictionary<string, Guid> actual = await context.Permissions
